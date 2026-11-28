@@ -918,3 +918,8 @@
 1795903091463017	hallpass-dev	itc:AQ		item.assign	bn-2cj4	{"action":"assign","agent":"hallpass-dev"}	blake3:xA1iCPDmyyMfDkzeeAYQ54nU4oZKLw6zVmQccGduAYY
 1795903091476901	hallpass-dev	itc:AQ		item.move	bn-217b	{"state":"doing"}	blake3:w4uaRjBQXm94L4DHiFCv2NjUpwzjfkOsDHSfRUZeZIQ
 1795903091481329	hallpass-dev	itc:AQ		item.assign	bn-217b	{"action":"assign","agent":"hallpass-dev"}	blake3:OyY2rO3QGXNkC2FScE-UGoUHNfwzBf3vnxTWyme7BsY
+1795905334717739	hallpass-dev	itc:AQ		item.move	bn-1fkw	{"state":"done"}	blake3:Rl7H3QHhRN8Rmi8lhDxaMpojpfaXjwGz1l3fLUqbh7o
+1795905334737966	hallpass-dev	itc:AQ		item.move	bn-2cj4	{"state":"done"}	blake3:jZRH31WRYxWK_4QCxWKEH_F1LiB0Lcp0Ipx6k-tPrEI
+1795905334753959	hallpass-dev	itc:AQ		item.move	bn-217b	{"state":"done"}	blake3:ubtzZfUBigMDaH3IOpph1sbyoE3H3CJZ_vEM9jvl_u0
+1795905334863078	hallpass-dev	itc:AQ		item.move	bn-390w	{"state":"doing"}	blake3:PBP-97lYkBk8lFhTWnoImnuWHIthBYG1otKQqI8sTnA
+1795905334868449	hallpass-dev	itc:AQ		item.assign	bn-390w	{"action":"assign","agent":"hallpass-dev"}	blake3:Eu66tVxVHfzD-ParsYxjzSbLN9jAYVeEF--hFCVFH0c
