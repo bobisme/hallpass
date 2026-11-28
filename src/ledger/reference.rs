@@ -313,9 +313,10 @@ impl<'a> ReferenceMatches<'a> {
             (
                 RefusalCode::ReferenceInconclusive,
                 format!(
-                    "cannot establish that the caller reference is new because the ledger's last logical sequence is {} but there is no local witness, so hallpass cannot tell whether later ledger data was lost (for example in a partial copy). If this ledger is the complete history (for example it moved here with the pass), run `hallpass adopt {} --reason \"...\"`: the adoption keeps every line and carries nothing, a witness is recorded, and later guarded spends check references against this ledger. Otherwise reconcile the reference with your run record",
+                    "cannot establish that the caller reference is new: the last sequence is {} and no local witness shows that later data was not lost. If this ledger is the complete history (it moved here with the pass), run `hallpass adopt {} --reason \"...\"`: it keeps every line, carries nothing, records a witness, and later guarded spends check references here. A copy still in use elsewhere means two budgets. {MOVED_ON_PURPOSE} Otherwise reconcile the reference with your run record",
                     self.lines,
-                    loaded.path.display()
+                    loaded.path.display(),
+                    MOVED_ON_PURPOSE = crate::MOVED_ON_PURPOSE
                 ),
             )
         } else {

@@ -30,7 +30,7 @@ pub enum Error {
         path: PathBuf,
     },
     /// The path is not a regular file.
-    #[error("{} is not a regular file (it is a directory, pipe, device or other special file). hallpass reads only regular files. For a pass, give the path of the pass file. For a ledger, check the path and restore the ledger file from a backup. For any other input, save it to a regular file and give that path.", path.display())]
+    #[error("{}", not_regular_text(path))]
     NotRegular {
         /// The path.
         path: PathBuf,
@@ -501,7 +501,14 @@ impl Error {
                 fix,
                 ..
             } => (
-                format!("the file has mode {mode:04o}: {who}"),
+                format!(
+                    "{} has mode {mode:04o}: {who}",
+                    if std::fs::metadata(path).is_ok_and(|m| m.is_dir()) {
+                        "the directory"
+                    } else {
+                        "the file"
+                    }
+                ),
                 Some(format!(
                     "run `chmod {fix} {}`",
                     shell_word(&path.display().to_string())
@@ -717,6 +724,31 @@ pub struct Summary {
     pub next: Option<String>,
     /// The full message, as lines: nothing in it is dropped.
     pub detail: Vec<String>,
+}
+
+/// Whether `path` names a ledger (`PASS.ledger`, or a rehearsal ledger
+/// `PASS.ledger.rehearsal`), as the ledger files are named.
+fn is_ledger_name(path: &std::path::Path) -> bool {
+    let name = path.file_name().unwrap_or_default().to_string_lossy();
+    name.ends_with(".ledger") || name.contains(".ledger.")
+}
+
+/// The message for a path that is not a regular file. The advice follows
+/// the kind of file the path names: a ledger is restored from a backup, and
+/// any other path is a pass or other input, so it is pointed at the real
+/// file.
+fn not_regular_text(path: &std::path::Path) -> String {
+    let shown = path.display();
+    let what = "(it is a directory, pipe, device or other special file). hallpass reads only regular files.";
+    if is_ledger_name(path) {
+        format!(
+            "{shown} is not a regular file {what} For a ledger, check the path and restore the ledger file from a backup."
+        )
+    } else {
+        format!(
+            "{shown} is not a regular file {what} For a pass, give the path of the real pass file, a regular TOML file. For any other input, save it to a regular file and give that path."
+        )
+    }
 }
 
 /// The pass file of a ledger (`PASS.ledger`), or `PASS` when the name does

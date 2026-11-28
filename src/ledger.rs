@@ -30,7 +30,7 @@ use time::format_description::well_known::Rfc3339;
 use time::{Duration, OffsetDateTime};
 
 use crate::address::Target;
-use crate::decision::{Refusal, RefusalCode, in_utc, stamp};
+use crate::decision::{Refusal, RefusalCode, in_utc, stamp, stamp_with_fraction};
 use crate::error::{ElsewhereLedger, Error, MissingLedger};
 use crate::files::{
     Digest, LoadedPass, LockBudget, load, lock_shared, open_no_follow, with_requested_wait,
@@ -2874,10 +2874,12 @@ fn clock_rollback_warning(
     let (time, seq) = latest.filter(|(time, _)| now < *time)?;
     let gap = time - now;
     if gap >= time::Duration::SECOND {
+        // Whole seconds for a whole-second instant; the fraction shows when
+        // the instant has one, so 07:59:59.999Z is not read as 07:59:59Z.
         return Some(format!(
             "the decision clock ({}) precedes {}, the latest time recorded in the ledger (sequence {seq}); check the system clock before continuing",
-            stamp(now),
-            stamp(time)
+            stamp_with_fraction(now),
+            stamp_with_fraction(time)
         ));
     }
     // Under a second the two stamps would read the same, so show the digits

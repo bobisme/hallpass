@@ -254,9 +254,13 @@ pub fn span_left(duration: Duration) -> String {
 }
 
 /// Time until a window opens, for text. It rounds a part second up, so the
-/// window is never said to open sooner than it does.
+/// window is never said to open sooner than it does; a part second under one
+/// reads `less than 1 s`.
 #[must_use]
 pub fn span_until(duration: Duration) -> String {
+    if duration > Duration::ZERO && duration < Duration::SECOND {
+        return "less than 1 s".to_owned();
+    }
     span(Duration::seconds(whole_seconds_up(duration)))
 }
 

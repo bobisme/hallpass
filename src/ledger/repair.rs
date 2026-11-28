@@ -217,7 +217,7 @@ fn inspect(
                     witness.seq, parsed.seq
                 ),
                 &format!(
-                    "If that line is whole and only its line end is missing, `hallpass repair {0} --restore-final-newline --preview` checks it against the witness and adds the line end. Otherwise: {1}. With no backup, the last resort is to move the ledger aside (keep it) and run `hallpass adopt {0} --reason \"...\"`: the pass is then ledger-missing, and the adoption starts a new ledger that carries the witness totals. The receipts in the moved ledger are not in the new chain",
+                    "If that line is whole and only its line end is missing, `hallpass repair {0} --restore-final-newline --preview` checks it against the witness and adds the line end. Otherwise: {1}. With no backup, the last resort is to move the ledger aside (keep it) and run `hallpass adopt {0} --preview`, then `hallpass adopt {0} --reason \"...\" --token TOKEN`: the pass is then ledger-missing, and the adoption starts a new ledger that carries the witness totals. The receipts in the moved ledger are not in the new chain",
                     pass_path.display(),
                     BACKUP.replacen('R', "r", 1)
                 ),
