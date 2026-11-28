@@ -863,3 +863,7 @@
 1795892539415486	hallpass-dev	itc:AQ		item.assign	bn-1kh2	{"action":"assign","agent":"hallpass-dev"}	blake3:hQK8qF52a3Be-iE9RP462fbb6vak2eDQkcLY2PoigEc
 1795892539437583	hallpass-dev	itc:AQ		item.move	bn-1fcv	{"state":"doing"}	blake3:sdN2nEH_1CW-0LCqsvEWX6NPKLBLsTnvjYD_GS5vqds
 1795892539448646	hallpass-dev	itc:AQ		item.assign	bn-1fcv	{"action":"assign","agent":"hallpass-dev"}	blake3:WvgS-IDbL8DVSTRMVmjsfS8Z0QZhnXksV2LtGxArbbE
+1795893760911928	hallpass-dev	itc:AQ		item.move	bn-1s36	{"state":"done"}	blake3:7wyFqbf7nOpVh_2WCs6114LJMvbncFnvp2Z320B59bw
+1795893760960867	hallpass-dev	itc:AQ		item.move	bn-77ok	{"state":"done"}	blake3:NQoEW86Ljt4cgwhCcL5nyPQfsTJOrDEDiWT5crIMujI
+1795893761006268	hallpass-dev	itc:AQ		item.move	bn-1kh2	{"state":"done"}	blake3:kJz4GAGrWTh-jIqyrqMQE4pZGSNmr7Np-uiDqseiTOc
+1795893761052095	hallpass-dev	itc:AQ		item.move	bn-1fcv	{"state":"done"}	blake3:AuG3Npns1Y0mULYwtAtoQXqDdM82n1jLMkqteBStr_4

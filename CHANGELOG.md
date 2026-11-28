@@ -453,8 +453,25 @@ Changes since commit d70c09f.
   CRLF ledgers are named as such. verify-checkpoint mismatch text is
   reworded (JSON unchanged).
 
+- An address a destination lists on its own is a host at a listed IPv4
+  network's network or broadcast address only for that destination's
+  protocol, ports and names; other services of the enclosing network are
+  refused there (`network-or-broadcast`). Containment edge classes are an
+  edge address with a NEW destination and port range. `lint` no longer
+  reports a name overlap between such a host and its network.
+- `DIGEST.entry` gains `seq` and a nanosecond `archived_at`; archives gain
+  `archive.seq`. Audits can report `revision-order-ambiguous`.
+- The reference caller's `pin --require-signature` refuses a
+  pattern-principal match unless `--allow-pattern-principals`.
+- doctor reports `disk-full` / `low-space` (needs-action);
+  `witness-not-updated` has a next step; a symlinked witness gets
+  `rm LINK` then `mv -n`.
+
 ### Added
 
+- `host-on-network-edge` lint finding; `revision-order-ambiguous` gap;
+  doctor `disk-full` and `low-space`; caller pin journals `signing_key`
+  and `handoff` flags a change.
 - Audit gap `superseded-revision-archived` (`superseded_by`,
   `superseded_at`); a warning for an ignored (unsigned or unverified)
   revocation; `hallpass::CRLF_LINE`.
@@ -973,3 +990,9 @@ Changes since commit d70c09f.
   that `spend` refused (bn-3q0k).
 - Default doctor hid its advice when Next named no command; a path `.`
   split sentences; `ledger --counter` showed other counters (bn-aoj3).
+- Adding a host on a network's broadcast address opened that network's
+  other services there, and containment hid it (bn-1s36).
+- A narrowing archived in the same second as the original was invisible;
+  the reference caller pinned pattern-principal signatures (bn-77ok).
+- doctor said HEALTHY on a full disk (bn-1kh2).
+- Message nits from evaluation 22 (bn-1fcv).
