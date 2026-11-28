@@ -175,7 +175,18 @@ pub fn steps(text: &str) -> Vec<&str> {
                         .rsplit(|c: char| c.is_whitespace() || c == '(')
                         .next()
                         .unwrap_or_default();
-                    !after.is_empty()
+                    let closing = text[start..=i]
+                        .rsplit(|c: char| c.is_whitespace() || c == '(')
+                        .next()
+                        .unwrap_or_default();
+                    // A full stop that is a path (`.`, or `./a. b` with a
+                    // lower-case word after it) is part of the path.
+                    let path = b == b'.'
+                        && (closing == "."
+                            || (closing.starts_with('.')
+                                && after.starts_with(|c: char| c.is_ascii_lowercase())));
+                    !path
+                        && !after.is_empty()
                         && !ABBREVIATIONS.contains(&word.to_ascii_lowercase().as_str())
                 }
                 // An alternative after the first sentence: `; if ...`.
@@ -411,6 +422,27 @@ mod tests {
     fn steps_join_back_to_the_message() {
         let text = "the ledger a is damaged at line 6: bad. hallpass will not guess; if so, run `x. y`. Then z.";
         assert_eq!(steps(text).join(" "), text);
+    }
+
+    #[test]
+    fn a_full_stop_in_a_path_does_not_end_a_step() {
+        assert_eq!(
+            steps(". has mode 0777: run `chmod o-w .`. Then go."),
+            [". has mode 0777: run `chmod o-w .`.", "Then go."]
+        );
+        assert_eq!(
+            steps("the directory . (mode 0777) holds it. Next"),
+            ["the directory . (mode 0777) holds it.", "Next"]
+        );
+        assert_eq!(
+            steps("./a. b has mode 0644. Then go."),
+            ["./a. b has mode 0644.", "Then go."]
+        );
+        assert_eq!(
+            steps("v1.2/ is shared. Then go."),
+            ["v1.2/ is shared.", "Then go."]
+        );
+        assert_eq!(steps("see p.toml. Then go."), ["see p.toml.", "Then go."]);
     }
 
     #[test]

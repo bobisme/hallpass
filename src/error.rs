@@ -424,6 +424,13 @@ impl Error {
                     ))
                 },
             ),
+            Self::LedgerCorrupt { path, detail, .. } if detail == CRLF_LINE => (
+                "the ledger has CRLF line ends, so its line endings were converted from LF; nothing more can be spent".into(),
+                Some(format!(
+                    "keep a copy, then convert the line ends back to LF: `sed -i 's/\\r$//' {}`",
+                    shell_word(&path.display().to_string())
+                )),
+            ),
             Self::LedgerCorrupt {
                 path,
                 line,
@@ -939,6 +946,10 @@ pub const BLANK_LINE: &str = "the line is blank (empty, or only white space)";
 /// The detail for a line made only of NUL bytes (and white space): what a
 /// crash leaves when a file grew but its data never reached the disk.
 pub const NUL_LINE: &str = "the line holds only NUL bytes";
+/// The detail for a line that ends in CRLF while the chain says it should
+/// not: the line endings were converted (a copy in text mode, or an editor
+/// that saved the file with Windows line ends).
+pub const CRLF_LINE: &str = "the line ends in CRLF, so the line endings were converted from LF";
 
 /// What to do about a damaged ledger, by where the damage is.
 fn corrupt_advice(

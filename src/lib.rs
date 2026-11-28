@@ -78,6 +78,7 @@ pub use decision::{
     Decision, Refusal, RefusalCode, WindowState, span, span_left, span_until, stamp,
     stamp_with_fraction, whole_seconds_up,
 };
+pub use error::CRLF_LINE;
 pub use error::LastResort;
 pub use error::MOVED_ON_PURPOSE;
 pub use error::Summary;

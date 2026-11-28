@@ -815,6 +815,9 @@ fn error_issue(file: &Path, state: &StateDir, error: &Error) -> Issue {
             argv(["hallpass", "check", &pass]),
             "It lists every problem with what to do.".to_owned(),
         ),
+        Error::LedgerCorrupt { path, detail, .. } if detail == hallpass::CRLF_LINE => {
+            crlf_step(file, path)
+        }
         Error::LedgerCorrupt {
             path,
             last,
@@ -829,7 +832,10 @@ fn error_issue(file: &Path, state: &StateDir, error: &Error) -> Issue {
             rehearsal: true,
             ..
         } => rehearsal_step(file, state, path),
-        _ => (None, format!("Follow the advice in the message. {again}")),
+        Error::Symlink { path } if is_ledger_of(path, file) => {
+            symlink_ledger_step(file, path).unwrap_or_else(|| (None, advice_step(&lines, &again)))
+        }
+        _ => (None, advice_step(&lines, &again)),
     };
     Issue {
         code: error.code().to_owned(),
@@ -841,6 +847,48 @@ fn error_issue(file: &Path, state: &StateDir, error: &Error) -> Issue {
 }
 
 type Step = (Option<Vec<String>>, String);
+
+/// The step of an error that names no command: the advice its message
+/// gives after the fact (its first sentence, which the headline states),
+/// then doctor again.
+fn advice_step(lines: &[String], again: &str) -> String {
+    let all = lines.join(" ");
+    let steps = readable::steps(&all);
+    if steps.len() > 1 {
+        format!("{} {again}", steps[1..].join(" "))
+    } else {
+        again.to_owned()
+    }
+}
+
+/// Whether `path` is the ledger of the pass `file`: the pass path with
+/// `.ledger` added, beside it.
+fn is_ledger_of(path: &Path, file: &Path) -> bool {
+    path.to_string_lossy() == format!("{}.ledger", file.display())
+}
+
+/// The step for a ledger that is a symbolic link: remove the link (the
+/// file it names is kept), then move that file into its place with `mv -n`,
+/// which never replaces a file. None when the link names no regular file.
+fn symlink_ledger_step(file: &Path, ledger: &Path) -> Option<Step> {
+    let target = std::fs::read_link(ledger).ok()?;
+    let real = ledger
+        .parent()
+        .unwrap_or_else(|| Path::new(""))
+        .join(target);
+    if !std::fs::symlink_metadata(&real).ok()?.file_type().is_file() {
+        return None;
+    }
+    Some((
+        argv(["rm", &shown(ledger)]),
+        format!(
+            "This removes only the link. Then `mv -n {} {}` moves the file it named into place, so the ledger is a regular file. Then run `hallpass doctor {}` again.",
+            shell_word(&shown(&real)),
+            shell_word(&shown(ledger)),
+            shown(file)
+        ),
+    ))
+}
 
 /// The step for a changed ledger: `compare-backups` on it, and on the
 /// ledger where the witness last saw it when that is another file that is
@@ -873,6 +921,22 @@ fn changed_step(file: &Path, state: &StateDir, ledger: &Path) -> Step {
                 ),
             )
         },
+    )
+}
+
+/// The step for a ledger whose lines were saved with CRLF ends: keep a copy,
+/// then convert the ends back to LF, which the chain was written with. Each
+/// line then verifies as it did, so doctor reads the ledger again.
+fn crlf_step(file: &Path, ledger: &Path) -> Step {
+    let shown_ledger = shown(ledger);
+    (
+        argv(["sed", "-i", r"s/\r$//", &shown_ledger]),
+        format!(
+            "Keep a copy first: `cp -p {} {}.crlf`. Then the sed command removes the carriage returns and changes nothing else; then run `hallpass doctor {}` again.",
+            shell_word(&shown_ledger),
+            shell_word(&shown_ledger),
+            shown(file)
+        ),
     )
 }
 

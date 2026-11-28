@@ -2005,15 +2005,20 @@ fn reconciliation_row_text(r: &hallpass::ReferenceReconciliation) -> String {
 
 /// One line per charge of a debit unit, in the columns of a plain spend; the
 /// first line carries the sequence, time, digest and details.
-fn debit_rows_text(e: &hallpass::LedgerDebit) -> String {
+fn debit_rows_text(e: &hallpass::LedgerDebit, counter: Option<&str>) -> String {
     let details = details_text(
         e.note.as_deref(),
         e.receipt.as_ref().map(debit_receipt_text).as_deref(),
     );
     // One line per charge, in the same columns as a plain spend; the
-    // first line carries the sequence, time, digest and note.
+    // first line carries the sequence, time, digest and note. With
+    // --counter, only that counter's charge is a row.
     let mut lines = Vec::new();
-    for (i, charge) in e.charges.iter().enumerate() {
+    let charges = e
+        .charges
+        .iter()
+        .filter(|charge| counter.is_none_or(|c| c == charge.counter));
+    for (i, charge) in charges.enumerate() {
         let (seq, time, digest, tail) = if i == 0 {
             (
                 e.seq.to_string(),
@@ -2076,7 +2081,7 @@ fn ledger_text(
                 )
             })
             .collect();
-        rows.extend(debits.iter().map(|e| (e.seq, debit_rows_text(e))));
+        rows.extend(debits.iter().map(|e| (e.seq, debit_rows_text(e, counter))));
         rows.extend(adoptions.iter().map(|a| {
             (
                 a.seq,
@@ -2956,15 +2961,34 @@ fn verify_checkpoint(ledger: &Path, checkpoint: &Path) -> Output {
                 _ => ("mismatch".to_owned(), 0, 2),
             };
             let relation = status.relation();
-            let detail = if relation == name {
-                String::new()
-            } else {
-                format!(", relation {relation}")
-            };
             let mut value = json!({"command": "verify-checkpoint", "result": name, "relation": relation, "added": added, "trust_input": "supplied-checkpoint"});
-            let mut text = format!(
-                "Checkpoint verification: {name}{detail} ({added} later entries). Trust input: supplied checkpoint.\n"
-            );
+            // A mismatch that is not a contradiction says why, in words; the
+            // count of later entries means nothing for it.
+            let why = match &status {
+                hallpass::CheckpointStatus::Shorter => Some(
+                    "The ledger is shorter than the checkpoint: it ends before the checkpoint's last entry, as an older copy does",
+                ),
+                hallpass::CheckpointStatus::Foreign => Some("The ledger belongs to another pass"),
+                hallpass::CheckpointStatus::Mismatch => {
+                    Some("The ledger does not match the checkpoint")
+                }
+                _ => None,
+            };
+            let count_line = || {
+                let detail = if relation == name {
+                    String::new()
+                } else {
+                    format!(", relation {relation}")
+                };
+                format!(
+                    "Checkpoint verification: {name}{detail} ({added} later entries). Trust input: supplied checkpoint.\n"
+                )
+            };
+            let mut text = why.map_or_else(count_line, |why| {
+                format!(
+                    "Checkpoint verification: mismatch. {why}. Trust input: supplied checkpoint.\n"
+                )
+            });
             if let hallpass::CheckpointStatus::Contradicted(c) = &status {
                 let _ = writeln!(
                     text,

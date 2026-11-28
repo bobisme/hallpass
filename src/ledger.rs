@@ -1052,13 +1052,16 @@ fn scan_ledger(
             ));
         }
         if !parsed.tail().is_written_as(prev) {
-            return Err(corrupt(
-                number,
-                &format!(
+            // A line that keeps its carriage return was saved with CRLF ends.
+            let what = if line.ends_with(b"\r") {
+                crate::error::CRLF_LINE.to_owned()
+            } else {
+                format!(
                     "line {number} does not follow line {}: one of the two was changed, or a line between them was removed or moved",
                     number - 1
-                ),
-            ));
+                )
+            };
+            return Err(corrupt(number, &what));
         }
         let kind = if clock::read_marker(marker).map_err(|detail| corrupt(number, detail))? {
             &mut parsed.test_clock_seq
