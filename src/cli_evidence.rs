@@ -442,15 +442,28 @@ pub fn backups(file: &Path, candidates: &[PathBuf], ancestry: bool) -> Output {
     let mut text = if report.errors > 0 {
         // The result is `partial-error` and the exit status 1, so say so
         // first; the assessment covers only the candidates that could be read.
-        format!(
-            "Partial error: {} unreadable; assessment of the rest: {}.\n",
-            if report.errors == 1 {
-                "1 candidate".to_owned()
-            } else {
-                format!("{} candidates", report.errors)
-            },
-            report.assessment
-        )
+        let usable = report.candidates.iter().filter(|c| c.tip.is_some()).count();
+        let unreadable = if report.errors == 1 {
+            "1 candidate".to_owned()
+        } else {
+            format!("{} candidates", report.errors)
+        };
+        if usable == 0 {
+            format!(
+                "Partial error: {unreadable} unreadable; assessment of the rest: {}.\n",
+                report.assessment
+            )
+        } else {
+            format!(
+                "Partial error: {unreadable} unreadable; the {usable} {} compared; assessment of the rest: {}.\n",
+                if usable == 1 {
+                    "other was"
+                } else {
+                    "others were"
+                },
+                report.assessment
+            )
+        }
     } else {
         format!("Backup assessment {}.\n", report.assessment)
     };
@@ -461,14 +474,25 @@ pub fn backups(file: &Path, candidates: &[PathBuf], ancestry: bool) -> Output {
         None => text.push_str("Captured witness: none\n"),
     }
     if let Some(ancestry) = &report.ancestry {
-        ancestry_text(&mut text, ancestry, &report.candidates);
+        ancestry_text(
+            &mut text,
+            ancestry,
+            &report.candidates,
+            report.anchor.is_some(),
+        );
     }
     for (i, row) in report.candidates.iter().enumerate() {
         let detail = match (&row.tip, &row.error) {
             (Some(tip), _) => format!(
-                "{} (tip group {})",
+                "{} (tip group {}){}",
                 tip_text(tip),
-                row.tip_group.unwrap_or(i + 1)
+                row.tip_group.unwrap_or(i + 1),
+                match (row.diverged_at, row.diverged_from) {
+                    (Some(at), Some(from)) => format!(
+                        "; shares every line before sequence {at} with candidate {from}, then differs"
+                    ),
+                    _ => String::new(),
+                }
             ),
             (None, Some(e)) => format!("error {}: {}", e.code, super::safe_message(&e.message)),
             (None, None) => String::new(),
@@ -503,8 +527,11 @@ fn ancestry_text(
     text: &mut String,
     ancestry: &evidence::BackupAncestry,
     candidates: &[evidence::BackupCandidate],
+    has_witness: bool,
 ) {
-    let behind = candidates.iter().any(|c| c.relation == "shorter");
+    let behind = candidates
+        .iter()
+        .any(|c| matches!(c.relation, "shorter" | "diverged"));
     if behind {
         text.push_str(
             "Ancestry of the candidates at, ahead of or behind the witness (by tip group):\n",
@@ -558,6 +585,29 @@ fn ancestry_text(
     }
     for (from, to) in &ancestry.prefix_links {
         let _ = writeln!(text, "  group {from} is a prefix of group {to}");
+    }
+    if !ancestry.witnessed_groups.is_empty() {
+        let held = ancestry
+            .witnessed_groups
+            .iter()
+            .map(ToString::to_string)
+            .collect::<Vec<_>>()
+            .join(", ");
+        let _ = writeln!(
+            text,
+            "  Holds the line the witness recorded: group {held}. Any other branch forked from it."
+        );
+    } else if ancestry.maximal_groups.len() > 1 && has_witness {
+        text.push_str("  No candidate reaches the witness, so which branch holds the line it recorded is not known.\n");
+    }
+    for (i, row) in candidates.iter().enumerate() {
+        if let Some(seq) = row.unwitnessed_adoption {
+            let _ = writeln!(
+                text,
+                "  Candidate {} holds an adoption at sequence {seq} recorded with no witness: it was adopted on another state directory.",
+                i + 1
+            );
+        }
     }
     if !ancestry.maximal_groups.is_empty() {
         let label = if behind {

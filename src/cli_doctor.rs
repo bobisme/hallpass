@@ -1512,8 +1512,27 @@ fn moved_aside(ledger: &Path) -> Vec<String> {
 /// The step for a ledger intact elsewhere: move it here, or, with a pass
 /// file beside it, see how this pass file differs from that one.
 fn elsewhere_step(pass: &str, elsewhere: &hallpass::ElsewhereLedger) -> Step {
+    let stale = elsewhere
+        .stale_seq
+        .filter(|_| elsewhere.expected_exists)
+        .map(|n| {
+            (
+                n,
+                shown(&hallpass::aside_path(&elsewhere.path, n)),
+                shown(&elsewhere.path),
+            )
+        });
     elsewhere.live_pass.as_ref().map_or_else(
         || {
+            if let Some((n, aside, path)) = &stale {
+                return (
+                    argv(["mv", "-n", path, aside]),
+                    format!(
+                        "The ledger beside this pass is an older copy (sequence {n}) of the live ledger {}. Move it aside, keeping it, then move the live ledger to {path}: the count carries on. Do not adopt: the ledger is not lost.",
+                        shown(&elsewhere.live)
+                    ),
+                );
+            }
             (
                 argv(["mv", "-n", &shown(&elsewhere.live), &shown(&elsewhere.path)]),
                 "The count carries on from the live ledger. Do not adopt: the ledger is not lost."
@@ -1521,10 +1540,20 @@ fn elsewhere_step(pass: &str, elsewhere: &hallpass::ElsewhereLedger) -> Step {
             )
         },
         |live_pass| {
+            let tail = stale.as_ref().map_or_else(
+                || {
+                    " If that pass file is being retired, move the live ledger beside this one. Do not adopt: the ledger is not lost.".to_owned()
+                },
+                |(_, aside, path)| {
+                    format!(
+                        " Do not adopt, because the ledger is not lost; to retire that pass file instead, run `mv -n {path} {aside}`, then move the live ledger there."
+                    )
+                },
+            );
             (
                 argv(["hallpass", "diff", &shown(live_pass), pass]),
                 format!(
-                    "It shows whether this pass file revises the live pass file {}. If it does, copy this pass file over that one and spend from it: the count carries on. If that pass file is being retired, move the live ledger beside this one. If this pass file is a different approval that reused the id, give it its own id. Do not adopt: the ledger is not lost.",
+                    "It shows whether this pass file revises the live pass file {}. If it does, copy this pass file over that one and spend from it: the count carries on. If this pass file is a different approval that reused the id, give it its own id.{tail}",
                     shown(live_pass)
                 ),
             )

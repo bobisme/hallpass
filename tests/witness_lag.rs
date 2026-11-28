@@ -291,7 +291,7 @@ fn a_copy_with_an_older_ledger_is_not_adopted_beside_the_live_one() {
         let (_, preview) = case.json(&["adopt", "d/p.toml", "--preview"]);
         let (_, message) = error(&preview);
         for part in [
-            "Expected ledger: d/p.toml.ledger (it does not hold the line the witness recorded",
+            "Expected ledger: d/p.toml.ledger, an older copy (sequence",
             "hallpass will not start a second count",
             "Do not run `hallpass adopt` on this pass file",
         ] {

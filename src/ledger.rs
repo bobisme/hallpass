@@ -717,6 +717,8 @@ struct Parsed {
     /// The latest time on any line, and the first line that records it.
     latest: Option<(OffsetDateTime, u64)>,
     adoption_count: u64,
+    /// The first adoption recorded with no witness, if any.
+    unwitnessed_adoption: Option<u64>,
     /// The first entry written under a test clock, if any.
     test_clock_seq: Option<u64>,
     /// The first entry written without a test clock, if any.
@@ -1010,6 +1012,7 @@ fn scan_ledger(
         last_time: None,
         latest: None,
         adoption_count: 0,
+        unwitnessed_adoption: None,
         test_clock_seq: None,
         real_clock_seq: None,
         carried_seq: None,
@@ -1320,6 +1323,9 @@ fn parse_adopt(parsed: &mut Parsed, line: AdoptLine) -> Result<Adoption, &'stati
     }
     parsed.last_time = Some(time);
     parsed.adoption_count += 1;
+    if previous.is_none() {
+        parsed.unwitnessed_adoption.get_or_insert(line.seq);
+    }
     if !line.carried.is_empty() {
         parsed.carried_seq.get_or_insert(line.seq);
     }
@@ -1700,6 +1706,7 @@ fn elsewhere(
         .filter(|name| !name.is_empty())
         .map(|name| live.path.with_file_name(name))
         .filter(|pass| fs::symlink_metadata(pass).is_ok_and(|m| m.file_type().is_file()));
+    let live_path = live.path.clone();
     Error::LedgerElsewhere(Box::new(ElsewhereLedger {
         path: ledger.to_path_buf(),
         pass: pass_path.to_path_buf(),
@@ -1712,7 +1719,31 @@ fn elsewhere(
         updated: w.updated.clone(),
         witness_seq: w.seq,
         expected_exists: exists(ledger).unwrap_or(true),
+        stale_seq: stale_prefix_seq(ledger, &live_path),
     }))
+}
+
+/// The last sequence of the ledger at `ledger` when it is an older copy of
+/// the ledger at `live`: both verify, and `live` holds `ledger`'s last line
+/// at that sequence.
+fn stale_prefix_seq(ledger: &Path, live: &Path) -> Option<u64> {
+    // No lock: the caller may hold the lock on `ledger`.
+    let scan = |path: &Path, requested: Option<u64>| {
+        let file = open_no_follow(path, OpenOptions::new().read(true)).ok()?;
+        scan_ledger(
+            path,
+            BufReader::new(&file),
+            false,
+            requested,
+            None,
+            &mut |_| Ok(()),
+        )
+        .ok()
+    };
+    let own = scan(ledger, None)?;
+    let seq = own.seq;
+    let theirs = scan(live, Some(seq))?;
+    (theirs.pass_id == own.pass_id && theirs.prefix == Some((seq, own.tail))).then_some(seq)
 }
 
 /// A ledger verified where the witness last saw it.
@@ -2019,6 +2050,7 @@ fn visit_view(
         last_time: None,
         latest: None,
         adoption_count: 0,
+        unwitnessed_adoption: None,
         test_clock_seq: None,
         real_clock_seq: None,
         carried_seq: None,

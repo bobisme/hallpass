@@ -1,6 +1,6 @@
 //! Errors: anything other than a policy refusal.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use crate::pass::Problem;
 
@@ -471,7 +471,14 @@ impl Error {
                 doctor(&m.pass),
             ),
             Self::LedgerElsewhere(e) => (
-                "the ledger for this pass id is intact elsewhere, not beside this pass file".into(),
+                e.stale_seq.filter(|_| e.expected_exists).map_or_else(
+                    || "the ledger for this pass id is intact elsewhere, not beside this pass file".to_owned(),
+                    |n| {
+                        format!(
+                            "the ledger beside this pass is an older copy (sequence {n}) of the live one, intact elsewhere"
+                        )
+                    },
+                ),
                 if read_only || e.live_pass.is_some() || e.expected_exists {
                     doctor(&e.pass)
                 } else {
@@ -948,12 +955,17 @@ pub struct ElsewhereLedger {
     /// Whether a ledger is at `path` (one that does not hold the line the
     /// witness recorded).
     pub expected_exists: bool,
+    /// The last sequence of the ledger at `path` when it is an older copy
+    /// of the live ledger: it verifies, and the live ledger holds its last
+    /// line at that sequence. `None` when it is missing, or another history.
+    pub stale_seq: Option<u64>,
 }
 
 impl ElsewhereLedger {
     /// The message as lines: what was found (each path once), then the
     /// steps. The read-only form never mentions adopting.
     #[must_use]
+    #[allow(clippy::too_many_lines)]
     pub fn lines(&self, read_only: bool) -> Vec<String> {
         let (pass, expected, live) = (
             self.pass.display(),
@@ -961,7 +973,12 @@ impl ElsewhereLedger {
             self.live.display(),
         );
         let mut out = vec![
-            if self.expected_exists {
+            if self.stale_seq.is_some() && self.expected_exists {
+                format!(
+                    "the ledger beside this pass file is an older copy of the ledger hallpass recorded for pass `{}`, which is intact elsewhere, and hallpass will not start a second count.",
+                    self.pass_id
+                )
+            } else if self.expected_exists {
                 format!(
                     "the ledger hallpass recorded for pass `{}` is not beside this pass file, but it is intact elsewhere, and hallpass will not start a second count.",
                     self.pass_id
@@ -974,8 +991,17 @@ impl ElsewhereLedger {
             },
             format!("This pass file: {pass}."),
             if self.expected_exists {
-                format!(
-                    "Expected ledger: {expected} (it does not hold the line the witness recorded: an older copy, or another history)."
+                self.stale_seq.map_or_else(
+                    || {
+                        format!(
+                            "Expected ledger: {expected} (it does not hold the line the witness recorded: an older copy, or another history)."
+                        )
+                    },
+                    |n| {
+                        format!(
+                            "Expected ledger: {expected}, an older copy (sequence {n}) of the live ledger {live}: it holds only the first {n} sequences of it."
+                        )
+                    },
                 )
             } else {
                 format!("Expected ledger: {expected} (does not exist).")
@@ -1015,9 +1041,22 @@ impl ElsewhereLedger {
             );
             return out;
         }
+        if let Some(n) = self.stale_seq.filter(|_| self.expected_exists)
+            && self.live_pass.is_some()
+        {
+            out.push(format!(
+                "If the live pass file is being retired, move the older copy aside first (keep it): `{}`.",
+                aside_command(&self.path, n)
+            ));
+        }
         if self.live_pass.is_some() {
             out.push("If this pass file revises that approval, copy it beside the live pass file, `mv` the copy over that file and spend from it: the count carries on.".to_owned());
             out.push("If the live pass file is being retired instead, move the live ledger to the expected ledger path.".to_owned());
+        } else if let Some(n) = self.stale_seq.filter(|_| self.expected_exists) {
+            out.push(format!(
+                "Move the older copy aside (keep it): `{}`. Then move the live ledger to the expected ledger path, and the count carries on.",
+                aside_command(&self.path, n)
+            ));
         } else if self.expected_exists {
             out.push("Move the expected ledger aside (keep it), then move the live ledger to the expected ledger path, and the count carries on.".to_owned());
         } else {
@@ -1033,6 +1072,26 @@ impl ElsewhereLedger {
         out.push("Do not run `hallpass adopt` on this pass file: the ledger is not lost, and adopting would fork it into a second ledger for this id.".to_owned());
         out
     }
+}
+
+/// The command that moves a stale older copy of a ledger aside without
+/// replacing anything.
+fn aside_command(path: &Path, seq: u64) -> String {
+    let aside = aside_path(path, seq);
+    format!(
+        "mv -n {} {}",
+        shell_word(&path.display().to_string()),
+        shell_word(&aside.display().to_string())
+    )
+}
+
+/// Where a stale older copy of the ledger at `path` goes: beside it, named
+/// for its sequence.
+#[must_use]
+pub fn aside_path(path: &Path, seq: u64) -> PathBuf {
+    let mut name = path.file_name().unwrap_or_default().to_os_string();
+    name.push(format!(".older-seq{seq}"));
+    path.with_file_name(name)
 }
 
 impl std::fmt::Display for ElsewhereLedger {
@@ -1393,6 +1452,7 @@ mod tests {
                 updated: "now".into(),
                 witness_seq: 1,
                 expected_exists,
+                stale_seq: expected_exists.then_some(1),
             })));
         }
         messages

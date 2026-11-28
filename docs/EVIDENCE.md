@@ -639,13 +639,14 @@ Supply one to 32 explicit paths. The command captures the local witness once, th
 | `exact` | Tip equals the captured witness. |
 | `extended` | The candidate contains the witnessed line at the witnessed sequence and additional valid lines. |
 | `shorter` | The same pass ID has fewer lines than the anchor. Historical ancestry is unconfirmed. |
+| `diverged` | Behind the witness, and it shares its first lines with another candidate and then differs: a fork, not an older copy. The row gives `diverged_at` (the first sequence that differs) and `diverged_from` (the one-based candidate it was compared with). The comparison is with a candidate that holds the witnessed line (`exact` or `extended`) when there is one. With none, it is with every other candidate, so two forks of an older copy are both marked: nothing says which holds the line the witness recorded. |
 | `mismatch` | Same pass ID, but the candidate disagrees at the witnessed sequence. |
 | `foreign` | A verified candidate belongs to another pass ID. |
 | `unanchored` | The same pass ID has a verified tip, but the witness is missing or unreadable. |
 | `error` | This file could not be verified. It supplies no tip. |
 | `changed` | With `--ancestry`, an extended candidate changed between verification scans or failed the second full verification. Its `error.code` is `candidate-changed` or the verification error. |
 
-`preserved` exits 0 when an exact copy or one distinct extension preserves the witnessed prefix. Multiple distinct extension tips yield `ambiguous` even if one is longer. An independently verified prefix relationship or external records are needed to resolve their order. `no-match`, `ambiguous` and `inconclusive` exit 2. An unavailable witness yields `inconclusive`. Per-file failures yield `partial-error` and exit 1, retaining the assessment of valid files and the error code for each damaged or unreadable candidate. A candidate that is not a regular file (a FIFO, a device or a directory) is a wrong argument, not a damaged copy: the whole command fails with `not-regular-file` before it reads any candidate. A lock that is still held when `--lock-timeout-ms` runs out fails the whole command with `lock-timeout`; run it again.
+`preserved` exits 0 when an exact copy or one distinct extension preserves the witnessed prefix. Multiple distinct extension tips yield `ambiguous` even if one is longer. An independently verified prefix relationship or external records are needed to resolve their order. `no-match`, `ambiguous` and `inconclusive` exit 2. An unavailable witness yields `inconclusive`. Per-file failures yield `partial-error` and exit 1, retaining the assessment of valid files and the error code for each damaged or unreadable candidate. The other candidates are still compared in full, and the first line of the text says how many were: a damaged copy never stops the rest being labelled. The exit status stays 1 so that a script notices a damaged copy; read `assessment` and each row for the result of the readable ones. A candidate that is not a regular file (a FIFO, a device or a directory) is a wrong argument, not a damaged copy: the whole command fails with `not-regular-file` before it reads any candidate. A lock that is still held when `--lock-timeout-ms` runs out fails the whole command with `lock-timeout`; run it again.
 
 After choosing and restoring a file by your normal recovery procedure, compare the restored path again and match its verified tip to the reviewed candidate. A different captured anchor requires another review. Then inspect the live ledger before resuming work.
 
@@ -684,15 +685,23 @@ hash of the line before it, so a verified copy whose tip hash is found at the
 same sequence in another verified copy is a prefix of it. With the ledger lost
 and every backup older than the last spend, the copies still show which lie on
 one line and which is a fork, and the newest copy on each branch. This only
-reads: the relations, the assessment and the adoption advice do not change. A
-copy behind the witness that is a prefix of no other copy may still be an
-older copy of the ledger hallpass wrote; the copies given are all that is
-compared. A candidate that `mismatch`es, is foreign or is unreadable never
+reads: the assessment and the adoption advice do not change. A copy behind
+the witness that is a prefix of no other copy may still be an older copy of
+the ledger hallpass wrote; the copies given are all that is compared. A candidate that `mismatch`es, is foreign or is unreadable never
 appears in `ancestry`. Empty `prefix_links` therefore means that no tip group
 is a prefix of another. It does not mean that the backups are unrelated. Text
 output leads with the conclusion: "Nothing to compare" when only one tip group
 is compared, and that the groups split when two or more are compared and none
 is a prefix of another.
+
+`witnessed_groups` lists the branch tips that hold the line the witness
+recorded: an exact or extended copy, or a branch that extends one. The text
+says "Holds the line the witness recorded: group N". When no candidate
+reaches the witness it is absent, and the text says that which branch holds
+the line is not known. `unwitnessed_adoption` on a row (with `--ancestry`)
+is the sequence of the first adoption in that copy that was recorded with no
+witness: the copy was adopted on a state directory that had never seen the
+pass, which is how a fork usually starts.
 
 A candidate that holds the witnessed line but has other totals there than
 the witness records shows that the witness is damaged; `warnings` says so.
@@ -710,6 +719,15 @@ and it refuses to adopt until you fix it (the message gives the `chmod` to
 run). If it read the file and found it damaged or for another pass,
 `adopt --preview` names it in `warnings`: the witness may be behind it, so
 check it before you adopt.
+
+When the ledger beside the pass is itself an older copy of that intact
+ledger (it verifies, and the intact ledger holds its last line at its
+sequence), the refusal says so: "the ledger beside this pass is an older copy
+(sequence N) of the live one, intact elsewhere". `doctor` then gives the step to
+retire the pass file beside the live ledger: `mv -n` the older copy to the
+same name ending `.older-seqN`, then move the live ledger there. The JSON
+`ledger-elsewhere` detail is unchanged apart from the text; a library
+`ElsewhereLedger` has a new `stale_seq` field.
 
 ### Audit historical charges
 

@@ -1323,6 +1323,18 @@ pub struct BackupCandidate {
     /// The first candidate (one-based) with the same verified tip.
     pub tip_group: Option<usize>,
     pub error: Option<BackupError>,
+    /// For a `diverged` copy: the first sequence where its line differs from
+    /// the line it was compared with. It shares every line before it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub diverged_at: Option<u64>,
+    /// For a `diverged` copy: the one-based candidate it was compared with:
+    /// the one that holds the witnessed line, else the first it differs from.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub diverged_from: Option<usize>,
+    /// With `--ancestry`: the first adoption in the copy that was recorded
+    /// with no witness (an adoption on another state directory).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub unwitnessed_adoption: Option<u64>,
 }
 
 #[derive(Debug, Serialize)]
@@ -1348,6 +1360,11 @@ pub struct BackupAncestry {
     /// Pairs of one-based tip group indices, from prefix to extension.
     pub prefix_links: Vec<(usize, usize)>,
     pub maximal_groups: Vec<usize>,
+    /// The branch tips (a subset of `maximal_groups`) that hold the line the
+    /// witness recorded: they are at it, extend it, or extend a copy that does.
+    /// Empty when the witness is unknown or no candidate reaches it.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub witnessed_groups: Vec<usize>,
 }
 
 /// Compare individually verified backup tips with one captured witness, including when the live ledger is absent.
@@ -1477,9 +1494,13 @@ pub fn compare_backups_with_ancestry(
             tip: None,
             tip_group: None,
             error: None,
+            diverged_at: None,
+            diverged_from: None,
+            unwitnessed_adoption: None,
         };
         match inspect_candidate(path, witness.as_ref().map(|w| w.seq)) {
             Ok(parsed) => {
+                row.unwitnessed_adoption = parsed.unwitnessed_adoption.filter(|_| ancestry);
                 if parsed.pass_id == *id {
                     warnings.extend(damaged_totals(state, id, witness.as_ref(), &parsed, path));
                 }
@@ -1529,6 +1550,7 @@ pub fn compare_backups_with_ancestry(
         }
         candidates.push(row);
     }
+    mark_diverged(paths, &mut candidates)?;
     let ancestry_result = ancestry
         .then(|| analyze_ancestry(paths, &mut candidates, &mut errors))
         .transpose()?;
@@ -1575,6 +1597,78 @@ fn is_damaged_live_ledger(loaded: &LoadedPass, path: &Path, error: &Error) -> bo
             .ok()
             .zip(std::fs::canonicalize(super::ledger_path(&loaded.path)).ok())
             .is_some_and(|(a, b)| a == b)
+}
+
+/// Relabel the copies behind the witness that share a prefix with another
+/// copy and then differ from it: `diverged`, with the first sequence that
+/// differs. The copy is compared with one that holds the witnessed line when
+/// there is one; otherwise with every other copy, so that two forks of an
+/// older copy are both marked, because there is nothing to say which holds
+/// the line the witness recorded. A copy that cannot be read again keeps
+/// its label.
+fn mark_diverged(paths: &[PathBuf], candidates: &mut [BackupCandidate]) -> Result<(), Error> {
+    let pool: Vec<usize> = (0..candidates.len())
+        .filter(|i| {
+            candidates[*i].tip.is_some()
+                && matches!(candidates[*i].relation, "extended" | "exact" | "shorter")
+        })
+        .collect();
+    let tips = |i: usize| candidates[i].tip.as_ref().map_or(0, |t| t.seq);
+    let behind_max = pool
+        .iter()
+        .filter(|i| candidates[**i].relation == "shorter")
+        .map(|i| tips(*i))
+        .max();
+    let distinct: BTreeSet<Option<usize>> = pool.iter().map(|i| candidates[*i].tip_group).collect();
+    let Some(behind_max) = behind_max.filter(|_| distinct.len() > 1) else {
+        return Ok(());
+    };
+    let wanted: BTreeSet<u64> = (0..=behind_max).collect();
+    let mut hashes: BTreeMap<usize, BTreeMap<u64, Digest>> = BTreeMap::new();
+    for i in &pool {
+        match inspect_candidate_checkpoints(&paths[*i], None, &wanted) {
+            Ok((parsed, found))
+                if candidates[*i]
+                    .tip
+                    .as_ref()
+                    .is_some_and(|t| t.seq == parsed.seq && t.hash == parsed.tail.to_string()) =>
+            {
+                hashes.insert(*i, found);
+            }
+            Err(e @ Error::LockTimeout { .. }) => return Err(e),
+            _ => {}
+        }
+    }
+    let reference = pool.iter().copied().find(|i| {
+        matches!(candidates[*i].relation, "exact" | "extended") && hashes.contains_key(i)
+    });
+    let first_difference = |a: usize, b: usize| -> Option<u64> {
+        let (ha, hb) = (hashes.get(&a)?, hashes.get(&b)?);
+        ha.iter()
+            .find(|(seq, hash)| hb.get(seq).is_some_and(|other| other != *hash))
+            .map(|(seq, _)| *seq)
+    };
+    let behind: Vec<usize> = pool
+        .iter()
+        .copied()
+        .filter(|i| candidates[*i].relation == "shorter")
+        .collect();
+    for i in behind {
+        let others: Vec<usize> = reference.map_or_else(
+            || pool.iter().copied().filter(|j| *j != i).collect(),
+            |r| vec![r],
+        );
+        if let Some((seq, j)) = others
+            .into_iter()
+            .filter_map(|j| first_difference(i, j).map(|s| (s, j)))
+            .min()
+        {
+            candidates[i].relation = "diverged";
+            candidates[i].diverged_at = Some(seq);
+            candidates[i].diverged_from = Some(j + 1);
+        }
+    }
+    Ok(())
 }
 
 fn analyze_ancestry(
@@ -1630,7 +1724,7 @@ fn analyze_ancestry(
 /// before it, so a prefix match between two verified copies is sound at any
 /// length.
 fn in_ancestry_pool(row: &BackupCandidate) -> bool {
-    matches!(row.relation, "extended" | "exact" | "shorter")
+    matches!(row.relation, "extended" | "exact" | "shorter" | "diverged")
 }
 
 fn regroup_verified(candidates: &mut [BackupCandidate]) {
@@ -1683,13 +1777,24 @@ fn ancestry_links(
             }
         }
     }
-    let maximal_groups = valid_groups
+    let maximal_groups: Vec<usize> = valid_groups
         .into_iter()
         .filter(|g| !links.iter().any(|(a, _)| a == g))
+        .collect();
+    let holds_witness = |g: usize| {
+        candidates
+            .iter()
+            .any(|c| matches!(c.relation, "exact" | "extended") && c.tip_group == Some(g))
+    };
+    let witnessed_groups = maximal_groups
+        .iter()
+        .copied()
+        .filter(|g| holds_witness(*g) || links.iter().any(|(a, b)| b == g && holds_witness(*a)))
         .collect();
     BackupAncestry {
         prefix_links: links.into_iter().collect(),
         maximal_groups,
+        witnessed_groups,
     }
 }
 
@@ -1886,6 +1991,9 @@ mod ancestry_tests {
                     anchors: None,
                 };
                 BackupCandidate {
+                    diverged_at: None,
+                    diverged_from: None,
+                    unwitnessed_adoption: None,
                     path: path.display().to_string(),
                     relation: "extended",
                     tip: Some(tip),

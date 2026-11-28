@@ -72,6 +72,11 @@ pub fn error(error: &Error, read_only: bool, next: Option<&str>, detail: &[Strin
                 e.seq,
                 hallpass::totals_text(&e.totals)
             )];
+            if let Some(n) = e.stale_seq.filter(|_| e.expected_exists) {
+                b.push(format!(
+                    "The ledger beside this pass is an older copy (sequence {n}) of it."
+                ));
+            }
             b.push(e.live_pass.as_ref().map_or_else(
                 || "No pass file is beside it, so this pass file may be that pass, moved without its ledger.".to_owned(),
                 |lp| format!("The pass file beside it is {}, so this is a second pass file with the same id.", lp.display()),
