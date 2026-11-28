@@ -2405,6 +2405,9 @@ fn checkpoint_warning(cp: &hallpass::Checkpoint, gap: Option<&hallpass::Checkpoi
     )
 }
 
+/// The stop condition for a missing ledger: a move to another account.
+use hallpass::MOVED_ON_PURPOSE;
+
 /// The warning for an adoption that carries totals the ledger cannot
 /// confirm: they come from the witness alone.
 fn carried_from_witness(p: &hallpass::AdoptPreview) -> Option<String> {
@@ -2431,8 +2434,13 @@ fn carried_from_witness(p: &hallpass::AdoptPreview) -> Option<String> {
         )
     };
     Some(format!(
-        "the carried totals ({}) {source}: {why}, so hallpass cannot check them. Compare them with your run records before you adopt. If the ledger hallpass last wrote can be found, put it back instead.{}",
+        "the carried totals ({}) {source}: {why}, so hallpass cannot check them. Compare them with your run records before you adopt. If the ledger hallpass last wrote can be found, put it back instead.{}{}",
         hallpass::totals_text(&p.carried),
+        if p.case == hallpass::AdoptCase::LedgerMissing {
+            format!(" {MOVED_ON_PURPOSE}")
+        } else {
+            String::new()
+        },
         behind.unwrap_or_default()
     ))
 }

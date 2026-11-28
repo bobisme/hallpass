@@ -151,7 +151,7 @@ pub enum Error {
     LedgerElsewhere(Box<ElsewhereLedger>),
     /// The ledger does not contain the line the witness recorded.
     #[error(
-        "the ledger {} was changed outside hallpass: {detail} (witness: {}). hallpass will not trust its count. Restore the ledger hallpass last wrote (from a backup, or the other copy if one is named above); if this ledger is the one to keep, run `hallpass adopt {2} --preview`, review what it carries, then `hallpass adopt {2} --reason \"...\" --token TOKEN`, which records the adoption in the ledger and never lowers a count below what the witness recorded. {3}",
+        "the ledger {} was changed outside hallpass: {detail} (witness: {}). hallpass will not trust its count. Restore the ledger hallpass last wrote (from a backup); if this ledger is the one to keep, run `hallpass adopt {2} --preview`, review what it carries, then `hallpass adopt {2} --reason \"...\" --token TOKEN`, which records the adoption in the ledger and never lowers a count below what the witness recorded. {3}",
         path.display(),
         witness.display(),
         pass.display(),
@@ -232,6 +232,10 @@ pub enum Error {
     #[error("{0}")]
     ArchiveCorrupt(String),
 }
+
+/// The stop condition of a missing ledger: it may have been moved to
+/// another account on purpose. The short forms always keep it.
+pub const MOVED_ON_PURPOSE: &str = "If the ledger was moved to another account on purpose, do not adopt or spend here: that account now holds the count.";
 
 /// The message for [`Error::LedgerClockMix`].
 fn clock_mix_message(path: &std::path::Path, seq: u64, rehearsal: bool) -> String {
@@ -751,7 +755,7 @@ impl std::fmt::Display for MissingLedger {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(
             f,
-            "the ledger {} for pass `{}` is missing, but the witness {} says its last logical ledger sequence was {} (spent: {}); the ledger was last seen at {} on {}. hallpass will not count from zero. Put the ledger back beside the pass (move it from there, or restore it from a backup); {}. If the ledger was moved to another account on purpose, do not adopt or spend here: that account now holds the count. If this pass is a different approval that reused the id, give it its own id",
+            "the ledger {} for pass `{}` is missing, but the witness {} says its last logical ledger sequence was {} (spent: {}); the ledger was last seen at {} on {}. hallpass will not count from zero. Put the ledger back beside the pass (move it from there, or restore it from a backup); {}. {} If this pass is a different approval that reused the id, give it its own id",
             self.path.display(),
             self.pass_id,
             self.witness.display(),
@@ -769,7 +773,8 @@ impl std::fmt::Display for MissingLedger {
                     "if it is really lost, run `hallpass adopt {0} --preview`, review what it carries, then `hallpass adopt {0} --reason \"...\" --token TOKEN`, which starts a new ledger that carries those totals",
                     self.pass.display()
                 )
-            }
+            },
+            MOVED_ON_PURPOSE
         )
     }
 }

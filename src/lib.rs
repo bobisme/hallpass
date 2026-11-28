@@ -79,6 +79,7 @@ pub use decision::{
     stamp_with_fraction, whole_seconds_up,
 };
 pub use error::LastResort;
+pub use error::MOVED_ON_PURPOSE;
 pub use error::Summary;
 pub use error::{BLANK_LINE, CUT_SHORT, NUL_LINE};
 pub use error::{ElsewhereLedger, Error, MissingLedger};

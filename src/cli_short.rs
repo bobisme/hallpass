@@ -18,7 +18,7 @@
 //!   for ("If ...", "For a ledger, ..."). The rule drops explanation, never a command that is the
 //!   only way out, because `Next:` and the pointer always remain.
 
-use hallpass::{BLANK_LINE, CUT_SHORT, Error, LastResort, NUL_LINE};
+use hallpass::{BLANK_LINE, CUT_SHORT, Error, LastResort, MOVED_ON_PURPOSE, NUL_LINE};
 
 use super::readable::{self, BULLETS};
 
@@ -39,14 +39,21 @@ pub struct Short {
 pub fn error(error: &Error, read_only: bool, next: Option<&str>, detail: &[String]) -> Short {
     let built = match error {
         Error::LedgerMissing(m) => {
+            // The time and the usual place of the ledger are in the full text.
+            let seen = if same_file(&m.last_seen, &m.path) {
+                String::new()
+            } else {
+                format!("; the ledger was last seen at {}", m.last_seen)
+            };
             let mut b = vec![format!(
-                "the witness recorded sequence {} (spent: {}) on {}; the ledger was last seen at {}.",
+                "the witness recorded sequence {} (spent: {}){seen}.",
                 m.seq,
                 hallpass::totals_text(&m.totals),
-                m.updated,
-                m.last_seen
             )];
-            b.push("Put the ledger back beside the pass if a copy exists (move it there, or restore it from a backup).".to_owned());
+            // One bullet: the stop condition goes with the way back.
+            b.push(format!(
+                "Put the ledger back beside the pass if a copy exists. {MOVED_ON_PURPOSE}"
+            ));
             if !read_only {
                 let pass = shell_word(&m.pass.display().to_string());
                 b.push(if m.rehearsal {
@@ -112,6 +119,14 @@ pub fn error(error: &Error, read_only: bool, next: Option<&str>, detail: &[Strin
             dropped: true,
         },
     )
+}
+
+/// Whether `seen` (a path as the witness recorded it) is `path` itself.
+fn same_file(seen: &str, path: &std::path::Path) -> bool {
+    let shown = |p: &str| readable::paths(p);
+    let absolute = std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
+    shown(seen) == shown(&path.display().to_string())
+        || shown(seen) == shown(&absolute.display().to_string())
 }
 
 /// The bullets of a damaged ledger: where the damage is, the repair that
@@ -208,25 +223,81 @@ pub fn select(lines: &[String], next: Option<&str>) -> Short {
         };
     }
     let next_keys = next.map_or_else(Vec::new, command_keys);
-    let mut bullets: Vec<String> = steps.first().map(|s| (*s).to_owned()).into_iter().collect();
-    for step in steps.iter().skip(1) {
-        if bullets.len() == BULLETS {
-            break;
-        }
+    let shown = choose(&steps, BULLETS, |_, step| {
         let keys = command_keys(step);
         let alternative = if keys.is_empty() {
             is_condition(step)
         } else {
             keys.iter().any(|k| !next_keys.contains(k))
         };
-        if step.len() <= LONG && alternative {
-            bullets.push((*step).to_owned());
-        }
-    }
+        step.len() <= LONG && alternative
+    });
+    let bullets: Vec<String> = steps
+        .iter()
+        .zip(&shown)
+        .filter(|(_, k)| **k)
+        .map(|(s, _)| (*s).to_owned())
+        .collect();
     Short {
         dropped: bullets.len() < steps.len(),
         bullets,
     }
+}
+
+/// Whether a sentence is a stop condition: it says where not to adopt or
+/// spend. A short form never drops one.
+pub fn is_stop(step: &str) -> bool {
+    let lower = step.to_ascii_lowercase();
+    lower.contains("do not adopt") || lower.contains("do not spend")
+}
+
+/// Whether a sentence refers to the one before it ("If it refuses, ...",
+/// "Then run ..."), so that it makes no sense alone.
+pub fn depends_on_previous(step: &str) -> bool {
+    [
+        "Then ",
+        "then ",
+        "If it refuses",
+        "If that refuses",
+        "If it does",
+        "If it does not",
+        "Else ",
+    ]
+    .iter()
+    .any(|w| step.starts_with(w))
+}
+
+/// Which of `steps` to show, at most `total` of them. A step that depends
+/// on the one before it ([`depends_on_previous`]) forms a group with it, and
+/// a group is shown whole or not at all. The first group is always shown;
+/// then each group with a stop condition ([`is_stop`]), so that the limit
+/// cannot cut one; then each group whose first step `wanted` says is an
+/// alternative, in order, while it fits.
+fn choose(steps: &[&str], total: usize, wanted: impl Fn(usize, &str) -> bool) -> Vec<bool> {
+    let mut groups: Vec<std::ops::Range<usize>> = Vec::new();
+    for (i, step) in steps.iter().enumerate() {
+        match groups.last_mut() {
+            Some(last) if depends_on_previous(step) => last.end = i + 1,
+            _ => groups.push(i..i + 1),
+        }
+    }
+    let mut keep = vec![false; steps.len()];
+    let mut used = 0;
+    for pass in 0..3 {
+        for group in &groups {
+            let first = group.start;
+            let take = match pass {
+                0 => first == 0,
+                1 => first > 0 && steps[group.clone()].iter().any(|s| is_stop(s)),
+                _ => first > 0 && wanted(first, steps[first]),
+            };
+            if take && !keep[first] && (first == 0 || used + group.len() <= total) {
+                keep[group.clone()].fill(true);
+                used += group.len();
+            }
+        }
+    }
+    keep
 }
 
 /// A refusal's text without `--verbose`: its first sentence, a `Next:`
@@ -252,9 +323,16 @@ pub fn refusal(message: &str) -> (String, Option<String>, Short) {
     let mut next = None;
     let mut bullets = Vec::new();
     let mut dropped = false;
+    let mut previous = true;
     for step in rest {
         let fits = step.len() <= LONG && bullets.len() < BULLETS;
-        if step.starts_with("Nothing was") || fits {
+        let show = if depends_on_previous(step) {
+            previous
+        } else {
+            step.starts_with("Nothing was") || is_stop(step) || fits
+        };
+        previous = show;
+        if show {
             bullets.push((*step).to_owned());
         } else {
             if next.is_none() {
@@ -275,14 +353,18 @@ pub fn step(text: &str, keep: usize) -> String {
     // does to the receipts (the sentence after it).
     let resort = steps.iter().position(|s| s.starts_with(LAST_RESORT));
     let room = keep.saturating_sub(usize::from(resort.is_some()));
+    // The first sentence, then each later one that is not long, while there
+    // is room; the last resort's two sentences are rebuilt below.
+    let skipped = |i: usize| resort.is_some_and(|r| i == r + 1);
+    let keep = choose(&steps, room, |i, s| {
+        s.len() <= LONG && Some(i) != resort && !skipped(i)
+    });
     let mut kept: Vec<String> = Vec::new();
     for (i, s) in steps.iter().enumerate() {
         if Some(i) == resort {
             let receipts = steps.get(i + 1).copied().unwrap_or_default();
             kept.push(short_resort(s, receipts));
-        } else if resort.is_some_and(|r| i == r + 1) {
-            // Part of the last resort's sentence.
-        } else if i == 0 || (kept.len() < room && s.len() <= LONG) {
+        } else if keep[i] && !skipped(i) {
             kept.push((*s).to_owned());
         }
     }
@@ -485,5 +567,28 @@ mod tests {
             without_repeats(&lines, given),
             ["fact.", "Other fact. Use `hallpass repair p --x`. The end."]
         );
+    }
+
+    #[test]
+    fn a_stop_condition_is_never_cut() {
+        let long = "x ".repeat(200);
+        let text = format!(
+            "the fact. {long}. Or `hallpass a p`. Or `hallpass b p`. Or `hallpass c p`. If it was moved on purpose, do not adopt here."
+        );
+        let s = select(&[text], Some("run `hallpass doctor p`"));
+        assert_eq!(s.bullets.len(), BULLETS, "{:?}", s.bullets);
+        assert!(s.bullets.iter().any(|b| b.contains("do not adopt")));
+    }
+
+    #[test]
+    fn a_dependent_sentence_is_dropped_with_its_head() {
+        let long = "x ".repeat(200);
+        let text = format!("the fact. {long}. Run `hallpass a p`: {long}. If it refuses, use b.");
+        let s = select(&[text], Some("run `hallpass doctor p`"));
+        assert_eq!(s.bullets, ["the fact."]);
+        let text = "the fact. Run `hallpass a p`. If it refuses, use b. Then c. Or `hallpass d p`.";
+        let s = select(&[text.to_owned()], Some("run `hallpass doctor p`"));
+        // The group of three does not fit beside the fact: it goes whole.
+        assert_eq!(s.bullets, ["the fact.", "Or `hallpass d p`."]);
     }
 }

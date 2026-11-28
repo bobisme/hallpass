@@ -155,11 +155,12 @@ preview adoption and review the totals before recording recovery. Set
 ```text
 $ hallpass status engagement.pass.toml
 hallpass status: error: ledger-missing: the ledger is missing, but the witness says spends were recorded
-Next: run `hallpass doctor engagement.pass.toml`, which names the safe step
-  the ledger engagement.pass.toml.ledger for pass `example-2026-11` is missing, but the witness ~/.local/state/hallpass/example-2026-11.witness says its last logical ledger sequence was 1 (spent: calls 1); the ledger was last seen at the same path on …
-    - hallpass will not count from zero.
-    - Put the ledger back beside the pass (move it from there, or restore it from a backup);
-    - if it is really lost, run `hallpass adopt engagement.pass.toml --preview`, review what it carries, then `hallpass adopt engagement.pass.toml --reason "..." --token TOKEN` …
+Next: run `hallpass doctor engagement.pass.toml`, which names the safe step (add --verbose for the full text)
+  - the witness recorded sequence 1 (spent: calls 1).
+  - Put the ledger back beside the pass if a copy exists.
+    - If the ledger was moved to another account on purpose, do not adopt or spend here: that account now holds the count.
+  - If it is really lost: `hallpass adopt engagement.pass.toml --preview`, then adopt with its token.
+Nothing was permitted.
 
 $ hallpass adopt engagement.pass.toml --preview --json
 …

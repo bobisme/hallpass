@@ -1154,7 +1154,10 @@ fn missing_step(
     (
         next,
         if moved.is_empty() {
-            "First put the ledger back beside the pass if a copy exists (restore it from a backup). If it is really lost, the preview shows what an adoption would carry and prints its token; it records nothing.".to_owned()
+            format!(
+                "First put the ledger back beside the pass if a copy exists (restore it from a backup). {} If it is really lost, the preview shows what an adoption would carry and prints its token; it records nothing.",
+                hallpass::MOVED_ON_PURPOSE
+            )
         } else {
             format!(
                 "You moved the damaged ledger aside ({}), and no backup copy was found, so go on with the preview: it shows what an adoption would carry and prints its token; it records nothing. If a backup copy turns up after all, put it beside the pass instead of adopting.",
@@ -1197,7 +1200,7 @@ fn elsewhere_step(pass: &str, elsewhere: &hallpass::ElsewhereLedger) -> Step {
             (
                 argv(["hallpass", "diff", &shown(live_pass), pass]),
                 format!(
-                    "It shows whether this pass file revises the live pass file {}. Then follow the steps above. Do not adopt: the ledger is not lost.",
+                    "It shows whether this pass file revises the live pass file {}. If it does, copy this pass file over that one and spend from it: the count carries on. If that pass file is being retired, move the live ledger beside this one. Do not adopt: the ledger is not lost.",
                     shown(live_pass)
                 ),
             )
