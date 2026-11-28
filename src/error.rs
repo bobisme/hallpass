@@ -768,6 +768,14 @@ pub enum LastResort {
     /// new ledger carries the witness totals, and the receipts in the
     /// moved ledger are not in its chain.
     MoveAside,
+    /// The last line is cut short and the witness counted it, and the
+    /// complete lines before it verify: remove the cut-short line with
+    /// `hallpass repair --drop-torn-tail --counted` (a copy is kept), then
+    /// adopt the ledger in place. The adoption keeps the complete lines as
+    /// receipts and carries the counted line from the witness.
+    /// [`last_resort_for`](crate::last_resort_for) picks it; [`Error::last_resort`]
+    /// cannot, because it does not read the witness.
+    DropCountedTail,
 }
 
 impl LastResort {
@@ -777,16 +785,16 @@ impl LastResort {
     #[must_use]
     pub fn receipts(self, entries: Option<u64>) -> String {
         match (self, entries) {
-            (Self::AdoptInPlace, None) => {
+            (Self::AdoptInPlace | Self::DropCountedTail, None) => {
                 "The adoption keeps the verified entries of this ledger as receipts.".to_owned()
             }
-            (Self::AdoptInPlace, Some(0)) => {
+            (Self::AdoptInPlace | Self::DropCountedTail, Some(0)) => {
                 "This ledger holds no entries, so the adoption keeps no receipts.".to_owned()
             }
-            (Self::AdoptInPlace, Some(1)) => {
+            (Self::AdoptInPlace | Self::DropCountedTail, Some(1)) => {
                 "The adoption keeps the 1 verified entry of this ledger as a receipt.".to_owned()
             }
-            (Self::AdoptInPlace, Some(n)) => {
+            (Self::AdoptInPlace | Self::DropCountedTail, Some(n)) => {
                 format!("The adoption keeps the {n} verified entries of this ledger as receipts.")
             }
             (Self::MoveAside, _) => {
@@ -808,6 +816,10 @@ impl LastResort {
             ),
             Self::MoveAside => format!(
                 " If no backup copy exists, the last resort is to move this ledger aside (keep it) with `mv -n {ledger} {aside}`, then run doctor again: it shows the adoption preview (`hallpass adopt {pass} --preview`), and `hallpass adopt {pass} --reason \"...\"` with the token starts a new ledger that carries the witness totals. {}",
+                self.receipts(entries)
+            ),
+            Self::DropCountedTail => format!(
+                " If no backup copy exists, the last resort is to keep the complete lines: `hallpass repair {pass} --drop-torn-tail --counted --preview` prints the token to remove the cut-short line the witness counted (a copy of it is kept), and then `hallpass adopt {pass} --preview` shows an adoption in place that carries that line from the witness. {}",
                 self.receipts(entries)
             ),
         }
@@ -1179,6 +1191,23 @@ pub const NUL_LINE: &str = "the line holds only NUL bytes";
 /// that saved the file with Windows line ends).
 pub const CRLF_LINE: &str = "the line ends in CRLF, so the line endings were converted from LF";
 
+/// The advice to restore a backup for a last line that may be cut short,
+/// in lower case: the last resort for a line the witness counted keeps the
+/// complete lines (see [`LastResort::DropCountedTail`]), before the one that
+/// moves the ledger aside. The read-only message drops both, from
+/// " With no backup, the last resort" to "are not in the new chain.".
+fn counted_backup(pass: &str, backup: &str) -> String {
+    let backup = backup.replacen('R', "r", 1);
+    let with = " With no backup, the last resort is";
+    backup.replacen(
+        with,
+        &format!(
+            "{with}, when the witness counted the cut-short line (the repair refuses it as torn-line-counted), `hallpass repair {pass} --drop-torn-tail --counted --preview`, then an adoption in place from `hallpass adopt {pass} --preview`, which keeps the complete lines as receipts. Otherwise it is"
+        ),
+        1,
+    )
+}
+
 /// What to do about a damaged ledger, by where the damage is.
 fn corrupt_advice(
     path: &std::path::Path,
@@ -1204,12 +1233,12 @@ fn corrupt_advice(
     } else if last && line > 1 && detail == NUL_LINE {
         format!(
             "a crash can leave NUL bytes where a line was being written (the file grew but its data never reached the disk). Do not edit the ledger by hand: `hallpass repair {pass} --drop-torn-tail --preview` checks that the witness proves the line was never counted, and then the repair removes the NUL bytes and keeps a copy. If it refuses, {}",
-            backup.replacen('R', "r", 1)
+            counted_backup(&pass, backup)
         )
     } else if last && line > 1 && detail == CUT_SHORT {
         format!(
             "if a write failed while it recorded that line (for example on a full disk), the line was never confirmed. Do not edit the ledger by hand: `hallpass repair {pass} --drop-torn-tail --preview` checks that the witness proves the line was never counted, and then the repair removes it and keeps a copy. If the line is whole and only its line end is missing, and the witness recorded that line, `hallpass repair {pass} --restore-final-newline --preview` adds the line end and drops nothing. If both refuse, {}",
-            backup.replacen('R', "r", 1)
+            counted_backup(&pass, backup)
         )
     } else if last {
         format!("do not edit lines by hand. {backup}")

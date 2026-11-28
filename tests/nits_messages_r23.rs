@@ -266,15 +266,15 @@ fn a_counted_torn_tail_gives_the_same_steps_in_message_and_next_step() {
     let report = case.json(&["--json", "doctor", "p.toml"]);
     let message = report["message"].as_str().expect("message");
     let next = report["next_step"].as_str().expect("next_step");
-    assert!(
-        message.contains("run `hallpass adopt p.toml --preview`, then `hallpass adopt p.toml --reason \"...\" --token TOKEN`"),
-        "{message}"
-    );
-    assert!(next.contains("`hallpass adopt p.toml --preview`"), "{next}");
-    assert!(
-        next.contains("`hallpass adopt p.toml --reason \"...\"`"),
-        "{next}"
-    );
+    // The last resort keeps the complete lines (bn-r5m6): remove the
+    // counted line with --counted, then adopt the ledger in place.
+    for text in [message, next] {
+        assert!(
+            text.contains("`hallpass repair p.toml --drop-torn-tail --counted --preview`"),
+            "{text}"
+        );
+        assert!(text.contains("`hallpass adopt p.toml --preview`"), "{text}");
+    }
 }
 
 #[test]

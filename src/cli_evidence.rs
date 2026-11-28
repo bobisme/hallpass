@@ -171,13 +171,13 @@ fn gap_meaning(reason: &str) -> &'static str {
             "decided under a revision after a later revision of this pass had been used, so older approved bytes were put back over newer ones; if the owner meant to return to them, have the owner sign a new revision (with a new reference, for example) and record it with verify-approval --archive"
         }
         "revoked-revision-archived" => {
-            "recorded at or after the time a signed revision of this pass with revoked = true first entered the archive, under a revision whose bytes entered the archive before it, so work went on after the owner withdrew the pass; stop work under it, and if the owner approves again, have the owner sign a new revision and record it with verify-approval --archive"
+            "recorded at or after the time a signed revision of this pass with revoked = true first entered the archive, under a revision that the archive does not show the owner signed after it (its bytes entered the archive before it or with no signature record, or are not in the archive), so work went on after the owner withdrew the pass; stop work under it, and if the owner approves again, have the owner sign a new revision and record it with verify-approval --archive"
         }
         "superseded-revision-archived" => {
             "recorded after the time another revision of this pass that the owner signed first entered the archive, under a revision that entered it before, so work went on under bytes the owner had replaced; install the newest revision before you archive it, or archive it when you install it"
         }
         "revision-order-ambiguous" => {
-            "recorded after another revision of this pass that the owner signed entered the archive, but the archive cannot say which of that revision and the one the line used entered first, because both were archived in the same second by a hallpass that kept no finer time; ask the owner which revision was meant, and archive each revision when you install it"
+            "recorded after another revision of this pass that the owner signed entered the archive, but the archive cannot say which of that revision and the one the line used entered first, because both entered in the same second and their entry records keep no finer order, or their entry numbers contradict their times; ask the owner which revision was meant, and archive each revision when you install it"
         }
         "targets-unrecorded" => {
             "the line keeps no target; spend with --to and --record-target to keep endpoint evidence"

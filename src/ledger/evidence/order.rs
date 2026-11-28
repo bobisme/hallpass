@@ -10,7 +10,14 @@
 //!   with a signature record, after it;
 //! - `superseded-revision-archived`: a line recorded after the time another
 //!   signed revision of the same pass first entered the archive, decided
-//!   under a revision that first entered the archive before it.
+//!   under a revision that first entered the archive before it. A revision
+//!   that is not in the archive has no place in its order, so its lines are
+//!   never this gap (nor `revision-order-ambiguous`): they are
+//!   `archive-missing`.
+//!
+//! A line under a revision that is not in the archive can still be
+//! `revoked-revision-archived`: the archive does not show that the owner
+//! signed it after the revocation.
 //!
 //! A revision is ordered by when its bytes first entered the archive: the
 //! earliest of the time in `DIGEST.entry`, the modification time of the
@@ -351,8 +358,8 @@ enum Verdict {
 }
 
 /// Whether `newer` supersedes the revision `this` for a line at `time`:
-/// it first entered the archive after `this` did, before `time`, and its
-/// window had opened.
+/// `this` is in the archive, `newer` first entered it after `this` did and
+/// before `time`, and its window had opened.
 fn supersedes(newer: &Archived, this: &Used, time: OffsetDateTime) -> Verdict {
     let time = line_time(time, newer.stamp.precise);
     if newer.digest == this.digest
@@ -361,9 +368,12 @@ fn supersedes(newer: &Archived, this: &Used, time: OffsetDateTime) -> Verdict {
     {
         return Verdict::No;
     }
+    // A revision that is not in the archive has no place in its order: the
+    // archive cannot say that `newer` replaced it (it may be newer still),
+    // and its line is an `archive-missing` gap already.
     match this.entered.map(|e| e.order(&newer.stamp)) {
-        None | Some(Some(Ordering::Less)) => Verdict::Yes,
-        Some(Some(_)) => Verdict::No,
+        Some(Some(Ordering::Less)) => Verdict::Yes,
+        None | Some(Some(_)) => Verdict::No,
         Some(None) => Verdict::Ambiguous,
     }
 }

@@ -915,7 +915,7 @@ bytes after a newer signed revision entered the archive is a
 When the owner revokes a
 signed pass, have the owner sign the revoked revision too, and record it with
 `verify-approval --archive`. Work recorded after that, under a revision
-whose bytes entered the archive before it, is then a
+that the archive does not show the owner signed after it, is then a
 `revoked-revision-archived` gap
 ([Revocations in the archive](EVIDENCE.md#revocations-in-the-archive)).
 

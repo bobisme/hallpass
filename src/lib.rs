@@ -120,6 +120,7 @@ pub use ledger::{
     adopt_guarded_checkpoint, compare_checkpoint, preview_adopt_checkpoint, read_checkpoint,
 };
 pub use ledger::{capacity, evidence, scenario};
+pub use ledger::{drop_counted_torn_tail, last_resort_for, preview_drop_counted_torn_tail};
 pub use name::{HostName, MAX_NAMES};
 pub use pass::{
     Approval, Destination, FORMAT_VERSION, IPV4_CAP, IPV4_FLOOR, IPV6_CAP, IPV6_FLOOR, MAX_CEILING,

@@ -7,8 +7,14 @@ use serde_json::{Value, json};
 
 use super::{OK, Output, error_output, safe};
 
-/// `kinds` is (`--restore-final-newline`, `--drop-blank-tail`).
-pub fn repair(file: &Path, kinds: (bool, bool), preview: bool, token: Option<&str>) -> Output {
+/// `kinds` is (`--restore-final-newline`, `--drop-blank-tail`,
+/// `--counted`).
+pub fn repair(
+    file: &Path,
+    kinds: (bool, bool, bool),
+    preview: bool,
+    token: Option<&str>,
+) -> Output {
     let state = StateDir::from_env();
     if kinds.0 {
         return restore_newline(file, &state, preview, token);
@@ -16,14 +22,23 @@ pub fn repair(file: &Path, kinds: (bool, bool), preview: bool, token: Option<&st
     if kinds.1 {
         return drop_blank(file, &state, preview, token);
     }
-    let result = match token {
-        Some(token) if !preview => hallpass::drop_torn_tail(file, &state, token),
-        _ => hallpass::preview_drop_torn_tail(file, &state),
+    let result = match (token, kinds.2) {
+        (Some(token), false) if !preview => hallpass::drop_torn_tail(file, &state, token),
+        (Some(token), true) if !preview => hallpass::drop_counted_torn_tail(file, &state, token),
+        (_, false) => hallpass::preview_drop_torn_tail(file, &state),
+        (_, true) => hallpass::preview_drop_counted_torn_tail(file, &state),
     };
     let torn = match result {
         Ok(torn) => torn,
         Err(e) => return error_output("repair", Some(file), &e),
     };
+    if torn.counted {
+        return Output {
+            code: OK,
+            json: reply(file, &torn),
+            text: counted_text(file, &torn),
+        };
+    }
     let ledger = safe(&torn.ledger.display().to_string()).into_owned();
     let text = torn.copy.as_ref().map_or_else(
         || {
@@ -55,6 +70,40 @@ pub fn repair(file: &Path, kinds: (bool, bool), preview: bool, token: Option<&st
     }
 }
 
+/// The text of `--drop-torn-tail --counted`: what is removed, that the
+/// ledger is then behind its witness, and the adoption in place that comes
+/// next.
+fn counted_text(file: &Path, torn: &TornTail) -> String {
+    let ledger = safe(&torn.ledger.display().to_string()).into_owned();
+    let pass = super::cli_short::shell_word(&safe(&file.display().to_string()));
+    let what = if torn.nul_only {
+        "NUL bytes"
+    } else {
+        "a line cut short"
+    };
+    let receipts = hallpass::LastResort::DropCountedTail.receipts(Some(torn.seq));
+    let adopt = format!(
+        "an adoption in place (`hallpass adopt {pass} --preview`, then its token) carries the counted line from the witness. {receipts}"
+    );
+    let text = torn.copy.as_ref().map_or_else(
+        || {
+            format!(
+                "COUNTED TORN LINE PREVIEW: the ledger {ledger} ends with {} bytes of {what} after sequence {}; the witness counted it (sequence {}). To remove them and keep a copy, run `hallpass repair {pass} --drop-torn-tail --counted --token TOKEN`. Spends are then refused until {adopt} Token: {}",
+                torn.removed_bytes, torn.seq, torn.witness_seq, torn.token
+            )
+        },
+        |copy| {
+            format!(
+                "REPAIRED: removed {} bytes of {what} after sequence {} from {ledger}; a copy is in {}. The witness counted that line, so spends are refused until {adopt}",
+                torn.removed_bytes,
+                torn.seq,
+                safe(&copy.display().to_string())
+            )
+        },
+    );
+    super::readable::prose(&text, "", "  ")
+}
+
 fn reply(file: &Path, torn: &TornTail) -> Value {
     json!({
         "command": "repair",
@@ -67,6 +116,7 @@ fn reply(file: &Path, torn: &TornTail) -> Value {
         "kept_bytes": torn.kept_bytes,
         "removed_bytes": torn.removed_bytes,
         "nul_only": torn.nul_only,
+        "counted": torn.counted,
         "token": torn.token,
         "copy": torn.copy.as_ref().map(|c| c.display().to_string()),
     })

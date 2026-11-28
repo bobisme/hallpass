@@ -127,9 +127,28 @@ This appends one `\n` byte. No line is changed or removed, and no receipt is
 lost. It refuses, and changes nothing, when the last line does not parse or
 chain, when the witness is missing, or when the hash of that line is not the
 tail the witness recorded.
-If the witness counted the damaged last line, the repair always refuses,
-because removing the line would lower the count. With no backup, the last
-resort is to move the ledger aside (keep it, it holds the receipts) and run
+If the witness counted the damaged last line, `--drop-torn-tail` refuses
+(`torn-line-counted`), because removing the line would lower the count.
+Restore the ledger from a backup if one holds that line. With no backup,
+the last resort keeps the complete lines. Remove the cut-short line with
+`--counted` (it keeps a copy, `engagement.toml.ledger.torn-N`), then adopt
+the ledger in place:
+
+```sh
+hallpass --json repair engagement.toml --drop-torn-tail --counted --preview
+hallpass --json repair engagement.toml --drop-torn-tail --counted --token "$token"
+hallpass --json adopt engagement.toml --preview
+hallpass --json adopt engagement.toml --reason "counted last line cut short; no backup" --token "$token"
+```
+
+Between the two steps every command fails `ledger-changed`, so nothing is
+spent while the ledger is behind its witness. The adoption keeps the
+complete lines as receipts and carries the counted line from the witness,
+so no total goes down. Then record the references that may be in the
+removed line with `reconcile-references`, as doctor names it.
+
+When the complete lines do not verify either, the last resort is to move
+the ledger aside (keep it, it holds the receipts) and run
 `hallpass adopt engagement.toml --preview`, then `hallpass adopt
 engagement.toml --reason "..." --token TOKEN`. The pass is then
 `ledger-missing`, and the adoption starts a new ledger that carries the
@@ -265,9 +284,9 @@ The `gaps` object groups affected lines by reason. Counts include every endpoint
 | `signer-not-pinned` | A spend or debit line decided under a revision whose recorded signature verified, but for the principal its record names, because the audit ran without `--principal`. | Run the audit with `--principal` and the owner's principal. |
 | `signer-matched-by-pattern` | A spend or debit line decided under a revision whose recorded signature verified for a principal named with `--principal`, but the trusted signers file holds its key for that principal only on a line whose principals use a pattern (`*`, `?` or `!`). | Give each owner key a line that names its principal. If pattern lines are what you intend, run the audit with `--allow-pattern-principals`. |
 | `revision-reused` | A spend or debit line decided under a revision after a later revision of the same pass had been used: A, then B, then A again. Older approved bytes were put back over newer ones, as when an operator restores the old signed file after the owner narrowed it. Each signature can verify, so only the order shows it. | Do not put older bytes back. If the owner means to return to them, have the owner sign a new revision (with a new `reference`, for example) and record it with `verify-approval --archive`. |
-| `revoked-revision-archived` | A spend or debit line recorded at or after the time a signed revision of the same pass with `revoked = true` first entered the archive, decided under a revision whose bytes entered the archive before it. Recording the signature of older bytes after the revocation does not change that. See [Revocations in the archive](#revocations-in-the-archive). | Stop work under that pass. If the owner approves again, have the owner sign a new revision and record it with `verify-approval --archive`. |
-| `superseded-revision-archived` | A spend or debit line recorded after the time another signed revision of the same pass first entered the archive (and its `valid_from` had come), decided under a revision whose bytes entered the archive before it. The owner signed newer bytes, and work went on under the older ones. See [Revocations in the archive](#revocations-in-the-archive). | Install the newest revision before you archive it, or archive it when you install it, as `caller.py pin` does. |
-| `revision-order-ambiguous` | A spend or debit line recorded after another signed revision of the same pass first entered the archive, where the archive cannot say which of that revision and the one the line used entered first: both entered in the same second, and an older hallpass wrote their entry records without a `seq`. | Ask the owner which revision was meant. Archive each revision when you install it, with a current hallpass. |
+| `revoked-revision-archived` | A spend or debit line recorded at or after the time a signed revision of the same pass with `revoked = true` first entered the archive, decided under a revision that the archive does not show the owner signed after it: its bytes entered the archive before it, or after it with no signature record, or are not in the archive. Recording the signature of older bytes after the revocation does not change that. See [Revocations in the archive](#revocations-in-the-archive). | Stop work under that pass. If the owner approves again, have the owner sign a new revision and record it with `verify-approval --archive`. |
+| `superseded-revision-archived` | A spend or debit line recorded after the time another signed revision of the same pass first entered the archive (and its `valid_from` had come), decided under a revision whose bytes entered the archive before it. The owner signed newer bytes, and work went on under the older ones. A revision that is not in the archive has no place in its order, so its lines are `archive-missing`, never this gap. See [Revocations in the archive](#revocations-in-the-archive). | Install the newest revision before you archive it, or archive it when you install it, as `caller.py pin` does. |
+| `revision-order-ambiguous` | A spend or debit line recorded after another signed revision of the same pass first entered the archive, where the archive cannot say which of that revision and the one the line used entered first: both entered in the same second, and an older hallpass wrote their entry records without a `seq`, or their `seq` numbers contradict their times. Both revisions are in the archive. | Ask the owner which revision was meant. Archive each revision when you install it, with a current hallpass. |
 | `adoption-carry` | An adoption that carried totals. Carried totals are not original debits. | Nothing: restore the original ledger if you have it. |
 | `test-clock-entry` | Any line written under the test clock (`HALLPASS_UNSAFE_TEST_CLOCK` in a debug build): it carries `"test_clock":true`. It is a rehearsal, and its time is not the real time. | Record live work with a release build, in a ledger of its own. |
 | `entry-in-future` | Any line whose time is more than 5 minutes later than the audit's own clock (the real time where the audit runs); smaller skew between hosts is allowed. The clock that recorded it was set ahead, or the audit's clock is behind. | Check both clocks. Do not take the recorded time as when the work happened. |
@@ -375,7 +394,13 @@ A revocation is the strongest case of a newer revision. A line is a
 `superseded-revision-archived` gap when it was recorded after another signed
 revision of the pass (one that does not revoke it) first entered the
 archive, the revision it used first entered the archive before that one, and
-the newer revision's `valid_from` had come. With `--allowed-signers`, the
+the newer revision's `valid_from` had come. A revision that is not in the
+archive has no place in its order: the archive cannot show that the newer
+revision replaced it, because it may be newer still. Its lines are
+`archive-missing` gaps, and never `superseded-revision-archived` or
+`revision-order-ambiguous`. They can still be `revoked-revision-archived`,
+because the archive does not show that the owner signed them after the
+revocation. With `--allowed-signers`, the
 newer revision counts only when its signature verifies again, as of when it
 first entered the archive. A line that is already a
 `revoked-revision-archived` or `revision-reused` gap is not this gap too. A

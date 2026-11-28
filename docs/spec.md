@@ -768,6 +768,29 @@ and does not change the witness. The JSON reply has `repair`
 `preview_restore_final_newline` and `restore_final_newline`, which return a
 `FinalNewline`.
 
+When the cut-short last line is not whole and the witness counted it, both
+repairs refuse (`torn-line-counted` for `--drop-torn-tail`). With no backup
+copy, `hallpass repair FILE --drop-torn-tail --counted --preview` and
+`--token TOKEN` remove it anyway, as a first step of an adoption in place.
+The preview and the repair take the same checks as `--drop-torn-tail`,
+except the witness rule: the witness must be exactly one sequence past the
+complete lines, and it must have last seen this ledger file. The line must
+not be whole (`--restore-final-newline` keeps a whole line). The token
+(`tail1:sha256:...`) of one form is never accepted by the other. The removed
+bytes are kept in `LEDGER.torn-N` as above, and the JSON reply has
+`counted` true. The ledger is then one line behind its witness: every
+command fails `ledger-changed` until `hallpass adopt FILE --preview` and
+`--token TOKEN` adopt it in place. That adoption keeps every complete line
+as a receipt, carries the counted line's totals from the witness, and never
+lowers a count. A guarded spend is then `reference-inconclusive` until
+`reconcile-references` records the references that may be in the removed
+line (the `.torn-N` copy may show them). Doctor, `compare-backups` and the
+spend error name this path as the last resort for such a ledger. In Rust:
+`preview_drop_counted_torn_tail` and `drop_counted_torn_tail`, which return
+a `TornTail` with `counted` true, and `last_resort_for`, which picks the
+last resort (`LastResort::DropCountedTail`) that doctor, `compare-backups`
+and the spend error name.
+
 ### `reconcile-references(pass, adoption, references, reason, now)`
 
 After an adoption that may have lost lines, every guarded spend is
@@ -922,7 +945,7 @@ is still reported in that candidate's row.
 | the ledger is missing but its witness recorded lines | `ledger-missing` |
 | the ledger is missing (or, for `adopt`, does not hold the witnessed line), but the ledger the witness last saw at another path is intact, perhaps with entries after the witness (a second pass file with the same id, or a pass moved without its ledger) | `ledger-elsewhere` |
 | the ledger does not hold the line its witness recorded | `ledger-changed` |
-| `repair --drop-torn-tail` (preview or repair): the last line is cut short, but the witness recorded it, so it was counted and must stay | `torn-line-counted` |
+| `repair --drop-torn-tail` (preview or repair): the last line is cut short, but the witness recorded it, so it was counted and must stay (without a backup, `--counted` removes it before an adoption in place) | `torn-line-counted` |
 | `spend` (also `--dry-run`), `permits`, `capacity`: the ledger has at least one logical entry, and this state directory has no witness for it and no copy of one (a ledger copied or moved here); `hallpass adopt` records its arrival | `ledger-unwitnessed` |
 | `spend`, `adopt`, `reconcile-references`: no state directory, or it is not a private writable directory, or the witness is damaged or not private | `witness-unavailable` |
 | the command used up its `--lock-timeout-ms` (or `lock_timeout`) waiting for a ledger or witness lock, before it read or recorded anything | `lock-timeout` |
@@ -1575,7 +1598,7 @@ real paths, or nothing to do. It uses the library's own errors and advice:
 witness recorded, names `repair --restore-final-newline --preview`; a
 cut-short last line that the repair preview accepts names
 `repair --drop-torn-tail --preview`; other damage and `ledger-changed`
-name `compare-backups`, and with no other ledger for the pass id in sight their step also gives the last resort for a pass with no backup, the one that loses least, with the exact commands and one sentence on what it does to the receipts: for `ledger-changed`, whose ledger verifies as a chain, adopt it in place (`adopt --preview`, as the spend error names it), which keeps its verified entries as receipts; for `ledger-corrupt`, move the ledger aside with `mv -n` and adopt the pass as `ledger-missing`, whose new chain holds none of the moved ledger's receipts. `compare-backups` with no copy that holds the witnessed line gives that first command as `last-resort` advice with its `argv`, so following the named commands ends. Every `mv` doctor or `compare-backups` names uses `-n`, so it never overwrites a file already at the target; `ledger-elsewhere` names the `mv -n` of the live ledger
+name `compare-backups`, and with no other ledger for the pass id in sight their step also gives the last resort for a pass with no backup, the one that loses least, with the exact commands and one sentence on what it does to the receipts: for `ledger-changed`, whose ledger verifies as a chain, adopt it in place (`adopt --preview`, as the spend error names it), which keeps its verified entries as receipts; for `ledger-corrupt`, move the ledger aside with `mv -n` and adopt the pass as `ledger-missing`, whose new chain holds none of the moved ledger's receipts; for `ledger-corrupt` at a cut-short last line that the witness counted, after complete lines that verify, `repair --drop-torn-tail --counted --preview` and then an adoption in place, which keeps the complete lines as receipts. `compare-backups` with no copy that holds the witnessed line gives that first command as `last-resort` advice with its `argv`, so following the named commands ends. Every `mv` doctor or `compare-backups` names uses `-n`, so it never overwrites a file already at the target; `ledger-elsewhere` names the `mv -n` of the live ledger
 (or a `diff` with the live pass file when one is beside it), and
 `ledger-missing` names `adopt --preview`. It never names `adopt` while the
 ledger may be intact elsewhere: when a file is still where the witness last

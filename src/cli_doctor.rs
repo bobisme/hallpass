@@ -1083,7 +1083,10 @@ fn error_issue(file: &Path, state: &StateDir, error: &Error) -> Issue {
             last,
             complete,
             ..
-        } => corrupt_step(file, state, path, *last && !*complete, &mut lines),
+        } => {
+            let which = hallpass::last_resort_for(error, file, state);
+            corrupt_step(file, state, path, *last && !*complete, which, &mut lines)
+        }
         Error::LedgerMissing(missing) => missing_step(file, state, missing, &mut lines),
         Error::LedgerElsewhere(elsewhere) => elsewhere_step(&pass, elsewhere),
         Error::LedgerChanged { path, .. } => changed_step(file, state, path),
@@ -1207,6 +1210,7 @@ fn corrupt_step(
     state: &StateDir,
     ledger: &Path,
     cut_short: bool,
+    which: Option<LastResort>,
     lines: &mut Vec<String>,
 ) -> Step {
     let pass = shown(file);
@@ -1257,7 +1261,7 @@ fn corrupt_step(
         step.push_str(&last_resort_text(
             file,
             state,
-            LastResort::MoveAside,
+            which.unwrap_or(LastResort::MoveAside),
             ledger,
         ));
     }
@@ -1288,6 +1292,9 @@ fn last_resort_text(file: &Path, state: &StateDir, which: LastResort, ledger: &P
             .or_else(|_| hallpass::preview_adopt_with(file, state, true))
             .ok()
             .map(|preview| preview.seq),
+        LastResort::DropCountedTail => hallpass::preview_drop_counted_torn_tail(file, state)
+            .ok()
+            .map(|torn| torn.seq),
         _ => None,
     };
     which.steps(
@@ -1299,8 +1306,9 @@ fn last_resort_text(file: &Path, state: &StateDir, which: LastResort, ledger: &P
 }
 
 /// The first command of the last resort, as an argv: the adoption preview
-/// in place, or the `mv -n` of the ledger aside, after which doctor names
-/// the adoption preview.
+/// in place, the preview of `repair --drop-torn-tail --counted` (after which
+/// doctor names the adoption in place), or the `mv -n` of the ledger aside,
+/// after which doctor names the adoption preview.
 fn last_resort_argv(
     file: &Path,
     state: &StateDir,
@@ -1309,13 +1317,21 @@ fn last_resort_argv(
 ) -> Option<Vec<String>> {
     match which {
         LastResort::AdoptInPlace => adopt_preview(file, state),
+        LastResort::DropCountedTail => argv([
+            "hallpass",
+            "repair",
+            &shown(file),
+            "--drop-torn-tail",
+            "--counted",
+            "--preview",
+        ]),
         _ => argv(["mv", "-n", &shown(ledger), &aside(ledger)]),
     }
 }
 
 /// The advice `compare-backups` gives when its comparison leaves the
 /// operator with no copy to restore: the first command of the last resort
-/// ([`Error::last_resort`]) in `argv`. For a changed ledger, which verifies
+/// ([`hallpass::last_resort_for`]) in `argv`. For a changed ledger, which verifies
 /// as a chain, that is the adoption preview in place, which keeps its
 /// entries as receipts; for a damaged one, the `mv -n` of the ledger beside
 /// the pass aside, after which doctor names the adoption preview. Given
@@ -1360,7 +1376,7 @@ pub fn last_resort(file: &Path, report: &hallpass::evidence::BackupReport) -> Op
     if unread || other_ledger(file, &state, &ledger).is_some() {
         return None;
     }
-    let which = error.last_resort()?;
+    let which = hallpass::last_resort_for(&error, file, &state)?;
     let first = last_resort_argv(file, &state, which, &ledger)?;
     Some(json!({
         "level": "warn",

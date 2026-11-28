@@ -73,6 +73,7 @@ pub use blank::{BlankTail, drop_blank_tail, preview_drop_blank_tail};
 mod newline;
 pub use newline::{FinalNewline, preview_restore_final_newline, restore_final_newline};
 pub use repair::{TornTail, drop_torn_tail, preview_drop_torn_tail};
+pub use repair::{drop_counted_torn_tail, last_resort_for, preview_drop_counted_torn_tail};
 
 /// The ledger format version.
 const LEDGER_VERSION: u32 = 1;

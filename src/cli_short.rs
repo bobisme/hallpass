@@ -36,8 +36,16 @@ pub struct Short {
 }
 
 /// The bullets of an error's short form. `detail` is the full message as
-/// lines ([`hallpass::Summary::detail`]); `next` is its next step.
-pub fn error(error: &Error, read_only: bool, next: Option<&str>, detail: &[String]) -> Short {
+/// lines ([`hallpass::Summary::detail`]); `next` is its next step; `resort`
+/// is the last resort [`hallpass::last_resort_for`] picked, when it read
+/// the witness.
+pub fn error(
+    error: &Error,
+    read_only: bool,
+    next: Option<&str>,
+    detail: &[String],
+    resort: Option<LastResort>,
+) -> Short {
     let built = match error {
         Error::LedgerMissing(m) => {
             // The time and the usual place of the ledger are in the full text.
@@ -109,7 +117,14 @@ pub fn error(error: &Error, read_only: bool, next: Option<&str>, detail: &[Strin
             detail: what,
             last,
             complete,
-        } => Some(corrupt(path, *line, what, *last && !*complete, read_only)),
+        } => Some(corrupt(
+            path,
+            *line,
+            what,
+            *last && !*complete,
+            read_only,
+            resort == Some(LastResort::DropCountedTail),
+        )),
         Error::LedgerChanged {
             pass, detail: what, ..
         } => {
@@ -147,13 +162,16 @@ fn same_file(seen: &str, path: &std::path::Path) -> bool {
 
 /// The bullets of a damaged ledger: where the damage is, the repair that
 /// may apply, and the backup or the last resort (with what it does to the
-/// receipts), as in the full message.
+/// receipts), as in the full message. `counted`: the witness counted the
+/// cut-short last line, and the lines before it verify
+/// ([`LastResort::DropCountedTail`]).
 fn corrupt(
     path: &std::path::Path,
     line: usize,
     what: &str,
     open_end: bool,
     read_only: bool,
+    counted: bool,
 ) -> Vec<String> {
     let ledger = path.display().to_string();
     let pass = shell_word(ledger.strip_suffix(".ledger").unwrap_or("PASS"));
@@ -161,6 +179,16 @@ fn corrupt(
         "{ledger}, line {line}: {}.",
         what.strip_suffix('.').unwrap_or(what)
     )];
+    if counted {
+        b.push("The witness counted it, so plain `--drop-torn-tail` refuses; restore a backup if one holds it.".to_owned());
+        if !read_only {
+            b.push(format!(
+                "Last resort, with no backup: `hallpass repair {pass} --drop-torn-tail --counted --preview`, then adopt in place; {}",
+                lower_first(&LastResort::DropCountedTail.receipts(None))
+            ));
+        }
+        return b;
+    }
     if what == BLANK_LINE && line > 1 {
         b.push(format!("If only blank lines follow the line the witness recorded: `hallpass repair {pass} --drop-blank-tail --preview`."));
     } else if open_end && line > 1 && what == NUL_LINE {
@@ -212,7 +240,7 @@ fn without_time(text: &str) -> String {
 }
 
 /// `text` with its first letter in lower case, to follow a semicolon.
-fn lower_first(text: &str) -> String {
+pub fn lower_first(text: &str) -> String {
     let mut chars = text.chars();
     chars
         .next()
@@ -398,6 +426,8 @@ fn short_resort(full: &str, receipts: &str) -> String {
     let command = full.split('`').nth(1).unwrap_or_default();
     let how = if command.starts_with("mv ") {
         format!("`{command}` (keep the file), then doctor again")
+    } else if command.contains("--counted") {
+        format!("`{command}`, then adopt this ledger in place")
     } else {
         format!("adopt this ledger in place, from `{command}`")
     };
@@ -555,7 +585,11 @@ mod tests {
 
     #[test]
     fn the_last_resort_is_one_short_sentence() {
-        for which in [LastResort::AdoptInPlace, LastResort::MoveAside] {
+        for which in [
+            LastResort::AdoptInPlace,
+            LastResort::MoveAside,
+            LastResort::DropCountedTail,
+        ] {
             let full = which.steps("p.toml", "p.toml.ledger", "p.toml.ledger.damaged", Some(2));
             assert!(full.trim_start().starts_with(LAST_RESORT), "{full}");
             let text = format!("Add the copies. Restore one.{full}");

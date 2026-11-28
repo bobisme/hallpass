@@ -348,7 +348,12 @@ enum Command {
     /// adds the missing line end to a last line that is whole, chains, and is
     /// the line the witness recorded. --drop-blank-tail removes empty lines
     /// (or white space) after the last line, when the witness recorded that
-    /// last line. Anything else is refused and nothing is changed.
+    /// last line. --drop-torn-tail --counted removes a cut-short last line
+    /// that the witness counted, when no backup holds it: the ledger is then
+    /// one line behind its witness until `hallpass adopt` adopts it in
+    /// place, which keeps the complete lines as receipts and carries the
+    /// counted line from the witness. Anything else is refused and nothing
+    /// is changed.
     #[command(
         group(clap::ArgGroup::new("repair_check").required(true).args(["preview", "token"])),
         group(clap::ArgGroup::new("repair_kind").required(true).args(["drop_torn_tail", "restore_final_newline", "drop_blank_tail"]))
@@ -359,6 +364,9 @@ enum Command {
         /// Remove the cut-short last line.
         #[arg(long)]
         drop_torn_tail: bool,
+        /// With --drop-torn-tail: the witness counted the cut-short line; remove it anyway, then adopt the ledger in place.
+        #[arg(long, requires = "drop_torn_tail")]
+        counted: bool,
         /// Add the missing line end to a whole last line that the witness recorded.
         #[arg(long)]
         restore_final_newline: bool,
@@ -745,6 +753,18 @@ fn witness_link_next(command: &str, file: Option<&Path>, error: &Error) -> Optio
     }
 }
 
+/// The last resort that keeps the most, when it depends on the witness (a
+/// cut-short last line it counted): doctor and compare-backups name the
+/// same one.
+fn witnessed_resort(file: Option<&Path>, error: &Error) -> Option<hallpass::LastResort> {
+    match (error, file) {
+        (Error::LedgerCorrupt { .. }, Some(file)) => {
+            hallpass::last_resort_for(error, file, &StateDir::from_env().read_only())
+        }
+        _ => None,
+    }
+}
+
 fn error_output(command: &str, file: Option<&Path>, error: &Error) -> Output {
     error_output_with(command, file, error, None)
 }
@@ -801,8 +821,10 @@ fn error_output_with(
     }
     // Without --verbose: at most three bullets (a pass's problems are the
     // reply's data and are all listed), then where the full text is.
-    let short = (!readable::verbose())
-        .then(|| cli_short::error(error, read_only, next.as_deref(), &summary.detail));
+    let short = (!readable::verbose()).then(|| {
+        let resort = witnessed_resort(file, error);
+        cli_short::error(error, read_only, next.as_deref(), &summary.detail, resort)
+    });
     if let Some(short) = &short {
         for line in &short.bullets {
             text.push_str(&readable::prose(&safe_message(line), "  - ", "    "));
@@ -3259,12 +3281,13 @@ fn dispatch(cli: &Cli, format: Format) -> Output {
             file,
             restore_final_newline,
             drop_blank_tail,
+            counted,
             preview,
             token,
             ..
         } => cli_repair::repair(
             file,
-            (*restore_final_newline, *drop_blank_tail),
+            (*restore_final_newline, *drop_blank_tail, *counted),
             *preview,
             token.as_deref(),
         ),
