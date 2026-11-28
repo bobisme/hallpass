@@ -467,8 +467,25 @@ Changes since commit d70c09f.
   `witness-not-updated` has a next step; a symlinked witness gets
   `rm LINK` then `mv -n`.
 
+- doctor probes the state directory (or its nearest existing parent) and,
+  with no ledger yet, the pass directory with a uniquely named temporary
+  file, created and removed at once; its findings and the spend/adopt next
+  steps name the real cause (read-only file system, no free inodes, quota,
+  full disk, permissions).
+- `archive` refuses (`archive-corrupt`) when `archive.seq` is at its
+  maximum instead of wrapping; an entry numbered u64::MAX is
+  order-ambiguous.
+- test-pass and rehearse TOML syntax errors read "the file is not valid
+  TOML at line L, column C: ...".
+- The reference caller's `handoff` flags every unacknowledged signing-key
+  change; re-pinning does not clear it.
+
 ### Added
 
+- doctor `no-free-inodes`; library `WriteCause`, `probe_directory`,
+  `no_free_inodes`, `write_step`.
+- Reference caller `pin --accept-new-key FINGERPRINT`, `key_changed` and
+  `key_ack` journal records.
 - `host-on-network-edge` lint finding; `revision-order-ambiguous` gap;
   doctor `disk-full` and `low-space`; caller pin journals `signing_key`
   and `handoff` flags a change.
@@ -996,3 +1013,9 @@ Changes since commit d70c09f.
   the reference caller pinned pattern-principal signatures (bn-77ok).
 - doctor said HEALTHY on a full disk (bn-1kh2).
 - Message nits from evaluation 22 (bn-1fcv).
+- doctor advised `chmod` on a read-only file system and said HEALTHY with
+  no free inodes (bn-1gvf).
+- A later pin with a new key hid a key change from `handoff` (bn-2rim).
+- `archive.seq` wrapped at u64::MAX; suite and scenario syntax errors
+  printed escapes; the ancestry text overstated what it compared
+  (bn-3cm0).
