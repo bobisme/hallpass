@@ -480,8 +480,27 @@ Changes since commit d70c09f.
 - The reference caller's `handoff` flags every unacknowledged signing-key
   change; re-pinning does not clear it.
 
+- Spends (guarded or not, `--dry-run`, batch and debit), `permits` and
+  `capacity` on a ledger that has entries but no witness here fail with
+  `ledger-unwitnessed` (exit 1, nothing recorded) until `hallpass adopt`
+  records its arrival; doctor reports it as blocked. Before, a plain spend
+  started a witness with a warning. A CI runner that checks out a
+  committed ledger on a fresh state directory must keep XDG_STATE_HOME or
+  adopt.
+- The state directory remembers a revocation (`<id>.revoked`,
+  `<id>.revisions`); putting a revision read before it back is refused as
+  `revoked-earlier`.
+- `repair --drop-torn-tail` refuses a counted cut-short line with code
+  `torn-line-counted` (was `usage`). Numeric option errors name the unit
+  and range; non-ASCII names show the character and code point.
+- `adopt --preview` text prints at most three warning sentences and keeps
+  the stop conditions (`--verbose` for all).
+
 ### Added
 
+- Codes `ledger-unwitnessed`, `revoked-earlier`, `torn-line-counted`;
+  `hallpass::COPY_IN_USE`, `EarlierRevocation`,
+  `LedgerView::check_witnessed`.
 - doctor `no-free-inodes`; library `WriteCause`, `probe_directory`,
   `no_free_inodes`, `write_step`.
 - Reference caller `pin --accept-new-key FINGERPRINT`, `key_changed` and
@@ -1019,3 +1038,8 @@ Changes since commit d70c09f.
 - `archive.seq` wrapped at u64::MAX; suite and scenario syntax errors
   printed escapes; the ancestry text overstated what it compared
   (bn-3cm0).
+- One plain spend on a copied ledger silently started a witness and let a
+  guarded spend accept a reference already debited elsewhere (bn-2t02).
+- Restoring revoked bytes was caught only by the audit (bn-vyk8).
+- A counted torn line returned `usage`; raw Rust parse errors; escaped
+  non-ASCII names (bn-1mls).
