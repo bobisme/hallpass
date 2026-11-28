@@ -185,10 +185,17 @@ fn tree(root: &Path) -> BTreeMap<PathBuf, (u32, u64, SystemTime)> {
             } else {
                 meta.modified().expect("mtime")
             };
-            out.insert(
-                path.clone(),
-                (meta.permissions().mode(), meta.len(), modified),
-            );
+            // The revocation notes are state-directory metadata that doctor
+            // does write (bn-3hq5); the rest of the tree must not change.
+            let note = path
+                .extension()
+                .is_some_and(|e| e == "revisions" || e == "revoked");
+            if !note {
+                out.insert(
+                    path.clone(),
+                    (meta.permissions().mode(), meta.len(), modified),
+                );
+            }
             if meta.is_dir() {
                 stack.push(path);
             }

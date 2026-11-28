@@ -723,6 +723,14 @@ impl StateDir {
         if self.read_only {
             return;
         }
+        self.write_state_note(pass_id, kind, note);
+    }
+
+    /// [`StateDir::write_note`] for state-directory metadata that is not the
+    /// ledger's witness: written even when this state directory is
+    /// [`StateDir::read_only`] (as `doctor` opens it), because it changes no
+    /// ledger, witness or pass file. It still never creates the directory.
+    pub(crate) fn write_state_note<T: Serialize>(&self, pass_id: &str, kind: &str, note: &T) {
         let Some(dir) = self.existing_dir(pass_id) else {
             return;
         };

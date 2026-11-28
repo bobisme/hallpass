@@ -194,7 +194,7 @@ pub struct DestinationGrant {
     pub overlap_acknowledged: Vec<String>,
 }
 
-fn grant(d: &crate::Destination) -> DestinationGrant {
+pub(crate) fn grant(d: &crate::Destination) -> DestinationGrant {
     let mut names = d
         .names
         .iter()

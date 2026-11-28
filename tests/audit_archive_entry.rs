@@ -176,7 +176,21 @@ impl Env {
 
     /// Archive `name` with plain `archive`. Returns the digest.
     fn archive(&self, name: &str) -> String {
-        let reply = self.json(&["archive", name, "arch"], 0);
+        // Archived under a state directory of its own, as on the operator's
+        // machine: archive notes the revision it reads, and a revoked one
+        // would make this state directory refuse the old bytes put back.
+        let out = Command::new(env!("CARGO_BIN_EXE_hallpass"))
+            .current_dir(self.dir.path())
+            .env("HOME", self.dir.path())
+            .env("XDG_STATE_HOME", self.path("archiver-state"))
+            .env("HALLPASS_UNSAFE_TEST_CLOCK", NOW)
+            .env_remove("FORMAT")
+            .env_remove("HALLPASS_FORMAT")
+            .args(["--format", "json", "archive", name, "arch"])
+            .output()
+            .expect("run hallpass");
+        assert_eq!(out.status.code(), Some(0), "{out:?}");
+        let reply: Value = serde_json::from_slice(&out.stdout).expect("one JSON object");
         reply["digest"].as_str().expect("digest").to_owned()
     }
 

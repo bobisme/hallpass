@@ -12,16 +12,46 @@
 //!   revocation, which keeps the earlier `before` digests.
 //!
 //! Rule for a genuinely new revision: after a revocation, a pass that is not
-//! revoked is refused (`revoked-earlier`) when its digest is one of `before`:
-//! those bytes were read here before the owner withdrew the approval, so they
-//! are the old approval put back. Any other digest is a new revision and is
-//! allowed. A revision this state directory never read cannot be told from a
-//! new one.
+//! revoked is refused (`revoked-earlier`) when its digest is one of `before`,
+//! or when its declared fields (every field, ignoring `revoked` and
+//! `revoked_reason`) match those of a revision read before the revocation, or
+//! of the revoked revision itself (`before_declared`). Those are the old
+//! approval put back, with or without a comment or other layout change. Any
+//! other pass is a new revision and is allowed: re-approval needs a declared
+//! change, such as a new `approval.reference`. A revision this state
+//! directory never read cannot be told from a new one.
+//!
+//! Every command that reads a pass and knows its state directory notes the
+//! revision (`StateDir::note_revision`), `doctor` too: the notes are
+//! state-directory metadata, written even when the directory is opened
+//! read-only.
 
 use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
 
-use crate::{LoadedPass, Refusal, RefusalCode, StateDir, stamp};
+use crate::{Digest, LoadedPass, Pass, Refusal, RefusalCode, StateDir, stamp};
+
+/// The digest of a pass's declared fields, ignoring `revoked` and
+/// `revoked_reason`: the same for two files that differ only in comments,
+/// whitespace, key order or the spelling of a value.
+#[must_use]
+pub fn declared_digest(pass: &Pass) -> String {
+    let a = &pass.approval;
+    let canonical = serde_json::json!({
+        "id": pass.id,
+        "name": pass.name,
+        "owner": a.owner,
+        "reference": a.reference,
+        "operator": a.operator,
+        "valid_from": a.valid_from.unix_timestamp_nanos().to_string(),
+        "valid_until": a.valid_until.unix_timestamp_nanos().to_string(),
+        "destinations": pass.destinations.iter().map(crate::review::grant).collect::<Vec<_>>(),
+        "ceilings": pass.ceilings,
+        "required_counters": pass.required_counters,
+        "require_target": pass.require_target,
+    });
+    Digest::of(canonical.to_string().as_bytes()).to_string()
+}
 
 /// The most digests a note keeps (the latest ones).
 const MAX_DIGESTS: usize = 256;
@@ -49,7 +79,7 @@ impl EarlierRevocation {
         Refusal {
             code: RefusalCode::RevokedEarlier,
             message: format!(
-                "this pass file is a revision hallpass read before the owner revoked the pass{reason}; the revoked revision {} was read on {}. These are the old approval's bytes put back; stop. If the owner approves again, have them sign a new revision (any changed byte, such as a new reference) and replace this file with it",
+                "this pass file is a revision hallpass read before the owner revoked the pass{reason}; the revoked revision {} was read on {}. This is the old approval put back (a comment or spacing may differ); stop. If the owner approves again, have them sign a new revision with a changed declared field (such as a new approval.reference; a comment or spacing is not enough) and replace this file with it",
                 self.digest, self.time
             ),
         }
@@ -62,6 +92,9 @@ struct RevisionsNote {
     hallpass_revisions: u32,
     pass_id: String,
     digests: Vec<String>,
+    /// The declared-field digests of those revisions.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    declared: Vec<String>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -74,6 +107,9 @@ struct RevokedNote {
     reason: Option<String>,
     time: String,
     before: Vec<String>,
+    /// The declared-field digests of `before` and of the revoked revision.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    before_declared: Vec<String>,
 }
 
 fn push_latest(list: &mut Vec<String>, digest: &str) -> bool {
@@ -103,19 +139,30 @@ impl StateDir {
             .map(|e| e.refusal().message)
     }
 
+    /// Note the revision just read, for a command that does not act on the
+    /// answer: remember a revocation or the digest. Best effort.
+    pub fn note_revision(&self, loaded: &LoadedPass) {
+        let _ = self.observe(loaded);
+    }
+
     /// Note the revision just read: remember a revocation when the pass is
     /// revoked, remember the digest otherwise, and set
     /// `loaded.earlier_revocation` when a pass that is not revoked is one
-    /// read before the pass was revoked. Best effort and never creates the
-    /// state directory.
+    /// read before the pass was revoked (by digest or by declared fields).
+    /// Best effort and never creates the state directory.
     pub fn observe_revision(&self, loaded: &mut LoadedPass) {
-        loaded.earlier_revocation = None;
+        loaded.earlier_revocation = self.observe(loaded);
+    }
+
+    fn observe(&self, loaded: &LoadedPass) -> Option<EarlierRevocation> {
         let id = loaded.pass.id.clone();
         let digest = loaded.digest.to_string();
-        let mut seen = self
+        let declared = declared_digest(&loaded.pass);
+        let note = self
             .read_note::<RevisionsNote>(&id, "revisions")
-            .filter(|n| n.hallpass_revisions == 1 && n.pass_id == id)
-            .map_or_else(Vec::new, |n| n.digests);
+            .filter(|n| n.hallpass_revisions == 1 && n.pass_id == id);
+        let (mut seen, mut seen_declared) =
+            note.map_or_else(|| (Vec::new(), Vec::new()), |n| (n.digests, n.declared));
         if let Some(last) = self.last_pass_file_digest(&id) {
             push_latest(&mut seen, &last);
         }
@@ -123,12 +170,22 @@ impl StateDir {
             .read_note::<RevokedNote>(&id, "revoked")
             .filter(|n| n.hallpass_revoked == 1 && n.pass_id == id);
         if loaded.pass.approval.revoked {
-            if noted.as_ref().is_none_or(|n| n.digest != digest) {
-                let mut before = noted.map_or_else(Vec::new, |n| n.before);
+            if noted
+                .as_ref()
+                .is_none_or(|n| n.digest != digest || !n.before_declared.contains(&declared))
+            {
+                let (mut before, mut before_declared) = noted.map_or_else(
+                    || (Vec::new(), Vec::new()),
+                    |n| (n.before, n.before_declared),
+                );
                 for d in &seen {
                     push_latest(&mut before, d);
                 }
-                self.write_note(
+                for d in &seen_declared {
+                    push_latest(&mut before_declared, d);
+                }
+                push_latest(&mut before_declared, &declared);
+                self.write_state_note(
                     &id,
                     "revoked",
                     &RevokedNote {
@@ -138,29 +195,33 @@ impl StateDir {
                         reason: loaded.pass.approval.revoked_reason.clone(),
                         time: stamp(OffsetDateTime::now_utc()),
                         before,
+                        before_declared,
                     },
                 );
             }
         } else if let Some(n) = noted
-            && n.before.contains(&digest)
+            && (n.before.contains(&digest) || n.before_declared.contains(&declared))
         {
-            loaded.earlier_revocation = Some(EarlierRevocation {
+            return Some(EarlierRevocation {
                 digest: n.digest,
                 reason: n.reason,
                 time: n.time,
             });
-            return;
         }
-        if push_latest(&mut seen, &digest) {
-            self.write_note(
+        let new_digest = push_latest(&mut seen, &digest);
+        let new_declared = push_latest(&mut seen_declared, &declared);
+        if new_digest || new_declared {
+            self.write_state_note(
                 &id,
                 "revisions",
                 &RevisionsNote {
                     hallpass_revisions: 1,
                     pass_id: id.clone(),
                     digests: seen,
+                    declared: seen_declared,
                 },
             );
         }
+        None
     }
 }

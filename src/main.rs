@@ -932,6 +932,7 @@ fn init(file: &Path) -> Output {
 fn check(file: &Path, clock: &Clock) -> Output {
     match hallpass::load(file) {
         Ok(loaded) => {
+            StateDir::from_env().note_revision(&loaded);
             let breadth = hallpass::review::breadth(&loaded.pass);
             let required_term = if loaded.pass.required_counters.is_empty() {
                 "Required on every debit: none\n".to_owned()
@@ -1003,6 +1004,7 @@ fn consumer_coverage(file: &Path, tokens: &[String]) -> Output {
         Ok(p) => p,
         Err(e) => return error_output("consumer-coverage", Some(file), &e),
     };
+    StateDir::from_env().note_revision(&loaded);
     let report = coverage(&loaded, &caps);
     let (code, result) = if report.findings.is_empty() {
         (OK, "covered")
@@ -1042,6 +1044,7 @@ fn review_lint(file: &Path, clock: &Clock) -> Output {
         Ok(v) => v,
         Err(e) => return error_output("lint", Some(file), &e),
     };
+    StateDir::from_env().note_revision(&loaded);
     let report = hallpass::review::lint(&loaded.pass, clock.now);
     let findings = report.findings;
     let ports = report.port_findings;
@@ -1151,6 +1154,7 @@ fn review_cases(file: &Path, cases_file: &Path, strength: bool) -> Output {
         Ok(v) => v,
         Err(e) => return error_output("test-pass", Some(file), &e),
     };
+    StateDir::from_env().note_revision(&loaded);
     let mut file_handle = match hallpass::open_input(cases_file) {
         Ok(v) => v,
         Err(e) => return error_output("test-pass", Some(cases_file), &e),
@@ -1366,6 +1370,7 @@ fn status_text(
 }
 
 fn rehearse(file: &Path, scenario: &Path) -> Output {
+    note_revision_of(file);
     let report = match hallpass::scenario::rehearse(file, scenario, &StateDir::from_env()) {
         Ok(report) => report,
         Err(error) => return error_output("rehearse", Some(file), &error),
@@ -1869,19 +1874,30 @@ fn debit_receipt_text(receipt: &hallpass::DebitReceipt) -> String {
     parts.join(", ")
 }
 
+/// Note the revision of a pass that a command reads by path (the state
+/// directory remembers a revocation: `<pass id>.revoked`). Best effort.
+fn note_revision_of(file: &Path) {
+    if let Ok(loaded) = hallpass::load(file) {
+        StateDir::from_env().note_revision(&loaded);
+    }
+}
+
 fn digest(file: &Path) -> Output {
     match hallpass::load(file) {
-        Ok(loaded) => Output {
-            code: OK,
-            json: json!({
-                "command": "digest",
-                "result": "ok",
-                "file": file.display().to_string(),
-                "digest": loaded.digest.to_string(),
-                "pass_id": loaded.pass.id,
-            }),
-            text: format!("{}\n", loaded.digest),
-        },
+        Ok(loaded) => {
+            StateDir::from_env().note_revision(&loaded);
+            Output {
+                code: OK,
+                json: json!({
+                    "command": "digest",
+                    "result": "ok",
+                    "file": file.display().to_string(),
+                    "digest": loaded.digest.to_string(),
+                    "pass_id": loaded.pass.id,
+                }),
+                text: format!("{}\n", loaded.digest),
+            }
+        }
         Err(e) => error_output("digest", Some(file), &e),
     }
 }
@@ -2305,6 +2321,7 @@ fn ledger(file: &Path, counter: Option<&str>, tail: Option<usize>, since: Option
         Ok(l) => l,
         Err(e) => return error_output("ledger", Some(file), &e),
     };
+    StateDir::from_env().note_revision(&loaded);
     let view = match hallpass::read_ledger(&loaded, &StateDir::from_env()) {
         Ok(v) => v,
         Err(e) => return error_output("ledger", Some(file), &e),
@@ -2876,6 +2893,7 @@ fn safe_message(text: &str) -> String {
 /// `archive` stores bytes only. It never writes a signature record, so it
 /// cannot upgrade a digest's provenance, and a record already there stays.
 fn archive(file: &Path, directory: &Path) -> Output {
+    note_revision_of(file);
     let archived = hallpass::archive_pass(file, directory).and_then(|digest| {
         hallpass::archive_provenance(directory, digest).map(|provenance| (digest, provenance))
     });
@@ -2939,6 +2957,7 @@ fn retrieve(directory: &Path, digest: &str, output: Option<&Path>) -> Output {
 }
 
 fn checkpoint(file: &Path, output: Option<&Path>) -> Output {
+    note_revision_of(file);
     let result = hallpass::load(file)
         .and_then(|loaded| hallpass::export_checkpoint_observed(&loaded, &StateDir::from_env()));
     match result {

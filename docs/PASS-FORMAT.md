@@ -425,20 +425,37 @@ the save is caught in progress.
 
 ### Revoking a pass, and putting old bytes back
 
-The state directory remembers a revocation. When `spend`, `permits`,
-`capacity`, `status` or `doctor` reads a pass with `revoked = true`, hallpass
-writes `<pass id>.revoked` beside the witness (private, replaced by a rename)
-with the revoked digest, the reason, the time, and the digests of the
-revisions it had read before. A later pass that is not revoked is refused as
-`revoked-earlier` when its digest is one of those: the old approval's bytes
-were put back, by `cp`, `mv`, `git checkout` or a configuration redeploy.
-`--digest` does not help, and `doctor` reports it. Nothing is recorded.
+The state directory remembers a revocation. Every command that reads a pass
+and knows its state directory notes the revision it read: `spend`, `permits`,
+`capacity`, `status`, `doctor`, `check`, `lint`, `test-pass`,
+`consumer-coverage`, `digest`, `ledger`, `rehearse`, `archive` and
+`checkpoint`. `<pass id>.revisions` keeps the digests and the declared-field
+digests of the revisions read (the latest 256). When one of them reads a pass
+with `revoked = true`, hallpass writes `<pass id>.revoked` beside the witness
+(private, replaced by a rename) with the revoked digest, the reason, the time,
+the digests of the revisions it had read before, and the declared-field
+digests of those and of the revoked revision. `doctor` writes these two notes
+too, although it writes nothing else: they are state-directory metadata, not
+the ledger. Neither note is created when the state directory does not exist.
 
-Any other digest is a new revision and is allowed. To approve again, the
-owner signs a new revision that differs from the old one (a new `reference`
-or window is enough), and you replace the file with it as above. Old bytes
-are refused for good, so do not re-sign the same bytes. A later revocation
-replaces the note and keeps the earlier digests.
+A later pass that is not revoked is refused as `revoked-earlier` when its
+digest is one of the digests read before, or when its declared fields equal
+those of a revision read before or of the revoked one. The declared fields are
+every field the pass declares except `revoked` and `revoked_reason`; comments,
+blank lines, spacing, key order and the way a value is written do not count.
+So the old approval put back is refused, by `cp`, `mv`, `git checkout` or a
+configuration redeploy, even with a comment added or `revoked  = false`
+spaced differently. `--digest` does not help, and `doctor` reports it. Nothing
+is recorded.
+
+Any other pass is a new revision and is allowed. To approve again, the owner
+signs a new revision with a declared change (a new `approval.reference`, or a
+new window), and you replace the file with it as above. Changing only
+`revoked` back to `false`, or only a comment, is not enough, and the old
+approval is refused for good, so do not re-sign it unchanged. A later
+revocation replaces the note and keeps the earlier digests. A note written by
+an earlier release holds only digests: it still refuses those exact bytes, and
+declared fields once a revocation is read again.
 
 Limits: the rule knows only the revisions this state directory read. Old
 bytes it never read, or a state directory without the note (another machine,

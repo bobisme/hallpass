@@ -534,14 +534,21 @@ different history from sequence N" instead of "an older copy".
 `<pass id>.witness-damage` (which does decide a refusal: an adoption from a
 witness it names) under `adopt`.
 
-`<pass id>.revisions` lists the digests of the pass files read (the latest
-256), and `<pass id>.revoked` is written when a pass with `revoked = true` is
-read: the revoked digest, reason, time and the digests read before. It is
-replaced only by a later revocation, which keeps the earlier digests. A pass
-that is not revoked and whose digest is in that list is refused as
+`<pass id>.revisions` lists the digests, and the digests of the declared
+fields (all fields except `revoked` and `revoked_reason`), of the pass files
+read (the latest 256). Every command that reads a pass and knows its state
+directory writes it (`spend`, `permits`, `capacity`, `status`, `doctor`,
+`check`, `lint`, `test-pass`, `consumer-coverage`, `digest`, `ledger`,
+`rehearse`, `archive`, `checkpoint`), `doctor` included although it writes
+nothing else. `<pass id>.revoked` is written when a pass with `revoked = true`
+is read: the revoked digest, reason, time, the digests read before and their
+declared-field digests (and the revoked revision's). It is replaced only by a
+later revocation, which keeps the earlier digests. A pass that is not revoked
+and whose digest, or declared-field digest, is in those lists is refused as
 `revoked-earlier` by `spend`, `permits`, `capacity` and `--dry-run`, before
 the window is judged, and `doctor` blocks with `revoked-earlier`; `status`
-warns. A missing or damaged note gives the earlier behaviour.
+warns. A comment or spacing change does not make a new revision; a declared
+change such as a new `approval.reference` does. A missing or damaged note gives the earlier behaviour.
 
 `<pass id>.recorded` is a copy of the witness, written (private, not
 synced) after each write of the witness. It differs from the witness only in
