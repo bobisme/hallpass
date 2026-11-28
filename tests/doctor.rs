@@ -178,13 +178,16 @@ fn tree(root: &Path) -> BTreeMap<PathBuf, (u32, u64, SystemTime)> {
         for entry in fs::read_dir(&dir).expect("read dir") {
             let path = entry.expect("entry").path();
             let meta = fs::symlink_metadata(&path).expect("metadata");
+            // Doctor's write probe (a temporary file created and removed at
+            // once) changes a directory's modification time, and nothing else.
+            let modified = if meta.is_dir() {
+                SystemTime::UNIX_EPOCH
+            } else {
+                meta.modified().expect("mtime")
+            };
             out.insert(
                 path.clone(),
-                (
-                    meta.permissions().mode(),
-                    meta.len(),
-                    meta.modified().expect("mtime"),
-                ),
+                (meta.permissions().mode(), meta.len(), modified),
             );
             if meta.is_dir() {
                 stack.push(path);

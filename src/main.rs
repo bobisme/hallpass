@@ -724,13 +724,21 @@ fn witness_link_next(command: &str, file: Option<&Path>, error: &Error) -> Optio
                 cli_short::shell_word(&file.display().to_string())
             ))
         }
-        (Error::WitnessUnavailable { detail, .. }, Some(file))
-            if command != "doctor" && detail.contains("No space left") =>
-        {
-            Some(format!(
-                "the disk is full: free space, then run `hallpass doctor {}`",
+        (Error::WitnessUnavailable { detail, dir, .. }, Some(file)) if command != "doctor" => {
+            let doctor = format!(
+                "run `hallpass doctor {}`",
                 cli_short::shell_word(&file.display().to_string())
-            ))
+            );
+            let dir = dir.as_deref().unwrap_or_else(|| Path::new("."));
+            match hallpass::WriteCause::of_text(detail, dir)? {
+                hallpass::WriteCause::NoSpace => {
+                    Some(format!("the disk is full: free space, then {doctor}"))
+                }
+                cause if cause.is_space() => {
+                    hallpass::write_step(cause, dir, hallpass::MOVE_STATE, &doctor)
+                }
+                _ => None,
+            }
         }
         _ => None,
     }

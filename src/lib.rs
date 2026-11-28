@@ -62,6 +62,7 @@ pub use request::{
 pub mod review;
 mod template;
 mod witness;
+mod writable;
 
 pub use address::{
     AddressError, Ipv6Transition, Network, Protocol, Target, embedded_ipv4, ipv6_transition,
@@ -125,6 +126,9 @@ pub use ports::PortSet;
 pub use template::{TEMPLATE, write_new_private, write_template};
 pub use time;
 pub use witness::{StateDir, Witnessed, totals_text};
+pub use writable::{
+    MOVE_LEDGER, MOVE_STATE, WriteCause, no_free_inodes, probe_directory, write_step,
+};
 
 /// Compiles the Rust example of `docs/INTEGRATING.md` as a documentation
 /// test, so the document cannot show code that no longer builds.

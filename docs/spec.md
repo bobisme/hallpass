@@ -1553,18 +1553,28 @@ name `compare-backups`, and with no other ledger for the pass id in sight their 
 ledger may be intact elsewhere: when a file is still where the witness last
 saw the ledger, it names `compare-backups` on that file instead. Doctor
 reads only: it writes no witness, note or lock file and does not create the
-state directory. A lagging witness beside its ledger needs nothing (the
+state directory. Its one write is a probe: a new temporary file with a
+unique name, created and removed at once, in the state directory (or the
+directory a spend would create it in) and, while there is no ledger, in
+the pass directory. A lagging witness beside its ledger needs nothing (the
 next spend catches it up). No witness is a finding while the ledger has no
 entries; with entries, a spend with `--require-new-ref` is refused as
 `reference-inconclusive`, so doctor reports `needs-action` and names
 `adopt --preview`, for a ledger that is the complete history. A damaged
 witness beside a verifying ledger names the `mv` of the witness aside, and
-then that adoption. Doctor checks with `access(2)`, without writing, that
-a spend can write the state directory, its lock file and the ledger (or
-the directory a first spend creates the ledger in); when one cannot be
-written it reports `blocked` with the `chmod` to run, or, for a path
+then that adoption. Doctor checks that a spend can write the state
+directory, its lock file and the ledger (or the directory a first spend
+creates the ledger in): a directory with the probe, a file with
+`access(2)`. It judges by the real error. When one cannot be written for
+its mode, it reports `blocked` with the `chmod` to run, or, for a path
 another user owns, no command (for a state directory that a spend would
-create under such a directory, it says to set `XDG_STATE_HOME` instead). When every ceiling
+create under such a directory, it says to set `XDG_STATE_HOME` instead).
+For a read-only file system it says to remount it read-write or move the
+files, and never names `chmod`; for a full disk, no free inodes or a
+quota it says so, with the fix. A spend or an adoption refused for one
+of these causes names the same cause in its next step. With no free
+inodes where the ledger or the witness is, doctor reports
+`no-free-inodes`. When every ceiling
 is reached, every spend is refused, and doctor reports `blocked` with
 `ceiling-reached`. A `ledger-changed` ledger whose witness last saw
 another ledger file for the pass id names `compare-backups` on both.

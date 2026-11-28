@@ -2332,7 +2332,9 @@ fn create_ledger(path: &Path, pass_id: &str) -> Result<(), Error> {
     if let Err(e) = &written
         && matches!(
             e.kind(),
-            std::io::ErrorKind::FileTooLarge | std::io::ErrorKind::StorageFull
+            std::io::ErrorKind::FileTooLarge
+                | std::io::ErrorKind::StorageFull
+                | std::io::ErrorKind::QuotaExceeded
         )
     {
         let _ = fs::remove_file(&temp);

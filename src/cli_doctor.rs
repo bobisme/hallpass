@@ -5,7 +5,9 @@
 //! tail and adoption previews, the window and the archive) and reads their
 //! errors and statuses, so it says what the other commands say. It reads
 //! only: its state directory is [`StateDir::read_only`], so it writes no
-//! note, no witness and no lock file, and never creates the directory.
+//! note, no witness and no lock file, and never creates the directory. Its
+//! one write is a probe, a new temporary file created and removed at once,
+//! to learn by the real error whether a spend can write a directory.
 //!
 //! It never recommends `adopt` while a ledger for the pass may be intact
 //! elsewhere: the library classifies such a ledger as `ledger-elsewhere`,
@@ -55,6 +57,9 @@ struct Diagnosis {
     ledger: String,
     /// For a healthy verdict: the counters at or over their ceiling.
     at_ceiling: Vec<String>,
+    /// A write check was refused for lack of room, so the space finding
+    /// would say it again.
+    space_blocked: bool,
 }
 
 impl Diagnosis {
@@ -250,12 +255,40 @@ fn free_bytes(path: &Path) -> Option<u64> {
 /// `witness-not-updated`. A finding that needs action, not a block: a spend
 /// may still work while there is a little room.
 fn space_issue(d: &mut Diagnosis, file: &Path, loaded: &LoadedPass, state: &StateDir) {
+    if d.space_blocked {
+        return;
+    }
     let ledger = hallpass::ledger_path(file);
     let witness = state.witness_path(&loaded.pass.id).ok();
-    let mut spots = vec![("the ledger", shown(&ledger), free_bytes(&ledger))];
-    if let Some(w) = &witness {
-        spots.push(("the witness", shown(w), free_bytes(w)));
+    let mut spots = vec![("the ledger", ledger)];
+    if let Some(w) = witness {
+        spots.push(("the witness", w));
     }
+    let no_inodes: Vec<_> = spots
+        .iter()
+        .filter(|(_, path)| hallpass::no_free_inodes(path))
+        .map(|(what, path)| format!("{what} ({})", shown(path)))
+        .collect();
+    if !no_inodes.is_empty() {
+        d.act(Issue {
+            code: "no-free-inodes".to_owned(),
+            headline: Some("a file system hallpass writes to has no free inodes".to_owned()),
+            lines: vec![format!(
+                "the file system of {} has free bytes but no free inodes, so no new file can be made there: a spend that cannot make the witness's temporary file fails witness-unavailable, and a first spend cannot create the ledger.",
+                no_inodes.join(" and ")
+            )],
+            next: None,
+            step: format!(
+                "Remove files you no longer need from that file system (each file uses an inode; keep the pass, its ledger and its witness), then run `hallpass doctor {}` again.",
+                shown(file)
+            ),
+        });
+        return;
+    }
+    let spots: Vec<_> = spots
+        .into_iter()
+        .map(|(what, path)| (what, shown(&path), free_bytes(&path)))
+        .collect();
     let low: Vec<_> = spots
         .iter()
         .filter_map(|(what, path, free)| {
@@ -678,23 +711,131 @@ fn owned(path: &Path) -> bool {
     std::fs::metadata(path).is_ok_and(|meta| meta.uid() == rustix::process::geteuid().as_raw())
 }
 
-/// Whether this user may write `path` (and, for a directory, enter it), by
-/// `access(2)` with the effective ids: it writes nothing.
-fn may_write(path: &Path, dir: bool) -> bool {
+/// Whether a spend could write `path`, by the real error. A directory is
+/// probed: a new temporary file is created in it and removed at once, so a
+/// read-only mount, a full disk, no free inodes or a quota show as they
+/// would to a spend. A file (the ledger, the lock) is not touched: it is
+/// checked with `access(2)` with the effective ids, which also reports a
+/// read-only mount.
+fn write_error(path: &Path, dir: bool) -> Option<std::io::Error> {
     use rustix::fs::{Access, AtFlags, CWD, accessat};
-    let mode = if dir {
-        Access::WRITE_OK | Access::EXEC_OK
-    } else {
-        Access::WRITE_OK
-    };
-    accessat(CWD, path, mode, AtFlags::EACCESS).is_ok()
+    if dir {
+        let entered = accessat(CWD, path, Access::EXEC_OK, AtFlags::EACCESS)
+            .map_err(std::io::Error::from)
+            .and_then(|()| hallpass::probe_directory(path));
+        return entered.err();
+    }
+    accessat(CWD, path, Access::WRITE_OK, AtFlags::EACCESS)
+        .err()
+        .map(std::io::Error::from)
 }
 
 /// The headline for a file or directory that a spend writes and this user
 /// cannot.
 const UNWRITABLE: &str = "this user cannot write what a spend writes, so every spend fails";
 
-/// What a spend writes, checked without writing: the state directory (or
+/// The headline for a write refused for `cause`.
+const fn unwritable_headline(cause: hallpass::WriteCause) -> &'static str {
+    use hallpass::WriteCause as C;
+    match cause {
+        C::Permission => UNWRITABLE,
+        C::ReadOnly => "a file system a spend writes to is mounted read-only, so every spend fails",
+        C::NoSpace => "a file system a spend writes to is full, so every spend fails",
+        C::NoInodes => "a file system a spend writes to has no free inodes, so every spend fails",
+        C::Quota => "this user is over its disk quota where a spend writes, so every spend fails",
+        _ => "a spend cannot write what it writes, so every spend fails",
+    }
+}
+
+/// A path a spend writes that cannot be written, for [`unwritable_issue`].
+struct Unwritable<'a> {
+    /// The code a spend fails with.
+    code: &'a str,
+    /// What the path is, for the details.
+    what: String,
+    path: &'a Path,
+    /// The `chmod` mode that fixes a refused permission.
+    mode: &'a str,
+    /// How to move the files to a writable file system.
+    elsewhere: &'a str,
+}
+
+/// The problem for a path a spend cannot write, by the cause of `error`,
+/// and whether the cause is a lack of room.
+fn unwritable_issue(u: Unwritable<'_>, error: &std::io::Error, again: &str) -> (Issue, bool) {
+    use hallpass::WriteCause as C;
+    let Unwritable {
+        code,
+        what,
+        path,
+        mode,
+        elsewhere,
+    } = u;
+    let held_in = if path.is_dir() {
+        path
+    } else {
+        path.parent().unwrap_or(path)
+    };
+    let cause = C::of(error, held_in);
+    let headline = Some(unwritable_headline(cause).to_owned());
+    let issue = |lines: String, next, step| Issue {
+        code: code.to_owned(),
+        headline: headline.clone(),
+        lines: vec![lines],
+        next,
+        step,
+    };
+    if let (Some(problem), Some(fix)) = (cause.problem(held_in), cause.fix(elsewhere)) {
+        let found = issue(
+            format!(
+                "{what} cannot be written, so every spend fails before it records anything: {problem}."
+            ),
+            None,
+            format!("{}: {fix}. {again}", upper_first(&problem)),
+        );
+        return (found, cause.is_space());
+    }
+    let found = if cause == C::Permission {
+        let lines = format!(
+            "{what} is not writable by this user, so every spend fails before it records anything."
+        );
+        if owned(path) {
+            issue(lines, argv(["chmod", mode, &shown(path)]), again.to_owned())
+        } else {
+            issue(
+                lines,
+                None,
+                format!(
+                    "Another user owns {}, so this user cannot change its mode: have its owner make it writable for this user, or restore it with this user as owner. {again}",
+                    shown(path)
+                ),
+            )
+        }
+    } else {
+        issue(
+            format!(
+                "{what} cannot be written ({error}), so every spend fails before it records anything."
+            ),
+            None,
+            format!("Fix that error on {}. {again}", shown(path)),
+        )
+    };
+    (found, false)
+}
+
+/// `dir`, or its nearest parent that exists.
+fn nearest_existing(dir: &Path) -> &Path {
+    let mut existing = dir;
+    while std::fs::symlink_metadata(existing).is_err() {
+        match existing.parent() {
+            Some(parent) if !parent.as_os_str().is_empty() => existing = parent,
+            _ => break,
+        }
+    }
+    existing
+}
+
+/// What a spend writes, checked by the real error: the state directory (or
 /// the directory a spend would create it in) and its lock file, then the
 /// ledger, or the pass directory that a first spend creates it in. A spend
 /// fails `witness-unavailable` for the first two and `io` for the others.
@@ -706,41 +847,31 @@ fn write_access(
     state: &StateDir,
 ) {
     let again = format!("Then run `hallpass doctor {}` again.", shown(file));
-    let blocked = |code: &str, what: String, path: &Path, mode: &str| {
-        let lines = vec![format!(
-            "{what} is not writable by this user, so every spend fails before it records anything."
-        )];
-        if owned(path) {
-            Issue {
-                code: code.to_owned(),
-                headline: Some(UNWRITABLE.to_owned()),
-                lines,
-                next: argv(["chmod", mode, &shown(path)]),
-                step: again.clone(),
-            }
-        } else {
-            Issue {
-                code: code.to_owned(),
-                headline: Some(UNWRITABLE.to_owned()),
-                lines,
-                next: None,
-                step: format!(
-                    "Another user owns {}, so this user cannot change its mode: have its owner make it writable for this user, or restore it with this user as owner. {again}",
-                    shown(path)
-                ),
-            }
-        }
+    let mut blocked = |code: &str,
+                       what: String,
+                       path: &Path,
+                       mode: &str,
+                       error: &std::io::Error,
+                       elsewhere: &str| {
+        let (issue, space) = unwritable_issue(
+            Unwritable {
+                code,
+                what,
+                path,
+                mode,
+                elsewhere,
+            },
+            error,
+            &again,
+        );
+        d.space_blocked |= space;
+        issue
     };
+    let mut issues = Vec::new();
     if let Ok(dir) = state.path() {
-        let mut existing = dir;
-        while std::fs::symlink_metadata(existing).is_err() {
-            match existing.parent() {
-                Some(parent) if !parent.as_os_str().is_empty() => existing = parent,
-                _ => break,
-            }
-        }
+        let existing = nearest_existing(dir);
         let lock = dir.join(format!("{}.lock", loaded.pass.id));
-        if !may_write(existing, true) {
+        if let Some(error) = write_error(existing, true) {
             let what = if existing == dir {
                 format!("the state directory {}", shown(dir))
             } else {
@@ -750,30 +881,44 @@ fn write_access(
                     shown(existing)
                 )
             };
-            let mut issue = blocked("witness-unavailable", what, existing, "u+w");
-            if existing != dir && !owned(existing) {
+            let refused = error.kind() == std::io::ErrorKind::PermissionDenied;
+            let mut issue = blocked(
+                "witness-unavailable",
+                what,
+                existing,
+                "u+w",
+                &error,
+                hallpass::MOVE_STATE,
+            );
+            if refused && existing != dir && !owned(existing) {
                 issue.step = format!(
                     "Do not change {}: another user owns it. Set XDG_STATE_HOME to an absolute directory this user can write (hallpass keeps its witnesses in its `hallpass` subdirectory), and use the same value for every command on this pass. {again}",
                     shown(existing)
                 );
             }
-            d.block(issue);
-        } else if lock.exists() && !may_write(&lock, false) {
-            d.block(blocked(
+            issues.push(issue);
+        } else if lock.exists()
+            && let Some(error) = write_error(&lock, false)
+        {
+            issues.push(blocked(
                 "witness-unavailable",
                 format!("the witness lock file {}", shown(&lock)),
                 &lock,
                 "600",
+                &error,
+                hallpass::MOVE_STATE,
             ));
         }
     }
     if view.exists {
-        if !may_write(&view.path, false) {
-            d.block(blocked(
+        if let Some(error) = write_error(&view.path, false) {
+            issues.push(blocked(
                 "io",
                 format!("the ledger {}", shown(&view.path)),
                 &view.path,
                 "600",
+                &error,
+                hallpass::MOVE_LEDGER,
             ));
         }
     } else {
@@ -781,8 +926,8 @@ fn write_access(
             .parent()
             .filter(|p| !p.as_os_str().is_empty())
             .unwrap_or_else(|| Path::new("."));
-        if !may_write(parent, true) {
-            d.block(blocked(
+        if let Some(error) = write_error(parent, true) {
+            issues.push(blocked(
                 "io",
                 format!(
                     "there is no ledger yet: the first spend creates {}, but the directory {}",
@@ -791,9 +936,22 @@ fn write_access(
                 ),
                 parent,
                 "u+w",
+                &error,
+                hallpass::MOVE_LEDGER,
             ));
         }
     }
+    for issue in issues {
+        d.block(issue);
+    }
+}
+
+/// `text` with its first letter in upper case.
+fn upper_first(text: &str) -> String {
+    let mut chars = text.chars();
+    chars
+        .next()
+        .map_or_default(|first| first.to_uppercase().chain(chars).collect())
 }
 
 /// A witness that could not be checked: a spend fails `witness-unavailable`.
@@ -1443,6 +1601,7 @@ fn render(file: &Path, d: Diagnosis) -> Output {
         mut findings,
         ledger,
         at_ceiling,
+        space_blocked: _,
     } = d;
     let (result, problem, issue) = match (blocked, action) {
         (Some(blocked), action) => {

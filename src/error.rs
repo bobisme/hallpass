@@ -458,6 +458,20 @@ impl Error {
             Self::WitnessUnavailable { dir, detail, .. } => (
                 "the witness for this pass cannot be read or written".into(),
                 match dir {
+                    Some(dir)
+                        if let Some(step) = crate::WriteCause::of_text(detail, dir).and_then(
+                            |cause| {
+                                crate::write_step(
+                                    cause,
+                                    dir,
+                                    crate::MOVE_STATE,
+                                    "run the command again",
+                                )
+                            },
+                        ) =>
+                    {
+                        Some(step)
+                    }
                     Some(dir) if !witness_advice(detail).is_empty() => Some(format!(
                         "make the state directory {} exist and be writable by this user",
                         shell_word(&dir.display().to_string())
@@ -482,17 +496,17 @@ impl Error {
             ),
             Self::AppendRolledBack { event, path, detail } => (
                 format!("could not write the {event} to the ledger; nothing was recorded"),
-                if detail.contains("No space left") {
-                    Some(format!(
-                        "the disk is full: free space, then run `hallpass doctor {}`",
-                        shell_word(&pass_of(path).display().to_string())
-                    ))
-                } else {
-                    Some(
-                    "free disk space or raise the file size limit, then run the command again"
-                        .into(),
-                    )
-                },
+                Some(room_step(detail, path).unwrap_or_else(|| {
+                    if detail.contains("No space left") {
+                        format!(
+                            "the disk is full: free space, then run `hallpass doctor {}`",
+                            shell_word(&pass_of(path).display().to_string())
+                        )
+                    } else {
+                        "free disk space or raise the file size limit, then run the command again"
+                            .into()
+                    }
+                })),
             ),
             Self::Insecure {
                 path,
@@ -636,14 +650,29 @@ impl Error {
     }
 
     pub(crate) fn io(path: &std::path::Path, error: &std::io::Error) -> Self {
+        use crate::WriteCause as C;
         let message = match error.kind() {
             std::io::ErrorKind::NotFound => "no such file; check the path.".to_owned(),
             std::io::ErrorKind::PermissionDenied => {
                 "permission denied; check the file's owner and mode.".to_owned()
             }
-            _ => format!(
-                "{error}; check the path and that this user can read or write it, then run the command again."
-            ),
+            _ => match C::of(error, path.parent().unwrap_or(path)) {
+                C::ReadOnly => format!(
+                    "{error}; remount the file system read-write (`chmod` cannot help), or move the files to a writable one, then run the command again."
+                ),
+                C::NoSpace => format!(
+                    "{error}: the file system is full; free space on it, then run the command again."
+                ),
+                C::NoInodes => format!(
+                    "{error}: the file system has free bytes but no free inodes, so no new file can be made; remove files you no longer need from it, then run the command again."
+                ),
+                C::Quota => format!(
+                    "{error}: this user is over its disk quota; remove files you no longer need, or ask for a larger quota, then run the command again."
+                ),
+                _ => format!(
+                    "{error}; check the path and that this user can read or write it, then run the command again."
+                ),
+            },
         };
         Self::Io {
             path: path.to_path_buf(),
@@ -954,11 +983,15 @@ impl std::fmt::Display for ElsewhereLedger {
 /// The next step for a `witness-unavailable` cause. A cause that names its own
 /// next step in its detail (a damaged, over-sized or world-readable witness,
 /// a state directory with the wrong mode, an adoption whose witness was not
-/// updated) gets nothing more; every other cause is a state directory that is
+/// updated, a full disk) gets nothing more; a read-only file system or a
+/// quota gets its own fix; every other cause is a state directory that is
 /// missing, not writable or not usable, whose step is the directory.
 fn witness_advice(detail: &str) -> &'static str {
-    const OWN_STEP: [&str; 9] = [
+    const OWN_STEP: [&str; 12] = [
         "No space left",
+        "remount it read-write",
+        "no free inodes",
+        "ask for a larger quota",
         "is a symbolic link; hallpass does not follow",
         "--carry-noted-totals",
         "so the witness was lost,",
@@ -969,10 +1002,40 @@ fn witness_advice(detail: &str) -> &'static str {
         "was recorded in the ledger",
     ];
     if OWN_STEP.iter().any(|marker| detail.contains(marker)) {
-        ""
-    } else {
-        " Make that directory exist and be writable by this user, then run the command again."
+        return "";
     }
+    match crate::WriteCause::of_text(detail, std::path::Path::new(".")) {
+        Some(crate::WriteCause::ReadOnly) => {
+            " The file system that holds it is mounted read-only, so `chmod` cannot help: remount it read-write, or set XDG_STATE_HOME to an absolute directory on a writable file system, then run the command again."
+        }
+        Some(crate::WriteCause::Quota) => {
+            " This user is over its disk quota there: remove files you no longer need, or ask for a larger quota, then run the command again."
+        }
+        _ => " Make that directory exist and be writable by this user, then run the command again.",
+    }
+}
+
+/// The next step for a ledger write refused for no free inodes or for a
+/// quota, or by a read-only file system; None for anything else (a full
+/// disk keeps its own step).
+fn room_step(detail: &str, ledger: &std::path::Path) -> Option<String> {
+    let dir = ledger
+        .parent()
+        .filter(|d| !d.as_os_str().is_empty())
+        .unwrap_or_else(|| std::path::Path::new("."));
+    let cause = crate::WriteCause::of_text(detail, dir)?;
+    if cause == crate::WriteCause::NoSpace {
+        return None;
+    }
+    crate::write_step(
+        cause,
+        dir,
+        crate::MOVE_LEDGER,
+        &format!(
+            "run `hallpass doctor {}`",
+            shell_word(&pass_of(ledger).display().to_string())
+        ),
+    )
 }
 
 /// A detail that is joined into a sentence by a full stop of its own: the

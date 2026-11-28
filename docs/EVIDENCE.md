@@ -1,6 +1,7 @@
 # Reading accounting evidence
 
-Before any recovery below, run `hallpass doctor PASS`. It reads only. It
+Before any recovery below, run `hallpass doctor PASS`. It reads only (its one write is a temporary
+file it creates and removes at once, to learn whether a spend can write). It
 says whether anything blocks a spend, names the one next command (for
 example `hallpass repair PASS --drop-torn-tail --preview`,
 `hallpass compare-backups PASS LEDGER` or `hallpass adopt PASS --preview`)
