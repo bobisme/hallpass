@@ -133,19 +133,33 @@ fn drop_blank(file: &Path, state: &StateDir, preview: bool, token: Option<&str>)
         Err(e) => return error_output("repair", Some(file), &e),
     };
     let ledger = safe(&done.ledger.display().to_string()).into_owned();
+    // Without a witness here, the ledger stays unwitnessed: adopt is the next step.
+    let unwitnessed = if done.witness_seq.is_none() {
+        format!(
+            "The ledger has no witness here, so nothing is recorded until it is adopted: run `hallpass adopt {} --preview`, then adopt with a reason and its token.",
+            safe(&file.display().to_string())
+        )
+    } else {
+        String::new()
+    };
     let text = if done.repaired {
         super::readable::prose(
             &format!(
-                "REPAIRED: removed {} bytes of blank lines after sequence {} of {ledger}. No line hallpass wrote was changed; nothing was recorded or permitted.",
+                "REPAIRED: removed {} bytes of blank lines after sequence {} of {ledger}. No line hallpass wrote was changed; nothing was recorded or permitted. {unwitnessed}",
                 done.removed_bytes, done.seq
             ),
             "",
             "  ",
         )
     } else {
+        let line = if done.witness_seq.is_some() {
+            "which is the line the witness recorded"
+        } else {
+            "with no witness here to check that line against"
+        };
         super::readable::prose(
             &format!(
-                "BLANK TAIL PREVIEW: the ledger {ledger} ends with {} bytes of empty lines or white space after sequence {}, which is the line the witness recorded. To remove those bytes, and nothing else, run `hallpass repair {} --drop-blank-tail --token TOKEN` with this token. Token: {}",
+                "BLANK TAIL PREVIEW: the ledger {ledger} ends with {} bytes of empty lines or white space after sequence {}, {line}. To remove those bytes, and nothing else, run `hallpass repair {} --drop-blank-tail --token TOKEN` with this token. {unwitnessed} Token: {}",
                 done.removed_bytes,
                 done.seq,
                 safe(&file.display().to_string()),
@@ -165,7 +179,7 @@ fn drop_blank(file: &Path, state: &StateDir, preview: bool, token: Option<&str>)
             "ledger": done.ledger.display().to_string(),
             "pass_id": done.pass_id,
             "seq": done.seq,
-            "witness_seq": done.seq,
+            "witness_seq": done.witness_seq,
             "kept_bytes": done.kept_bytes,
             "removed_bytes": done.removed_bytes,
             "token": done.token,

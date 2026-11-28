@@ -11,9 +11,9 @@ use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
 
 use super::{
-    Adoption, Parsed, VerifiedEvent, WitnessStatus, append, check_clock, check_new_note, compare,
-    debit, evidence, exists, ledger_path, lock_for_writing, prepare_witness, read_view,
-    refused_spend, rfc3339, valid_recorded_reason,
+    Adoption, Parsed, VerifiedEvent, append, check_clock, check_new_note, compare, debit, evidence,
+    exists, ledger_path, lock_for_writing, prepare_witness, read_view, refused_spend, rfc3339,
+    valid_recorded_reason,
 };
 use crate::files::{load, open_no_follow};
 use crate::witness::Witnessed;
@@ -305,7 +305,7 @@ impl<'a> ReferenceMatches<'a> {
             (
                 RefusalCode::ReferenceInconclusive,
                 format!(
-                    "cannot establish that the caller reference is new: the adoption at ledger sequence {seq} may have lost lines that held earlier references, and no reference reconciliation follows that adoption. Check the reference against your run record. To let guarded spends resume, list every caller reference that may be in the lost lines (every reference your run records used on this pass) and record the list with `hallpass reconcile-references {} --adoption {seq} --references LIST --reason \"...\"`: guarded spends then refuse the listed references as duplicates and check others against the ledger. Spend without --require-new-ref only if your run record shows this unit was never submitted",
+                    "cannot establish that the caller reference is new: the adoption at ledger sequence {seq} may have lost lines that held earlier references, and no reference reconciliation follows that adoption. Check the reference against your run record. To let guarded spends resume, list every caller reference that may be in the lost lines (every reference your run records used on this pass) and record the list with `hallpass reconcile-references {} --adoption {seq} --references REFERENCES.json --reason \"...\"`: guarded spends then refuse the listed references as duplicates and check others against the ledger. Spend without --require-new-ref only if your run record shows this unit was never submitted",
                     loaded.path.display()
                 ),
             )
@@ -472,12 +472,8 @@ pub fn reconcile_references(
         state,
         &id,
     )?;
-    if status == WitnessStatus::Missing && locked.parsed.seq > 0 {
-        return Err(nothing_recorded(&format!(
-            "there is no witness for pass `{id}`, so hallpass cannot tell whether this ledger is complete. If it is the complete history, run `hallpass adopt {} --reason \"...\"` first, then reconcile the references",
-            pass_path.display()
-        )));
-    }
+    // Entries with no witness here: refused as ledger-unwitnessed, like a spend.
+    super::unwitnessed::check(pass_path, &locked.path, &id, &status, locked.parsed.seq)?;
     let Some(latest) = locked.parsed.lossy_adoption else {
         return Err(nothing_recorded(
             "no adoption in this ledger may have lost lines, so there are no references to reconcile: guarded spends already check references against this ledger",

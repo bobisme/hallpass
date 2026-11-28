@@ -259,7 +259,7 @@ pub fn select(lines: &[String], next: Option<&str>) -> Short {
 /// spend. A short form never drops one.
 pub fn is_stop(step: &str) -> bool {
     let lower = step.to_ascii_lowercase();
-    lower.contains("do not adopt") || lower.contains("do not spend")
+    lower.contains("do not adopt") || lower.contains("do not spend") || lower.contains("its own id")
 }
 
 /// Whether a sentence refers to the one before it ("If it refuses, ...",
@@ -302,7 +302,9 @@ fn choose(steps: &[&str], total: usize, wanted: impl Fn(usize, &str) -> bool) ->
                 1 => first > 0 && steps[group.clone()].iter().any(|s| is_stop(s)),
                 _ => first > 0 && wanted(first, steps[first]),
             };
-            if take && !keep[first] && (first == 0 || used + group.len() <= total) {
+            // A stop condition is kept even past the limit: it is never cut.
+            let fits = first == 0 || pass == 1 || used + group.len() <= total;
+            if take && !keep[first] && fits {
                 keep[group.clone()].fill(true);
                 used += group.len();
             }

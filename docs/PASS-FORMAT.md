@@ -546,7 +546,7 @@ edit it. It is JSON Lines:
   before (or null). hallpass 0.1 does not know this line and fails closed
   on a ledger that has one.
 - A **reference reconciliation** is a line of its own too, written by
-  `hallpass reconcile-references FILE --adoption SEQ --references LIST
+  `hallpass reconcile-references FILE --adoption SEQ --references REFERENCES.json
   --reason TEXT` after an adoption that may have lost lines:
 
   ```text

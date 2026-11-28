@@ -240,7 +240,8 @@ fn anything_but_a_blank_tail_after_the_witnessed_line_is_refused() {
     let (rc, v) = case.json(&["repair", "p.toml", "--drop-blank-tail", "--preview"]);
     assert_eq!(rc, 1, "{v}");
 
-    // No witness.
+    // No witness (r26, bn-1oh4): the lines before the blank tail still verify,
+    // so the preview is shown with no witness sequence. Adopt is the next step.
     let case = Case::new();
     case.spend(2);
     case.append(b"\n");
@@ -248,8 +249,8 @@ fn anything_but_a_blank_tail_after_the_witnessed_line_is_refused() {
     // And its copy: a state directory that never recorded one.
     fs::remove_file(case.path("home/state/hallpass/blank-tail-2026-11.recorded")).expect("rm");
     let (rc, v) = case.json(&["repair", "p.toml", "--drop-blank-tail", "--preview"]);
-    assert_eq!(rc, 1, "{v}");
-    assert!(message(&v).contains("no witness"), "{v}");
+    assert_eq!(rc, 0, "{v}");
+    assert!(v["witness_seq"].is_null(), "{v}");
 }
 
 #[test]

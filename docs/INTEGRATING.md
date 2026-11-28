@@ -344,7 +344,7 @@ what a real disk gives. All the numbers, with the setup, are in
   `{"version": 1, "pass_id": "ID", "references": [...]}`, read the adoption's
   sequence from the refusal message or from `ledger --format json`
   (`unreconciled_adoption`), and run `hallpass reconcile-references PASS
-  --adoption SEQ --references LIST --reason TEXT`. The list and the reason
+  --adoption SEQ --references REFERENCES.json --reason TEXT`. The list and the reason
   go into the ledger. Guarded spends then refuse a listed reference as
   `duplicate-reference` and check any other reference against the ledger. A
   reference you leave out is accepted as new, so record one list with every

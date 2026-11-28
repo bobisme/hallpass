@@ -225,7 +225,7 @@ fn guarded_spends_resume_after_the_lost_references_are_reconciled() {
             "no reference reconciliation follows that adoption",
             "run record",
             &format!(
-                "`hallpass reconcile-references {} --adoption 1 --references LIST --reason",
+                "`hallpass reconcile-references {} --adoption 1 --references REFERENCES.json --reason",
                 e.pass().display()
             ),
             "without --require-new-ref",
@@ -509,11 +509,11 @@ fn a_reconciliation_that_cannot_be_recorded_records_nothing() {
     fs::remove_file(e.witness()).expect("a new state directory");
     fs::remove_file(e.witness().with_extension("recorded")).expect("and its copy");
     let message = attempt(&e, "1", &list, "x");
-    usage(&message, "there is no witness for pass `review-example`");
+    assert_eq!(message["error"]["code"], "ledger-unwitnessed", "{message}");
     assert!(
         message["error"]["message"]
             .as_str()
-            .is_some_and(|m| m.contains("run `hallpass adopt")),
+            .is_some_and(|m| m.contains("until it is adopted")),
         "{message}"
     );
     assert_eq!(e.bytes(), before);

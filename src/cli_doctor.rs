@@ -1524,7 +1524,7 @@ fn elsewhere_step(pass: &str, elsewhere: &hallpass::ElsewhereLedger) -> Step {
             (
                 argv(["hallpass", "diff", &shown(live_pass), pass]),
                 format!(
-                    "It shows whether this pass file revises the live pass file {}. If it does, copy this pass file over that one and spend from it: the count carries on. If that pass file is being retired, move the live ledger beside this one. Do not adopt: the ledger is not lost.",
+                    "It shows whether this pass file revises the live pass file {}. If it does, copy this pass file over that one and spend from it: the count carries on. If that pass file is being retired, move the live ledger beside this one. If this pass file is a different approval that reused the id, give it its own id. Do not adopt: the ledger is not lost.",
                     shown(live_pass)
                 ),
             )

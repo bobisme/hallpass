@@ -387,7 +387,7 @@ enum Command {
         #[arg(long, value_name = "SEQ", value_parser = cli_debit::sequence)]
         adoption: u64,
         /// JSON file with `version` 1, the `pass_id` and the `references`: every caller reference that may be in the lost lines.
-        #[arg(long, value_name = "LIST")]
+        #[arg(long, value_name = "REFERENCES.json")]
         references: PathBuf,
         /// Why the list is complete (one line; it is recorded in the ledger).
         #[arg(long, value_name = "TEXT")]

@@ -7,8 +7,10 @@
 //! - everything after the last complete line is empty lines or white space
 //!   (spaces, tabs, carriage returns, line ends), and there is some;
 //! - the complete lines before it verify, for this pass;
-//! - the witness exists and the hash of the last complete line is the tail
-//!   the witness recorded at the last sequence number of the ledger.
+//! - when a witness exists, the hash of the last complete line is the tail
+//!   the witness recorded at the last sequence number of the ledger. With no
+//!   witness (a copy moved here), the lines must still verify, and the ledger
+//!   stays unwitnessed: `hallpass adopt` is the next step.
 //!
 //! Anything else is refused and nothing is changed. No line hallpass wrote is
 //! changed or removed, so no copy is kept: the removed bytes carry nothing.
@@ -37,8 +39,11 @@ pub struct BlankTail {
     pub pass_id: String,
     /// The ledger file.
     pub ledger: PathBuf,
-    /// The sequence number of the last line, which the witness recorded.
+    /// The sequence number of the last line.
     pub seq: u64,
+    /// The sequence number the witness recorded for the last line, or `None`
+    /// when there is no witness here (the ledger is unwitnessed).
+    pub witness_seq: Option<u64>,
     /// The length the ledger is cut back to.
     pub kept_bytes: u64,
     /// How many bytes of blank tail are removed.
@@ -177,38 +182,36 @@ fn inspect(
             &status,
         ));
     }
-    let Some(witness) = witness else {
-        return Err(refuse(
-            format!(
-                "there is no witness for pass `{}`, so nothing proves that the last line is the one that was counted",
-                loaded.pass.id
+    // With no witness, the lines before the tail must still verify as a
+    // whole ledger. The removed bytes carry nothing, so the cut is safe; the
+    // ledger stays unwitnessed until `hallpass adopt` records its arrival.
+    let parsed = parse_kept(path, file, kept, loaded, witness.map(|w| w.seq))?;
+    let witness_json =
+        witness.map(|w| serde_json::json!({"seq": w.seq, "tail": w.tail.to_string()}));
+    if let Some(witness) = witness {
+        let matches = matches!(
+            compare(
+                pass_path,
+                path,
+                Some(&parsed),
+                Some(witness),
+                state,
+                &loaded.pass.id,
             ),
-            BACKUP,
-        ));
-    };
-    let parsed = parse_kept(path, file, kept, loaded, witness.seq)?;
-    let matches = matches!(
-        compare(
-            pass_path,
-            path,
-            Some(&parsed),
-            Some(witness),
-            state,
-            &loaded.pass.id,
-        ),
-        Ok((WitnessStatus::Matches, _))
-    );
-    if !matches || parsed.seq != witness.seq {
-        return Err(refuse(
-            format!(
-                "the last line of the ledger {} (sequence {}) is not the line the witness recorded (sequence {}, tail {})",
-                path.display(),
-                parsed.seq,
-                witness.seq,
-                witness.tail
-            ),
-            BACKUP,
-        ));
+            Ok((WitnessStatus::Matches, _))
+        );
+        if !matches || parsed.seq != witness.seq {
+            return Err(refuse(
+                format!(
+                    "the last line of the ledger {} (sequence {}) is not the line the witness recorded (sequence {}, tail {})",
+                    path.display(),
+                    parsed.seq,
+                    witness.seq,
+                    witness.tail
+                ),
+                BACKUP,
+            ));
+        }
     }
     let mut tail = vec![0; usize::try_from(len - kept).unwrap_or(usize::MAX)];
     file.read_exact_at(&mut tail, kept)
@@ -224,12 +227,13 @@ fn inspect(
         "seq": parsed.seq,
         "tail": parsed.tail().to_string(),
         "blank": Digest::of(&tail).to_string(),
-        "witness": {"seq": witness.seq, "tail": witness.tail.to_string()},
+        "witness": witness_json,
     });
     Ok(BlankTail {
         pass_id: loaded.pass.id.clone(),
         ledger: path.to_path_buf(),
         seq: parsed.seq,
+        witness_seq: witness.map(|w| w.seq),
         kept_bytes: kept,
         removed_bytes: len - kept,
         token: format!("{TOKEN_PREFIX}{}", Digest::of(input.to_string().as_bytes())),
@@ -244,7 +248,7 @@ fn parse_kept(
     file: &File,
     kept: u64,
     loaded: &LoadedPass,
-    witness_seq: u64,
+    witness_seq: Option<u64>,
 ) -> Result<Parsed, Error> {
     let mut reader = file;
     reader
@@ -255,7 +259,7 @@ fn parse_kept(
         BufReader::new(reader.take(kept)),
         &loaded.pass.id,
         false,
-        Some(witness_seq),
+        witness_seq,
     )
     .map_err(|e| match e {
         Error::LedgerCorrupt { line, detail, .. } => Error::Usage(format!(

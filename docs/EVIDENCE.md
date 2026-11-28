@@ -72,7 +72,7 @@ totals) and no reference reconciliation after it. For a complete ledger
 without a witness, `hallpass adopt` records its arrival and a witness, and
 the guard checks references again. After an adoption that lost lines,
 list every reference your run records used on the pass and record the list
-with `hallpass reconcile-references FILE --adoption SEQ --references LIST
+with `hallpass reconcile-references FILE --adoption SEQ --references REFERENCES.json
 --reason TEXT`: a listed reference is then a duplicate, with
 `reference_evidence.reconciled_at`, and any other is checked against the
 ledger again. A list holds at most 10,000 references: record a longer one in
