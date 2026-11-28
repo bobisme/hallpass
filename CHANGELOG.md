@@ -429,8 +429,24 @@ Changes since commit d70c09f.
   a checkpoint file that group or others can write, or another user owns; a
   symlink to a checkpoint is followed and checked.
 
+- `verify-approval --archive` writes version 3 signature records with
+  `archived_at`; versions 1 and 2 still read. `SignedApproval` gains the
+  public field `archived_at`. The audits read every revision record of the
+  pass in the archive and warn about unreadable records.
+- The audits can report `revision-reused` and `revoked-revision-archived`
+  gaps (incomplete, exit 2).
+- `verify-checkpoint` can reply `totals-mismatch`, `anchors-mismatch` or
+  `latest-mismatch` (exit 2); `doctor --checkpoint` can block with
+  `checkpoint-contradicted`; `adopt --checkpoint` refuses such a checkpoint.
+- Short messages always keep stop conditions ("do not adopt or spend
+  here") and drop a dependent sentence with the one it depends on.
+- The reference caller's `pin` refuses older bytes after a later pin.
+
 ### Added
 
+- `hallpass::MOVED_ON_PURPOSE`; verify-checkpoint JSON `contradiction`.
+- Audit digest fields `later_revision`, `later_first_seq`, `revoked_by`,
+  `revoked_at`.
 - Global `--verbose`.
 - `checkpoint --output FILE` (mode 0600, refuses an existing file).
 - `hallpass::LastResort`, `Error::last_resort()`, `open_trusted_checkpoint`.
@@ -929,3 +945,10 @@ Changes since commit d70c09f.
 - Text messages ran to 1,000-2,550 characters and repeated their advice
   (bn-u8fo).
 - A checkpoint file anyone could write was trusted (bn-9qrd).
+- Restoring older signed bytes after a narrowing or a signed revocation
+  gave a `complete` audit (bn-35tm).
+- Default doctor and spend output dropped "moved on purpose: do not adopt",
+  leading to two budgets; short messages referred to steps they no longer
+  showed; the README sample was the old long form (bn-1ad9).
+- A checkpoint whose totals contradicted its ledger verified `exact`;
+  swapped FILE COUNTER arguments gave a misleading error (bn-2nj5).
