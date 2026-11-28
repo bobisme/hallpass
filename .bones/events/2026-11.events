@@ -923,3 +923,4 @@
 1795905334753959	hallpass-dev	itc:AQ		item.move	bn-217b	{"state":"done"}	blake3:ubtzZfUBigMDaH3IOpph1sbyoE3H3CJZ_vEM9jvl_u0
 1795905334863078	hallpass-dev	itc:AQ		item.move	bn-390w	{"state":"doing"}	blake3:PBP-97lYkBk8lFhTWnoImnuWHIthBYG1otKQqI8sTnA
 1795905334868449	hallpass-dev	itc:AQ		item.assign	bn-390w	{"action":"assign","agent":"hallpass-dev"}	blake3:Eu66tVxVHfzD-ParsYxjzSbLN9jAYVeEF--hFCVFH0c
+1795907151578935	hallpass-dev	itc:AQ		item.move	bn-390w	{"state":"done"}	blake3:iL_Mf5-RwIpg6rfFImTJLPUAFN08j6xndbmuIdIjJwg

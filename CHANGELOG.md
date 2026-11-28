@@ -510,8 +510,30 @@ Changes since commit d70c09f.
   `repair --drop-blank-tail` runs on an unwitnessed ledger;
   `reconcile-references` on one refuses as `ledger-unwitnessed`.
 
+- The CLI is regrouped. `init`, `check`, `status`, `permits`, `spend` and
+  `doctor` stay at the top level; everything else is a verb of `pass`
+  (digest, id, lint, capacity, diff, test, rehearse, coverage, verify,
+  archive), `ledger` (show, receipt, repair, adopt, backups, checkpoint,
+  verify, references), `audit` (receipts, charges, manifest) or `archive`
+  (get, list). Old command names are removed, with no aliases.
+- Every command that works on a pass takes `--pass PASS`, never a
+  positional; `pass diff --pass NEW --against OLD`; `--archive DIR`
+  everywhere. JSON `command` and text headlines name the full command.
+- Help pages are short (example, at most five steps, `Next:`, `More:`);
+  details need `--verbose`. Messages may end with
+  ``More: `hallpass help TOPIC`.``
+- `status` on a revoked-earlier pass exits 2 and leads with the refusal.
+  On a multi-charge spend the JSON single counter fields mirror
+  `charges[0]` instead of being null.
+- `receipt` text has one row per debit; "1 match".
+
 ### Added
 
+- `hallpass help TOPIC` (17 concept topics) and `hallpass help topics`; a
+  noun alone lists its verbs; `--verbose` works on `--help`.
+- `hallpass archive list`.
+- `pass verify` help shows the `ssh-keygen -Y sign -n hallpass-approval-v1`
+  command; `pass test` lists decision codes and suggests the nearest.
 - `repair --drop-torn-tail --counted`; `last_resort_for`,
   `LastResort::DropCountedTail`; compare-backups `diverged_at`,
   `diverged_from`, `unwitnessed_adoption`, `ancestry.witnessed_groups`;
@@ -1069,3 +1091,10 @@ Changes since commit d70c09f.
   beside the pass (bn-3pzp).
 - Short doctor hid the reused-id stop; spec omitted approval.reference
   from the loosenings (bn-1oh4).
+- An external evaluation scored simplicity 6/10: 30 top-level commands,
+  help pages of 4-5 KB, and docs that users were expected to read
+  (bn-1fkw, bn-390w).
+- `status` said `Window: VALID` on a revoked-earlier pass; spend JSON
+  single counter fields were null on multi-charge spends (bn-2cj4).
+- `diff` printed warnings twice; `test-pass` gave no valid codes; the
+  signing namespace was undocumented in help (bn-217b).
