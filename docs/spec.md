@@ -1362,8 +1362,11 @@ references, so guarded spends are `reference-inconclusive` until
 `archive PASS DIR` retains the exact validated pass bytes in a private
 directory, and `retrieve DIR DIGEST` prints them again by their full digest.
 Beside the bytes, both `archive` and `verify-approval --archive` write
-`DIGEST.entry` once, a JSON line with `version` 1, `digest` and
-`archived_at`: when the bytes first entered the archive.
+`DIGEST.entry` once, a JSON line with `version` 1, `digest`,
+`archived_at` (when the bytes first entered the archive, to the nanosecond)
+and `seq` (the entry's place in the archive's order of entry, from the
+`archive.seq` counter kept under a lock). An older hallpass wrote no `seq`
+and a time to the second.
 `retrieve DIR DIGEST --output FILE` writes them to a new file instead, with
 mode 0600 whatever the umask; it refuses a path where anything exists (a file
 or a link, a dangling link included) and removes a file it could not finish

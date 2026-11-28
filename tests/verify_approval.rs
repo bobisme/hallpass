@@ -284,8 +284,9 @@ fn archive_is_published_only_after_success_and_checks_private_content_addressing
     assert_eq!(second.status.code(), Some(0));
     let second: Value = serde_json::from_slice(&second.stdout).expect("json");
     assert_eq!(second["digest"], digest);
-    // The bytes, their entry record, the signature and its record.
-    assert_eq!(fs::read_dir(&archive).expect("one revision").count(), 4);
+    // The bytes, their entry record, the signature and its record, and the
+    // archive's entry counter.
+    assert_eq!(fs::read_dir(&archive).expect("one revision").count(), 5);
 
     let insecure = dir.join("insecure");
     fs::create_dir(&insecure).expect("insecure archive");

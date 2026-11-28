@@ -263,6 +263,7 @@ The `gaps` object groups affected lines by reason. Counts include every endpoint
 | `revision-reused` | A spend or debit line decided under a revision after a later revision of the same pass had been used: A, then B, then A again. Older approved bytes were put back over newer ones, as when an operator restores the old signed file after the owner narrowed it. Each signature can verify, so only the order shows it. | Do not put older bytes back. If the owner means to return to them, have the owner sign a new revision (with a new `reference`, for example) and record it with `verify-approval --archive`. |
 | `revoked-revision-archived` | A spend or debit line recorded at or after the time a signed revision of the same pass with `revoked = true` first entered the archive, decided under a revision whose bytes entered the archive before it. Recording the signature of older bytes after the revocation does not change that. See [Revocations in the archive](#revocations-in-the-archive). | Stop work under that pass. If the owner approves again, have the owner sign a new revision and record it with `verify-approval --archive`. |
 | `superseded-revision-archived` | A spend or debit line recorded after the time another signed revision of the same pass first entered the archive (and its `valid_from` had come), decided under a revision whose bytes entered the archive before it. The owner signed newer bytes, and work went on under the older ones. See [Revocations in the archive](#revocations-in-the-archive). | Install the newest revision before you archive it, or archive it when you install it, as `caller.py pin` does. |
+| `revision-order-ambiguous` | A spend or debit line recorded after another signed revision of the same pass first entered the archive, where the archive cannot say which of that revision and the one the line used entered first: both entered in the same second, and an older hallpass wrote their entry records without a `seq`. | Ask the owner which revision was meant. Archive each revision when you install it, with a current hallpass. |
 | `adoption-carry` | An adoption that carried totals. Carried totals are not original debits. | Nothing: restore the original ledger if you have it. |
 | `test-clock-entry` | Any line written under the test clock (`HALLPASS_UNSAFE_TEST_CLOCK` in a debug build): it carries `"test_clock":true`. It is a rehearsal, and its time is not the real time. | Record live work with a release build, in a ledger of its own. |
 | `entry-in-future` | Any line whose time is more than 5 minutes later than the audit's own clock (the real time where the audit runs); smaller skew between hosts is allowed. The clock that recorded it was set ahead, or the audit's clock is behind. | Check both clocks. Do not take the recorded time as when the work happened. |
@@ -296,7 +297,7 @@ for, and `signer_key`, the key that made the signature. A
 this hallpass finds in the archived bytes, each `{field, message}` as `check`
 gives them but without the advice to edit the file, and `problem_count`, how
 many there are in all. `revision-reused`, `revoked-revision-archived` and
-`superseded-revision-archived` name their revisions in `digests` too. A `revision-reused` entry also has
+`superseded-revision-archived` (and `revision-order-ambiguous`) name their revisions in `digests` too. A `revision-reused` entry also has
 `later_revision`, the first revision of the pass first used after this one,
 and `later_first_seq`, the sequence of that first use. A
 `revoked-revision-archived` entry also has `revoked_by`, the digest of the
@@ -328,8 +329,16 @@ signature does not verify again. Ask the owner whether the pass is revoked.
 
 Revisions are ordered by when their bytes first entered the archive. Both
 `archive` and `verify-approval --archive` write `DIGEST.entry` beside the
-bytes, once: one JSON line with `version` (1), `digest` and `archived_at`,
-an RFC 3339 UTC time to the second. A revision first entered at the
+bytes, once: one JSON line with `version` (1), `digest`, `archived_at`, an
+RFC 3339 UTC time to the nanosecond, and `seq`, the entry's place in the
+archive's order of entry. `seq` comes from `archive.seq` in the archive
+directory, a counter that `archive` and `verify-approval --archive` take
+under a lock, so two entries in one instant still have an order. An archive
+that an older hallpass wrote has `archived_at` to the second and no `seq`.
+Revisions with a `seq` are ordered by it, unless it contradicts their times by
+more than one second, when the pair is `revision-order-ambiguous`. A counter
+that was rolled back never hands out a number an entry already has. Entries are
+compared with ledger lines at full precision. A revision first entered at the
 earliest of that time, the modification time of the bytes file, and the
 `archived_at` of its signature record (or the modification time of
 `DIGEST.approval` for an older record without one). An archive that an older
@@ -339,9 +348,11 @@ named in `warnings`, and the file times order the revision.
 
 A line is a `revoked-revision-archived` gap when its time is at or after the
 time the revocation first entered the archive, and the revision it used did
-not first enter the archive after the revocation. Ledger times are to the
-second, so a line recorded in the same second as the revocation counts as
-after it. A revision with a signature record whose bytes first entered the
+not first enter the archive after the revocation. Ledger lines carry
+nanoseconds, and an entry record with a `seq` does too, so those are compared
+exactly. An entry record to the second only (from an older hallpass) is
+compared with the line's second: a line recorded in the same second as such a
+revocation counts as after it. A revision with a signature record whose bytes first entered the
 archive after the revocation is the owner's approval again, and lines under
 it are not this gap. Recording a signature late does not make older bytes
 new: bytes archived with `archive` before the revocation, and given a
@@ -357,8 +368,14 @@ the newer revision's `valid_from` had come. With `--allowed-signers`, the
 newer revision counts only when its signature verifies again, as of when it
 first entered the archive. A line that is already a
 `revoked-revision-archived` or `revision-reused` gap is not this gap too. A
-line in the same second as the newer revision's entry is not after it,
-because an honest switch-over can fall in one second.
+line in the same second as a newer revision's entry that has no `seq` is not
+after it, because an honest switch-over can fall in one second. When the
+order of the revision a line used and the newer revision is not known, because
+both entered in the same second and neither has a `seq`, the line is a
+`revision-order-ambiguous` gap, not silence. Its entry in `digests` has
+`superseded_by` and `superseded_at` as for `superseded-revision-archived`.
+Archive each revision with a current hallpass, or ask the owner which
+revision was meant.
 
 So an honest upgrade from A to B is not a gap when B is archived when it is
 installed: archive B, put it in place, and spend under it. When B is

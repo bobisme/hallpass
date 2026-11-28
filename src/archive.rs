@@ -7,6 +7,9 @@
 //! - `D.entry`: a one-line JSON record of when the bytes first entered the
 //!   archive (`archive` and `verify-approval --archive`; an archive that an
 //!   older hallpass wrote may lack it);
+//! - `archive.seq`: the count of entry records written, kept under a lock, so
+//!   that `D.entry` can say in what order bytes entered even within one
+//!   instant;
 //! - `D.sig`: the detached signature that verified over them, and
 //!   `D.approval`: a one-line JSON record of that verification (only
 //!   `verify-approval --archive` writes these two).
@@ -14,7 +17,7 @@
 //! Every file is created once and never replaced, so a later `archive` of the
 //! same bytes cannot remove or downgrade a signature record.
 use std::fs::{self, OpenOptions};
-use std::io::Read;
+use std::io::{Read, Seek, SeekFrom, Write};
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -139,8 +142,75 @@ const ENTRY_VERSION: u32 = 1;
 struct EntryFile {
     version: u32,
     digest: String,
-    /// RFC 3339, UTC, to the second.
+    /// RFC 3339, UTC, to the nanosecond. An older hallpass wrote it to the
+    /// second, without `seq`.
     archived_at: String,
+    /// Where this entry stands in the archive's order of entry: 1 for the
+    /// first, then one more each time. Absent in an older record.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    seq: Option<u64>,
+}
+
+/// Where the archive keeps its count of entry records (`archive.seq`).
+fn seq_path(dir: &Path) -> PathBuf {
+    dir.join("archive.seq")
+}
+
+/// The highest `seq` in the archive's entry records, for a counter file
+/// that is missing or damaged.
+fn highest_seq(dir: &Path) -> u64 {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return 0;
+    };
+    entries
+        .filter_map(Result::ok)
+        .filter_map(|e| {
+            let name = e.file_name();
+            let digest = name
+                .to_str()?
+                .strip_suffix(".entry")?
+                .parse::<Digest>()
+                .ok()?;
+            entry_time(dir, digest).ok().flatten()?.1
+        })
+        .max()
+        .unwrap_or(0)
+}
+
+/// Take the next number in the archive's order of entry, under a lock on
+/// `archive.seq`, and call `write` with it before the lock is released.
+fn with_next_seq<T>(dir: &Path, write: impl FnOnce(u64) -> Result<T, Error>) -> Result<T, Error> {
+    let path = seq_path(dir);
+    let mut file = OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .mode(0o600)
+        .open(&path)
+        .map_err(|e| Error::io(&path, &e))?;
+    file.lock().map_err(|e| Error::io(&path, &e))?;
+    let mut text = String::new();
+    // A file that cannot be read as a count is rebuilt from the records.
+    let _ = (&file).take(64).read_to_string(&mut text);
+    // A counter that was rolled back, as by a restore of one file, must not
+    // hand out a number an existing entry has.
+    let last = text
+        .trim()
+        .parse::<u64>()
+        .unwrap_or(0)
+        .max(highest_seq(dir));
+    let seq = last + 1;
+    // Reserve it first: a crash then wastes a number, and never reuses one.
+    file.set_len(0).map_err(|e| Error::io(&path, &e))?;
+    file.seek(SeekFrom::Start(0))
+        .map_err(|e| Error::io(&path, &e))?;
+    file.write_all(format!("{seq}\n").as_bytes())
+        .map_err(|e| Error::io(&path, &e))?;
+    file.sync_all().map_err(|e| Error::io(&path, &e))?;
+    let result = write(seq);
+    let _ = file.unlock();
+    result
 }
 
 /// `time` to the second, earlier when it has a fraction.
@@ -157,35 +227,42 @@ fn modified(path: &Path) -> Result<OffsetDateTime, Error> {
 
 /// Record when the bytes of `digest`, already archived, first entered the
 /// archive: the modification time of the bytes file, which is written once,
-/// or now when that is later. An entry record is never replaced, so bytes
+/// or now when that is later, to the nanosecond, and the next number in the
+/// archive's order of entry. An entry record is never replaced, so bytes
 /// archived again keep the time they first entered.
 fn record_entry(dir: &Path, digest: Digest) -> Result<(), Error> {
     let path = entry_path(dir, digest);
     if present(&path)? {
         return Ok(());
     }
-    let at = to_second(modified(&destination(dir, digest))?.min(OffsetDateTime::now_utc()));
-    let mut line = serde_json::to_vec(&EntryFile {
-        version: ENTRY_VERSION,
-        digest: digest.to_string(),
-        archived_at: at
-            .format(&Rfc3339)
-            .map_err(|e| Error::Usage(format!("cannot encode the entry time: {e}")))?,
+    with_next_seq(dir, |seq| {
+        // Another run may have written it while this one waited.
+        if present(&path)? {
+            return Ok(());
+        }
+        let at = modified(&destination(dir, digest))?.min(OffsetDateTime::now_utc());
+        let mut line = serde_json::to_vec(&EntryFile {
+            version: ENTRY_VERSION,
+            digest: digest.to_string(),
+            archived_at: at
+                .format(&Rfc3339)
+                .map_err(|e| Error::Usage(format!("cannot encode the entry time: {e}")))?,
+            seq: Some(seq),
+        })
+        .map_err(|e| Error::Usage(format!("cannot encode the entry record: {e}")))?;
+        line.push(b'\n');
+        publish(dir, &path, &line, || Ok(Vec::new()))?;
+        Ok(())
     })
-    .map_err(|e| Error::Usage(format!("cannot encode the entry record: {e}")))?;
-    line.push(b'\n');
-    // Another run may have written it first; its time is as good.
-    publish(dir, &path, &line, || Ok(Vec::new()))?;
-    Ok(())
 }
 
 /// When the archive says the bytes of `digest` first entered it, from
-/// `DIGEST.entry`. None when there is no entry record, as in an archive an
-/// older hallpass wrote.
+/// `DIGEST.entry`, with its sequence number when it has one. None when there
+/// is no entry record, as in an archive an older hallpass wrote.
 ///
 /// # Errors
 /// If the record is insecure, unreadable or damaged.
-fn entry_time(dir: &Path, digest: Digest) -> Result<Option<OffsetDateTime>, Error> {
+fn entry_time(dir: &Path, digest: Digest) -> Result<Option<(OffsetDateTime, Option<u64>)>, Error> {
     let path = entry_path(dir, digest);
     if !present(&path)? {
         return Ok(None);
@@ -209,18 +286,61 @@ fn entry_time(dir: &Path, digest: Digest) -> Result<Option<OffsetDateTime>, Erro
         return Err(damaged("it names another digest"));
     }
     OffsetDateTime::parse(&record.archived_at, &Rfc3339)
-        .map(Some)
+        .map(|at| Some((at, record.seq)))
         .map_err(|_| damaged("`archived_at` is not an RFC 3339 time"))
+}
+
+/// When, and in what order, the bytes of an archived revision first entered
+/// the archive.
+#[derive(Clone, Copy, Debug)]
+pub struct Stamp {
+    /// The earliest of the time in `DIGEST.entry`, the modification time of
+    /// the bytes, and the `archived_at` of the signature record (or the
+    /// modification time of `DIGEST.approval` for an older record without
+    /// one). To the nanosecond when `precise`, else to the second.
+    pub at: OffsetDateTime,
+    /// The entry record's place in the archive's order of entry. None for an
+    /// archive an older hallpass wrote.
+    pub seq: Option<u64>,
+    /// Whether `at` has more than second resolution: the entry record has a
+    /// `seq`, so it was written with a time to the nanosecond.
+    pub precise: bool,
+}
+
+impl Stamp {
+    /// Which of the two entered first. None when that cannot be known: both
+    /// are to the second only, and fall in the same second.
+    #[must_use]
+    pub fn order(&self, other: &Self) -> Option<std::cmp::Ordering> {
+        if let (Some(a), Some(b)) = (self.seq, other.seq) {
+            // A `seq` that contradicts the times by more than a small skew
+            // is not trusted: the archive was restored in parts or edited.
+            let by_seq = a.cmp(&b);
+            if self.precise && other.precise {
+                let skew = crate::time::Duration::SECOND;
+                let wrong = match by_seq {
+                    std::cmp::Ordering::Less => self.at - other.at > skew,
+                    std::cmp::Ordering::Greater => other.at - self.at > skew,
+                    std::cmp::Ordering::Equal => false,
+                };
+                if wrong {
+                    return None;
+                }
+            }
+            return (a != b).then_some(by_seq);
+        }
+        if self.precise && other.precise {
+            return (self.at != other.at).then(|| self.at.cmp(&other.at));
+        }
+        let (a, b) = (to_second(self.at), to_second(other.at));
+        (a != b).then(|| a.cmp(&b))
+    }
 }
 
 /// When the bytes of an archived revision first entered the archive, as far
 /// as the archive shows.
 pub struct FirstEntry {
-    /// To the second: the earliest of the time in `DIGEST.entry`, the
-    /// modification time of the bytes, and the `archived_at` of `record` (or
-    /// the modification time of `DIGEST.approval` for an older record
-    /// without one).
-    pub at: OffsetDateTime,
+    pub stamp: Stamp,
     /// Why `DIGEST.entry` was left out, when it could not be read.
     pub damaged: Option<Error>,
 }
@@ -237,19 +357,34 @@ pub fn first_entry(
 ) -> Result<FirstEntry, Error> {
     let mut at = modified(&destination(dir, digest))?;
     let (recorded, damaged) = match entry_time(dir, digest) {
-        Ok(time) => (time, None),
+        Ok(entry) => (entry, None),
         Err(error) => (None, Some(error)),
     };
-    if let Some(time) = recorded {
+    let seq = recorded.and_then(|(_, seq)| seq);
+    let precise = seq.is_some();
+    if let Some((time, _)) = recorded {
         at = at.min(time);
     }
+    // Times of signature records are to the second, so one counts only when
+    // it is at least a second before what the entry says.
+    let earlier = |at: OffsetDateTime, time: OffsetDateTime| {
+        if precise && to_second(time) >= to_second(at) {
+            at
+        } else {
+            at.min(time)
+        }
+    };
     match record.map(|r| r.archived_at) {
-        Some(Some(time)) => at = at.min(time),
-        Some(None) => at = at.min(modified(&record_path(dir, digest))?),
+        Some(Some(time)) => at = earlier(at, time),
+        Some(None) => at = earlier(at, modified(&record_path(dir, digest))?),
         None => (),
     }
     Ok(FirstEntry {
-        at: to_second(at),
+        stamp: Stamp {
+            at: if precise { at } else { to_second(at) },
+            seq,
+            precise,
+        },
         damaged,
     })
 }

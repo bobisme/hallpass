@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Reference caller: one journaled unit of work, gated by hallpass.
 
-    caller.py pin     JOURNAL PASS ARCHIVE [--require-signature PRINCIPAL --allowed-signers FILE [--signature FILE]]
+    caller.py pin     JOURNAL PASS ARCHIVE [--require-signature PRINCIPAL --allowed-signers FILE [--signature FILE]
+                      [--allow-pattern-principals]]
     caller.py run     JOURNAL PASS REF --to ADDR:PORT/PROTO[@NAME] --charge COUNTER=N
                       [--to ...] [--charge ...] [--duration S] [--outbox FILE] [--rehearsal]
     caller.py handoff JOURNAL PASS [--ref-prefix PREFIX] [--since SEQ] [--all]
@@ -240,20 +241,25 @@ def check_signers_file(path):
 
 
 def signed_digest(a):
-    """Verify the signature itself and return the digest it covers. Stop on anything less.
+    """Verify the signature itself and return (digest, signing key). Stop on anything less.
 
     The pin must rest on a verified signature, never on a record in the archive:
     anyone who can write the archive can write a record. So this runs
     `verify-approval` with the operator's own signers file and principal, which
     publishes the verified bytes with their signature to the archive, and then
     `archive` on whatever is on disk now. An unsigned edit made between the two
-    archives different bytes, so the digests differ and the pin is refused."""
+    archives different bytes, so the digests differ and the pin is refused.
+
+    A key that the signers file trusts only through a pattern line (`*@example.org`)
+    does not say that the key is the principal's: anyone with a key under the
+    pattern could sign. The pin is refused unless --allow-pattern-principals."""
     if not a.allowed_signers:
         fail("--require-signature needs --allowed-signers: the signers file the operator trusts")
     check_signers_file(a.allowed_signers)
     signature = a.signature or a.pass_file + ".sig"
+    allow = ["--allow-pattern-principals"] if a.allow_pattern_principals else []
     code, out = hallpass("verify-approval", "--signature", signature, "--allowed-signers", a.allowed_signers,
-                         "--principal", a.require_signature, "--archive", a.archive, "--", a.pass_file)
+                         "--principal", a.require_signature, "--archive", a.archive, *allow, "--", a.pass_file)
     verified = decode(out)
     if verified.get("provenance") == "signature-not-stored":
         fail(f"the archive has no signature record of {a.require_signature}: it keeps the record of "
@@ -264,6 +270,11 @@ def signed_digest(a):
             or not isinstance(verified.get("digest"), str)):
         reason = verified.get("next_step") or verified.get("reason") or message(verified)
         fail(f"{a.pass_file} is not signed by {a.require_signature}: {reason}")
+    if verified.get("principal_match") == "pattern" and not a.allow_pattern_principals:
+        fail(f"{a.pass_file} is signed with key {verified.get('key')}, which {a.allowed_signers} trusts for "
+             f"{a.require_signature} only on a line whose principals use a pattern (`*`, `?` or `!`), so it does "
+             f"not say that the key is the owner's. Nothing was pinned. Give the owner's key a line that names "
+             f"{a.require_signature}, or pass --allow-pattern-principals if pattern lines are what you intend")
     code, out = hallpass("archive", "--", a.pass_file, a.archive)
     archived = decode(out)
     approval = archived.get("approval")
@@ -275,7 +286,7 @@ def signed_digest(a):
             or approval.get("principal") != a.require_signature):
         fail(f"the archive has no signature record of {a.require_signature} for {archived.get('digest')}. "
              + move_aside(a, archived.get("digest")))
-    return verified["digest"]
+    return verified["digest"], verified.get("key")
 
 
 def pin(a):
@@ -286,7 +297,9 @@ def pin(a):
     `verify-approval` verified for the named principal."""
     if a.require_signature is None and (a.allowed_signers or a.signature):
         fail("--allowed-signers and --signature are used only with --require-signature PRINCIPAL")
-    signed = signed_digest(a) if a.require_signature is not None else None
+    if a.allow_pattern_principals and a.require_signature is None:
+        fail("--allow-pattern-principals is used only with --require-signature PRINCIPAL")
+    signed, signing_key = signed_digest(a) if a.require_signature is not None else (None, None)
     code, out = hallpass("archive", "--", a.pass_file, a.archive)
     archived = decode(out)
     if code != 0 or archived.get("result") != "ok":
@@ -305,7 +318,7 @@ def pin(a):
              f"{current['pass_id']} ({pins[-1].get('digest')}): older bytes were put back. Nothing was pinned. "
              f"Restore the last pinned bytes, or have the owner sign a new revision (with a new reference, "
              f"for example) and pin that")
-    extra ={"signed_by": a.require_signature} if signed is not None else {}
+    extra = {"signed_by": a.require_signature, "signing_key": signing_key} if signed is not None else {}
     append(a.journal, event="pin", **{"pass": pass_key(a.pass_file)}, pass_id=current["pass_id"], digest=current["digest"],
            **extra)
     how = f" signed by {a.require_signature}" if signed is not None else ""
@@ -549,6 +562,15 @@ def handoff(a):
             print(f"ATTENTION: the pass on disk ({current['digest']}) is not the last pinned revision "
                   f"({pins[-1]['digest']}). The ceilings below come from the file on disk, not from "
                   f"the pinned revision; review and pin it again, or restore the pinned bytes.")
+        last = pins[-1]
+        before = [r for r in pins[:-1] if r.get("signed_by") and r.get("signing_key")]
+        if last.get("signed_by") and last.get("signing_key") and before \
+                and before[-1]["signing_key"] != last["signing_key"]:
+            attention += 1
+            print(f"ATTENTION: the last pin ({last['digest']}) was signed with key {last['signing_key']}, but the "
+                  f"pin before it ({before[-1]['digest']}) was signed with key {before[-1]['signing_key']}. Both "
+                  f"are for {last['signed_by']!r}, so the signing key changed. Ask {last['signed_by']!r} whether "
+                  f"the new key is theirs; if not, stop work and restore the bytes they signed.")
         signed = [r for r in pins[:-1] if r.get("signed_by")]
         if not pins[-1].get("signed_by") and signed:
             attention += 1
@@ -674,6 +696,9 @@ def main():
                              help="the operator's trusted signers file (with --require-signature)")
     pin_command.add_argument("--signature", default=None, metavar="FILE",
                              help="the detached signature; default PASS.sig (with --require-signature)")
+    pin_command.add_argument("--allow-pattern-principals", action="store_true",
+                             help="accept a key that the signers file trusts for the principal only on a pattern line "
+                                  "(with --require-signature)")
     handoff_command.add_argument("--ref-prefix", default=None, metavar="PREFIX",
                                  help="references this caller owns: a debit with it and no journal record needs attention")
     handoff_command.add_argument("--since", type=int, default=0, metavar="SEQ",

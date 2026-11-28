@@ -289,8 +289,8 @@ pub struct GapDigest {
     pub revoked_by: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub revoked_at: Option<String>,
-    /// For a `superseded-revision-archived` gap only: the later signed
-    /// revision in the archive, and when it first entered the archive.
+    /// For a `superseded-revision-archived` or `revision-order-ambiguous`
+    /// gap only: the later signed revision in the archive, and when it first entered the archive.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub superseded_by: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -694,9 +694,9 @@ struct Used {
     approval: Approval,
     /// The instant its signature was verified as of, once it was.
     verify_time: Option<OffsetDateTime>,
-    /// When its bytes first entered the archive, to the second. None when
-    /// they are not archived.
-    entered: Option<OffsetDateTime>,
+    /// When, and in what order, its bytes first entered the archive. None
+    /// when they are not archived.
+    entered: Option<crate::archive::Stamp>,
 }
 
 /// The provenance of every revision the ledger used, read once per digest
@@ -786,7 +786,7 @@ impl<'a, 'r> RevisionTracker<'a, 'r> {
     /// with a signature record keeps the bytes and the signature as this one
     /// read found them, so that what is verified later is what was read.
     /// With it, when the bytes first entered the archive.
-    fn read(&mut self, digest: Digest) -> Result<(Approval, Option<OffsetDateTime>), Error> {
+    fn read(&mut self, digest: Digest) -> Result<(Approval, Option<crate::archive::Stamp>), Error> {
         let Some(revision) = read_revision(self.directory, digest)? else {
             return Ok((Approval::Missing, None));
         };

@@ -176,6 +176,9 @@ fn gap_meaning(reason: &str) -> &'static str {
         "superseded-revision-archived" => {
             "recorded after the time another revision of this pass that the owner signed first entered the archive, under a revision that entered it before, so work went on under bytes the owner had replaced; install the newest revision before you archive it, or archive it when you install it"
         }
+        "revision-order-ambiguous" => {
+            "recorded after another revision of this pass that the owner signed entered the archive, but the archive cannot say which of that revision and the one the line used entered first, because both were archived in the same second by a hallpass that kept no finer time; ask the owner which revision was meant, and archive each revision when you install it"
+        }
         "targets-unrecorded" => {
             "the line keeps no target; spend with --to and --record-target to keep endpoint evidence"
         }

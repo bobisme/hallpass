@@ -17,7 +17,8 @@ authority for what the caller did. Neither one can stand in for the other.
 ## Commands
 
 ```text
-caller.py pin     JOURNAL PASS ARCHIVE [--require-signature PRINCIPAL --allowed-signers FILE [--signature FILE]]
+caller.py pin     JOURNAL PASS ARCHIVE [--require-signature PRINCIPAL --allowed-signers FILE [--signature FILE]
+                      [--allow-pattern-principals]]
 caller.py run     JOURNAL PASS REF --to ADDR:PORT/PROTO[@NAME] --charge COUNTER=N
                   [--to ...] [--charge ...] [--duration S] [--outbox FILE] [--rehearsal]
 caller.py handoff JOURNAL PASS [--ref-prefix PREFIX] [--since SEQ] [--all]
@@ -61,13 +62,17 @@ own trust file, kept apart from the pass and the signature. With
 1. runs `hallpass verify-approval` itself with that signers file and the
    principal, and publishes the verified bytes and their signature to
    `ARCHIVE`. Anything but `result = "verified"` for that principal stops the
-   pin;
+   pin, and so does a `principal_match` of `pattern`: a key that the signers
+   file trusts for the principal only on a pattern line (`*@example.org`) does
+   not say that the key is the owner's, because any key under the pattern
+   could sign. Pass `--allow-pattern-principals` when pattern lines are what
+   you intend;
 2. runs `hallpass archive` on the file as it is now. The reply must have
    `provenance = "signature-recorded"`, the same principal in its `approval`
    record, and the digest that `verify-approval` verified. A pass edited
    between the two calls archives as another digest, so the pin is refused;
 3. checks `hallpass digest` as before, and journals the pin with
-   `signed_by`.
+   `signed_by` and the fingerprint of the signing key as `signing_key`.
 
 The pin rests on the signature that was verified, never on a record in the
 archive: anyone who can write the archive can write a record. Nothing is
@@ -137,6 +142,12 @@ unsigned revision show at audit time as `approval-unverified`. The journal
 does not forbid the plain pin; `handoff` makes it visible. Have the signer
 sign the pass, then run `pin --require-signature` again, or restore the signed
 bytes. A journal that was never signed is not flagged.
+
+`handoff` also compares the `signing_key` of the last signed pin with that of
+the signed pin before it. If the key changed, it prints an `ATTENTION` line
+naming both keys and exits 2: the same principal signed, but with another key.
+Ask the principal whether the new key is theirs. Pins written before
+`signing_key` existed are not compared.
 
 | Journal | Ledger | Verdict |
 |---|---|---|

@@ -16,14 +16,23 @@
 //! earliest of the time in `DIGEST.entry`, the modification time of the
 //! bytes, and the `archived_at` of its signature record (or the modification
 //! time of an older record without one). Recording a signature late does not
-//! make old bytes new. Ledger times are to the second, so a line recorded in
-//! the same second as a revocation counts as after it. A line in the same
-//! second as a superseding revision does not, because an honest switch-over
-//! can fall in one second.
+//! make old bytes new.
+//!
+//! Ledger lines carry nanoseconds, and an entry record that an archive of this
+//! version wrote does too, with a sequence number that orders entries within
+//! one instant. Where both sides have it, times are compared at full
+//! precision. An entry record from an older hallpass is to the second only:
+//! a line recorded in the same second as such a revocation counts as after
+//! it, and a line in the same second as such a superseding revision does not,
+//! because an honest switch-over can fall in one second. Two revisions that
+//! entered in the same second, with no sequence to tell them apart, cannot be
+//! ordered, and a line after the later one is a `revision-order-ambiguous`
+//! gap.
 //!
 //! An archived revision with `revoked = true` that does not count, because it
 //! has no signature record or its signature does not verify again, is named
 //! in a warning with the lines recorded at or after it.
+use std::cmp::Ordering;
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::fs;
@@ -35,7 +44,7 @@ use super::{
 };
 use crate::{
     Digest, Error,
-    archive::{first_entry, read_revision},
+    archive::{Stamp, first_entry, read_revision},
     time::{OffsetDateTime, format_description::well_known::Rfc3339},
 };
 
@@ -45,13 +54,18 @@ pub(super) const REUSED: &str = "revision-reused";
 pub(super) const REVOKED: &str = "revoked-revision-archived";
 /// The gap of a line recorded after a later signed revision was archived.
 pub(super) const SUPERSEDED: &str = "superseded-revision-archived";
+/// The gap of a line recorded after a later signed revision was archived,
+/// when the order in which it and the revision used entered is not known.
+pub(super) const AMBIGUOUS: &str = "revision-order-ambiguous";
 
 /// A signed revision of the pass in the archive that later lines are
 /// ordered against.
 struct Archived {
     digest: Digest,
-    /// When its bytes first entered the archive, to the second.
+    /// When its bytes first entered the archive.
     at: OffsetDateTime,
+    /// When and in what order, for comparing with other revisions.
+    stamp: Stamp,
     /// The start of its window, when it can be read. A revision does not
     /// supersede another before its window opens.
     valid_from: Option<OffsetDateTime>,
@@ -83,6 +97,8 @@ struct Deferred {
 struct Ignored {
     digest: Digest,
     at: OffsetDateTime,
+    /// Whether `at` is to the nanosecond.
+    precise: bool,
     why: String,
     count: u64,
     sequences: Vec<u64>,
@@ -100,9 +116,15 @@ pub(super) struct Order {
     ignored: Vec<Ignored>,
 }
 
-/// `time` to the second, as the ledger records it.
+/// `time` to the second.
 fn second(time: OffsetDateTime) -> OffsetDateTime {
     time.replace_nanosecond(0).unwrap_or(time)
+}
+
+/// The time of a ledger line, as it is compared with an archive time that is
+/// `precise` or to the second only.
+fn line_time(time: OffsetDateTime, precise: bool) -> OffsetDateTime {
+    if precise { time } else { second(time) }
 }
 
 /// Whether the pass `bytes` is a revision of pass `id`, and if so whether
@@ -164,17 +186,19 @@ pub(super) fn scan(
         let Some((revoked, valid_from)) = revision_of(&revision.bytes, id) else {
             continue;
         };
-        let at = entered(
+        let stamp = entered(
             directory,
             digest,
             revision.signed.as_ref().map(|(r, _)| r),
             warnings,
         )?;
+        let at = stamp.at;
         let Some((record, signature)) = revision.signed else {
             if revoked {
                 order.ignored.push(Ignored {
                     digest,
                     at,
+                    precise: stamp.precise,
                     why: "it has no signature record, and anyone who can write the archive can archive one".to_owned(),
                     count: 0,
                     sequences: Vec::new(),
@@ -185,6 +209,7 @@ pub(super) fn scan(
         let archived = Archived {
             digest,
             at,
+            stamp,
             valid_from,
         };
         if !revoked {
@@ -217,6 +242,7 @@ pub(super) fn scan(
                     order.ignored.push(Ignored {
                         digest,
                         at,
+                        precise: stamp.precise,
                         why: format!("its signature did not verify again ({why})"),
                         count: 0,
                         sequences: Vec::new(),
@@ -228,29 +254,29 @@ pub(super) fn scan(
         }
         order.revocations.push(archived);
     }
-    let key = |r: &Archived| (r.at, r.digest.to_string());
+    let key = |r: &Archived| (r.at, r.stamp.seq, r.digest.to_string());
     order.revocations.sort_by_key(key);
     order.signed.sort_by_key(|c| key(&c.archived));
     order.ignored.sort_by_key(|r| (r.at, r.digest.to_string()));
     Ok(order)
 }
 
-/// When the archived bytes of `digest` first entered the archive, to the
-/// second. An entry record that cannot be read is named in `warnings`, and
+/// When the archived bytes of `digest` first entered the archive, and in what
+/// order. An entry record that cannot be read is named in `warnings`, and
 /// the file times order the revision.
 pub(super) fn entered(
     directory: &Path,
     digest: Digest,
     record: Option<&crate::SignedApproval>,
     warnings: &mut Vec<String>,
-) -> Result<OffsetDateTime, Error> {
+) -> Result<Stamp, Error> {
     let entry = first_entry(directory, digest, record)?;
     if let Some(error) = entry.damaged {
         warnings.push(format!(
             "cannot read when archived revision {digest} first entered the archive, so this audit orders it by its file times: {error}"
         ));
     }
-    Ok(entry.at)
+    Ok(entry.stamp)
 }
 
 /// Record the order gaps of line `seq`, recorded at `time` and decided
@@ -274,16 +300,19 @@ pub(super) fn note_line(
         row.later_revision = Some(later.digest.to_string());
         row.later_first_seq = Some(later.first_seq);
     }
-    let time = second(time);
     // A revision with a signature record whose bytes first entered the
     // archive after the revocation is the owner's approval again. Recording
     // a signature of older bytes late is not.
     let signed = this.approval.record().is_some();
-    let approved_after = |at: OffsetDateTime| signed && this.entered.is_some_and(|e| e > at);
-    let revocation = order
-        .revocations
-        .iter()
-        .find(|r| r.digest != digest && time >= r.at && !approved_after(r.at));
+    let approved_after = |r: &Archived| {
+        signed
+            && this
+                .entered
+                .is_some_and(|e| e.order(&r.stamp) == Some(Ordering::Greater))
+    };
+    let revocation = order.revocations.iter().find(|r| {
+        r.digest != digest && line_time(time, r.stamp.precise) >= r.at && !approved_after(r)
+    });
     if let Some(revocation) = revocation {
         if let Some(row) = record_revision_gap(gaps, REVOKED, seq, digest)
             && row.revoked_by.is_none()
@@ -295,14 +324,14 @@ pub(super) fn note_line(
         && order
             .signed
             .iter()
-            .any(|c| supersedes(&c.archived, this, time))
+            .any(|c| supersedes(&c.archived, this, time) != Verdict::No)
     {
         // A line that a revocation or a later use already flags is not
         // flagged again.
         order.deferred.push(Deferred { seq, time, used: i });
     }
     for ignored in &mut order.ignored {
-        if ignored.digest != digest && time >= ignored.at {
+        if ignored.digest != digest && line_time(time, ignored.precise) >= ignored.at {
             ignored.count += 1;
             if ignored.sequences.len() < DETAIL_LIMIT {
                 ignored.sequences.push(seq);
@@ -311,14 +340,32 @@ pub(super) fn note_line(
     }
 }
 
+/// Whether `newer` supersedes a revision.
+#[derive(PartialEq, Eq, Clone, Copy)]
+enum Verdict {
+    No,
+    Yes,
+    /// The line is after `newer`, but which of the two revisions entered the
+    /// archive first is not known.
+    Ambiguous,
+}
+
 /// Whether `newer` supersedes the revision `this` for a line at `time`:
 /// it first entered the archive after `this` did, before `time`, and its
 /// window had opened.
-fn supersedes(newer: &Archived, this: &Used, time: OffsetDateTime) -> bool {
-    newer.digest != this.digest
-        && time > newer.at
-        && newer.valid_from.is_none_or(|from| time >= from)
-        && this.entered.is_none_or(|e| e < newer.at)
+fn supersedes(newer: &Archived, this: &Used, time: OffsetDateTime) -> Verdict {
+    let time = line_time(time, newer.stamp.precise);
+    if newer.digest == this.digest
+        || time <= newer.at
+        || newer.valid_from.is_some_and(|from| time < from)
+    {
+        return Verdict::No;
+    }
+    match this.entered.map(|e| e.order(&newer.stamp)) {
+        None | Some(Some(Ordering::Less)) => Verdict::Yes,
+        Some(Some(_)) => Verdict::No,
+        Some(None) => Verdict::Ambiguous,
+    }
 }
 
 /// Record the `superseded-revision-archived` gaps, once the signatures of
@@ -337,7 +384,8 @@ pub(super) fn superseded_gaps(
         let this = &used[line.used];
         let mut newer = None;
         for candidate in &mut order.signed {
-            if !supersedes(&candidate.archived, this, line.time) {
+            let verdict = supersedes(&candidate.archived, this, line.time);
+            if verdict == Verdict::No || (newer.is_some() && verdict == Verdict::Ambiguous) {
                 continue;
             }
             if candidate.counts.is_none() {
@@ -360,16 +408,24 @@ pub(super) fn superseded_gaps(
                 });
             }
             if candidate.counts == Some(true) {
-                newer = Some(&candidate.archived);
-                break;
+                newer = Some((&candidate.archived, verdict));
+                if verdict == Verdict::Yes {
+                    break;
+                }
             }
         }
-        if let Some(newer) = newer
-            && let Some(row) = record_revision_gap(gaps, SUPERSEDED, line.seq, this.digest)
-            && row.superseded_by.is_none()
-        {
-            row.superseded_by = Some(newer.digest.to_string());
-            row.superseded_at = Some(rfc3339(newer.at));
+        if let Some((newer, verdict)) = newer {
+            let reason = if verdict == Verdict::Yes {
+                SUPERSEDED
+            } else {
+                AMBIGUOUS
+            };
+            if let Some(row) = record_revision_gap(gaps, reason, line.seq, this.digest)
+                && row.superseded_by.is_none()
+            {
+                row.superseded_by = Some(newer.digest.to_string());
+                row.superseded_at = Some(rfc3339(newer.at));
+            }
         }
     }
     Ok(())
