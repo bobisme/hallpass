@@ -98,9 +98,16 @@ six commands. hallpass closes that gap with the ledger.
   broadcast. /31 networks (RFC 3021 point-to-point) and /32 have no such
   addresses. An address that a destination lists on its own (`address`,
   or a /32 network) is permitted even when it is the edge of another listed
-  network: the owner named that exact address, which is the strongest form
-  of approval the format has, and it covers the case of an owner whose
-  real network is larger than the piece listed. The rule is in
+  network, but only for that destination's protocol and ports (and names):
+  the owner named that exact address for that service, which is the
+  strongest form of approval the format has, and it covers the case of an
+  owner whose real network is larger than the piece listed. It is not an
+  approval of the enclosing network's other services at the broadcast
+  address. Before bn-1s36 one such listing made the address a host for
+  every destination, so adding SSH on `.15` opened the /28's SNMP to its
+  broadcast address. At an edge only those destinations count, so a names
+  list on the host holds there too. `lint` names each such host
+  (`host-on-network-edge`). The rule is in
   `Pass::permits`, not in the pass: hallpass cannot tell from a pass alone
   how large the owner's real network is. `Network::is_network_or_broadcast`
   is public so a consumer (for example an egress filter) can apply the

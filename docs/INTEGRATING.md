@@ -737,7 +737,8 @@ the file again.
   was not marked revoked; `valid_until` is exclusive.
 - The target is one literal address inside a listed destination, with a
   listed port and protocol, and is not the network or broadcast address of
-  a listed IPv4 network. An IPv6 address that carries an IPv4 address
+  a listed IPv4 network, unless a destination lists that address on its
+  own for this protocol and port. An IPv6 address that carries an IPv4 address
   (mapped, NAT64, 6to4, Teredo, ISATAP) is refused.
 - When the destination lists `names`, the name given is one of them.
 - The spend is in the ledger and on disk, the total was not exceeded, and

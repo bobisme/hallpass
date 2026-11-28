@@ -302,7 +302,9 @@ its first (network) and last (all-ones, directed broadcast) address with
 `network-or-broadcast`: they are not hosts, and a packet to the broadcast
 address may reach every host on the network. If the owner's network is
 larger than the one listed and such an address is really one host, list it
-as its own `address`; then it is permitted. /31 and /32 are unaffected.
+as its own `address`; then it is permitted for that destination's protocol
+and ports only, not for the network's other services. `hallpass lint` gives
+a `host-on-network-edge` finding for it. /31 and /32 are unaffected.
 
 A CIDR must have no host bits set: `192.0.2.1/24` is refused (write
 `192.0.2.0/24` for the network, or `address = "192.0.2.1"` for the host).

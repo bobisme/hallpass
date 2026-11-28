@@ -251,7 +251,7 @@ pub(super) fn restriction_probes(old: &Pass, new: &Pass) -> (Vec<Probe>, bool) {
         for rule in &restricted {
             if rule.label == opener.label
                 || rule.protocol != opener.protocol
-                || !rule.network.overlaps(&opener.network)
+                || !super::admit_together(rule, opener, &excluded)
             {
                 continue;
             }
@@ -282,6 +282,65 @@ pub(super) fn restriction_probes(old: &Pass, new: &Pass) -> (Vec<Probe>, bool) {
         }
     }
     (probes, false)
+}
+
+/// What the decision makes of an IPv4 address: whether it is a network or
+/// broadcast address of a listed network, and the destinations that list it
+/// on its own, as protocol, ports and names.
+fn edge_status(pass: &Pass, ip: IpAddr) -> (bool, Vec<String>) {
+    let edge = pass
+        .destinations
+        .iter()
+        .any(|d| d.network.is_network_or_broadcast(ip));
+    let mut alone: Vec<String> = pass
+        .destinations
+        .iter()
+        .filter(|d| d.network.is_host() && d.network.contains(ip))
+        .map(|d| format!("{} {} {:?}", d.protocol, d.ports, d.names))
+        .collect();
+    alone.sort_unstable();
+    (edge, alone)
+}
+
+/// Requests at each IPv4 network or broadcast address whose treatment
+/// differs between the revisions: it is an edge in one and not the other,
+/// or the destinations listing it on its own differ. At each, the first
+/// and last port of each port range of every destination, in either
+/// revision, that holds the address, without a name and with each name it
+/// lists. Such an address changes the verdict of destinations that did not
+/// change, so the changed destinations alone do not reach it.
+fn edge_candidates<'a>(old: &'a Pass, new: &'a Pass) -> Vec<(Target, Option<&'a HostName>)> {
+    let mut edges = super::containment::blocked_edges(old);
+    edges.extend(super::containment::blocked_edges(new));
+    let mut out = Vec::new();
+    for edge in edges {
+        let ip = IpAddr::V4(edge.into());
+        if edge_status(old, ip) == edge_status(new, ip) {
+            continue;
+        }
+        let holders = old
+            .destinations
+            .iter()
+            .chain(&new.destinations)
+            .filter(|d| d.network.contains(ip));
+        for rule in holders {
+            for (lo, hi) in rule.ports.normalized_ranges() {
+                for port in std::iter::once(lo).chain((hi != lo).then_some(hi)) {
+                    let target = Target {
+                        ip,
+                        port,
+                        protocol: rule.protocol,
+                    };
+                    out.extend(
+                        std::iter::once(None)
+                            .chain(rule.names.iter().map(Some))
+                            .map(|name| (target, name)),
+                    );
+                }
+            }
+        }
+    }
+    out
 }
 
 /// Visits candidate requests once each, within the limits.
@@ -379,6 +438,9 @@ pub(super) fn replayed_new_allowance(
 /// adds or changes opens an address and port that another destination
 /// restricts to names: without a name, and with a name that destination
 /// does not list. Their rows name it in `bypasses_names_of` when NEW allows them.
+/// Then the IPv4 network and broadcast addresses whose treatment changes,
+/// on the ports of every destination that holds them, and then the
+/// boundaries of each changed destination.
 #[must_use]
 pub fn decision_examples_with(
     old: &Pass,
@@ -407,6 +469,13 @@ pub fn decision_examples_with(
     // A names list losing its effect shows more than added scope does.
     for probe in &probes {
         if !sampler.visit(probe.target, probe.name.as_ref(), Some(&probe.restricted)) {
+            return finish(sampler.report);
+        }
+    }
+    // The edges whose treatment changes, wherever the destinations holding
+    // them are.
+    for (target, name) in edge_candidates(old, new) {
+        if !sampler.visit(target, name, None) {
             return finish(sampler.report);
         }
     }

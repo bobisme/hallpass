@@ -1,7 +1,7 @@
 //! Read-only approval review helpers. These intentionally make no ledger or
 //! authorization changes: review output is evidence for an owner, never a
 //! permission to spend.
-use crate::{Decision, HostName, LoadedPass, Pass, Problem, Target, stamp};
+use crate::{Decision, Destination, HostName, LoadedPass, Pass, Problem, Target, stamp};
 use serde::Serialize;
 use sha2::{Digest as ShaDigest, Sha256};
 use std::collections::BTreeSet;
@@ -512,6 +512,98 @@ pub struct LintReport {
     /// The destinations that grant more than [`WIDE_PORT_GRANT`] ports, by
     /// label.
     pub port_findings: Vec<PortGrantFinding>,
+    /// The destinations that list on its own an IPv4 network or broadcast
+    /// address of another destination's network, by label.
+    pub edge_findings: Vec<EdgeHostFinding>,
+}
+
+/// A destination that lists on its own (`address`, or a /32 network) the
+/// network or broadcast address of another destination's IPv4 network.
+#[derive(Clone, Debug, Serialize)]
+pub struct EdgeHostFinding {
+    /// `host-on-network-edge`.
+    pub code: &'static str,
+    /// The destination that lists the address.
+    pub label: String,
+    pub address: String,
+    /// The first destination, in file order, whose network has the address
+    /// as its network or broadcast address.
+    pub network_label: String,
+    pub network: String,
+    /// `network` or `broadcast`.
+    pub edge: &'static str,
+    /// What the destinations that list the address on its own allow there,
+    /// as `tcp 22`, in file order.
+    pub allowed: Vec<String>,
+    pub message: String,
+}
+
+/// An [`EdgeHostFinding`] for each destination of `pass` that lists on its
+/// own the network or broadcast address of another listed network, sorted
+/// by label.
+fn edge_host_findings(pass: &Pass) -> Vec<EdgeHostFinding> {
+    let mut out: Vec<EdgeHostFinding> = pass
+        .destinations
+        .iter()
+        .filter(|d| d.network.is_host())
+        .filter_map(|host| {
+            let ip = host.network.addr();
+            let net = pass
+                .destinations
+                .iter()
+                .find(|d| d.network.is_network_or_broadcast(ip))?;
+            let edge = if ip == net.network.addr() {
+                "network"
+            } else {
+                "broadcast"
+            };
+            let which = if edge == "network" {
+                "the network address"
+            } else {
+                "the broadcast (all-ones) address"
+            };
+            let allowed: Vec<String> = pass
+                .destinations
+                .iter()
+                .filter(|d| d.network.is_host() && d.network.contains(ip))
+                .map(|d| format!("{} {}", d.protocol, d.ports))
+                .collect();
+            Some(EdgeHostFinding {
+                code: "host-on-network-edge",
+                label: host.label.clone(),
+                address: ip.to_string(),
+                network_label: net.label.clone(),
+                network: net.network.to_string(),
+                edge,
+                message: format!(
+                    "destination `{}` lists {ip}, which is {which} of destination `{}` ({}); a packet to it may reach every host on that network. hallpass allows it only as the destinations that list it on its own do ({}), never for the services of `{}`; check that the owner's written approval names {ip} as one host",
+                    host.label,
+                    net.label,
+                    net.network,
+                    allowed.join(", "),
+                    net.label
+                ),
+                allowed,
+            })
+        })
+        .collect();
+    out.sort_unstable_by(|a, b| a.label.cmp(&b.label));
+    out
+}
+
+/// True when the decision may admit a request through both `a` and `b` at
+/// one address: their networks overlap, and the overlap is not only one
+/// network or broadcast address in `edges` that one of them lists on its
+/// own while the other is a network, which admits nothing there.
+pub(crate) fn admit_together(a: &Destination, b: &Destination, edges: &BTreeSet<u32>) -> bool {
+    if !a.network.overlaps(&b.network) {
+        return false;
+    }
+    let at_edge = |d: &Destination| {
+        d.network.is_host()
+            && matches!(d.network.addr(), IpAddr::V4(ip) if edges.contains(&u32::from(ip)))
+    };
+    a.network.is_host() == b.network.is_host() || !(at_edge(a) || at_edge(b))
 }
 
 /// The most ports one destination grants without a lint finding: 1,024.
@@ -606,32 +698,22 @@ fn overlap_example(net: crate::Network, excluded: &BTreeSet<u32>) -> IpAddr {
 #[must_use]
 pub fn lint(pass: &Pass, now: OffsetDateTime) -> LintReport {
     const LIMIT: usize = 256;
-    let mut excluded = BTreeSet::new();
-    let mut hosts = BTreeSet::new();
-    let mut rules = Vec::with_capacity(pass.destinations.len());
-    for d in &pass.destinations {
-        if let IpAddr::V4(addr) = d.network.addr() {
-            let addr = u32::from(addr);
-            let prefix = d.network.prefix();
-            if prefix <= 30 {
-                excluded.insert(addr);
-                excluded.insert(addr | (u32::MAX >> prefix));
-            } else if prefix == 32 {
-                hosts.insert(addr);
-            }
-        }
-        rules.push((d, d.ports.normalized_ranges()));
-    }
-    excluded.retain(|ip| !hosts.contains(ip));
+    let excluded = containment::blocked_edges(pass);
+    let mut rules: Vec<_> = pass
+        .destinations
+        .iter()
+        .map(|d| (d, d.ports.normalized_ranges()))
+        .collect();
     rules.sort_unstable_by(|(a, _), (b, _)| a.label.cmp(&b.label));
     let mut report = LintReport {
         findings: vec![],
         truncated: false,
         port_findings: port_grant_findings(pass),
+        edge_findings: edge_host_findings(pass),
     };
     for (named, left) in rules.iter().filter(|(d, _)| !d.names.is_empty()) {
         for (unnamed, right) in rules.iter().filter(|(d, _)| d.names.is_empty()) {
-            if named.protocol != unnamed.protocol || !named.network.overlaps(&unnamed.network) {
+            if named.protocol != unnamed.protocol || !admit_together(named, unnamed, &excluded) {
                 continue;
             }
             let net = if named.network.prefix() >= unnamed.network.prefix() {

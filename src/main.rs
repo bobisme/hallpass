@@ -427,7 +427,7 @@ enum Command {
         #[arg(long, required = true, value_name = "CAPABILITY")]
         can: Vec<String>,
     },
-    /// Report name-restriction overlaps and wide port grants as advisory findings.
+    /// Report name-restriction overlaps, wide port grants and hosts on network edges as advisory findings.
     Lint {
         /// Pass whose destination rules should be reviewed.
         file: PathBuf,
@@ -1036,6 +1036,7 @@ fn review_lint(file: &Path, clock: &Clock) -> Output {
     let report = hallpass::review::lint(&loaded.pass, clock.now);
     let findings = report.findings;
     let ports = report.port_findings;
+    let edges = report.edge_findings;
     let truncated = report.truncated;
     let stale: Vec<String> = hallpass::review::name_overlap_warnings(&loaded.pass)
         .into_iter()
@@ -1051,7 +1052,7 @@ fn review_lint(file: &Path, clock: &Clock) -> Output {
     warnings.extend(approval_text_warnings(&loaded.pass));
     let mut text = format!(
         "{} advisory finding(s) and {} warning(s) for {}\n",
-        findings.len() + ports.len(),
+        findings.len() + ports.len() + edges.len(),
         warnings.len(),
         loaded.pass.id
     );
@@ -1084,9 +1085,13 @@ fn review_lint(file: &Path, clock: &Clock) -> Output {
     for f in &ports {
         let _ = writeln!(text, "{}: {}", f.code, f.message);
     }
+    for f in &edges {
+        let _ = writeln!(text, "{}: {}", f.code, f.message);
+    }
     let mut listed = json!(findings);
     if let Some(list) = listed.as_array_mut() {
         list.extend(ports.iter().map(|f| json!(f)));
+        list.extend(edges.iter().map(|f| json!(f)));
     }
     Output {
         code: OK,

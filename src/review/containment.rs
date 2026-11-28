@@ -43,8 +43,9 @@ pub struct Containment {
     pub example: Option<DecisionExample>,
     /// Up to eight new allowances. Each lies in a widened class that no
     /// earlier one lies in: a NEW destination and port range that OLD's
-    /// destinations together do not cover, an IPv4 network or broadcast address that NEW
-    /// no longer excludes, or an address and port that a nameless NEW
+    /// destinations together do not cover away from OLD's IPv4 network and
+    /// broadcast addresses, one such address with a NEW destination and port
+    /// range that opens it, or an address and port that a nameless NEW
     /// destination opens although another destination restricts it to
     /// names (once without a name and once with an unlisted one). Rows of
     /// that last class come first.
@@ -55,51 +56,32 @@ pub struct Containment {
     pub more_counterexamples: bool,
 }
 
-// The policy first rejects both IPv4 edges globally, unless any destination
-// lists that address as a single host (independently of protocol or port).
+/// Every IPv4 network and broadcast address of a listed network of /30 or
+/// broader. At such an edge the decision counts only the destinations that
+/// list the address on its own, each for its own protocol and ports.
 pub(super) fn blocked_edges(pass: &Pass) -> BTreeSet<u32> {
-    let mut hosts = BTreeSet::new();
     let mut edges = BTreeSet::new();
     for dest in &pass.destinations {
-        if let IpAddr::V4(ip) = dest.network.addr() {
+        if let IpAddr::V4(ip) = dest.network.addr()
+            && let prefix @ 0..=30 = dest.network.prefix()
+        {
             let addr = u32::from(ip);
-            match dest.network.prefix() {
-                32 => {
-                    hosts.insert(addr);
-                }
-                prefix @ 0..=30 => {
-                    edges.extend([addr, addr | (u32::MAX >> prefix)]);
-                }
-                _ => {}
-            }
+            edges.extend([addr, addr | (u32::MAX >> prefix)]);
         }
     }
-    edges.retain(|addr| !hosts.contains(addr));
     edges
 }
 
-/// The IPv4 edges OLD excludes and NEW no longer does, within a NEW destination.
-fn freed_edges(old: &Pass, new: &Pass) -> BTreeSet<u32> {
-    let new_edges = blocked_edges(new);
-    let mut freed = blocked_edges(old);
-    freed.retain(|edge| {
-        !new_edges.contains(edge)
-            && new
-                .destinations
-                .iter()
-                .any(|rule| match rule.network.addr() {
-                    IpAddr::V6(_) => false,
-                    IpAddr::V4(ip) => {
-                        let first = u32::from(ip);
-                        let last = first
-                            | u32::MAX
-                                .checked_shr(u32::from(rule.network.prefix()))
-                                .unwrap_or(0);
-                        (first..=last).contains(edge)
-                    }
-                })
-    });
-    freed
+/// The IPv4 addresses of `network` in `set`, as sweep positions.
+fn edges_within(network: Network, set: &BTreeSet<u32>) -> Vec<u128> {
+    match span(network) {
+        (true, ..) => Vec::new(),
+        (false, first, last) => {
+            let lo = u32::try_from(first).unwrap_or(u32::MAX);
+            let hi = u32::try_from(last).unwrap_or(u32::MAX);
+            set.range(lo..=hi).map(|&p| u128::from(p)).collect()
+        }
+    }
 }
 
 struct Rule<'a> {
@@ -292,24 +274,22 @@ fn sweep(
     Ok(None)
 }
 
-/// The first request that `rule` admits on `ports` and no OLD rule matches,
-/// or None when the union of OLD's rules holds every one.
+/// The first request that `rule` admits on `ports` within `whole`, apart
+/// from the `skip` addresses, that no rule of `original` matches.
 ///
-/// The addresses NEW excludes as IPv4 network or broadcast edges
-/// (`excluded`) are left out: NEW refuses them whatever its rules say. A
-/// nameless rule admits every name and none, and a name no OLD rule lists
-/// exists, so only nameless OLD rules count for it and the request has no
-/// name. A named rule is tried with each of its names, against the OLD
-/// rules that are nameless or list that name.
+/// A nameless rule admits every name and none, and a name no OLD rule
+/// lists exists, so only nameless OLD rules count for it and the request
+/// has no name. A named rule is tried with each of its names, against the
+/// OLD rules that are nameless or list that name.
 fn first_gap(
     original: &[Rule],
     rule: &Destination,
     ports: &[(u16, u16)],
-    excluded: &BTreeSet<u32>,
+    (whole, skip): ((bool, u128, u128), &[u128]),
     budget: &mut Budget,
     pairs: &mut usize,
 ) -> Result<Option<Gap>, Exhausted> {
-    let whole @ (v6, first, last) = span(rule.network);
+    let (v6, first, last) = whole;
     let mut near = Vec::new();
     for (i, prior) in original.iter().enumerate() {
         budget.spend(1 + prior.ports.len() + ports.len())?;
@@ -324,13 +304,6 @@ fn first_gap(
             near.push(i);
         }
     }
-    let skip: Vec<u128> = if v6 {
-        Vec::new()
-    } else {
-        let lo = u32::try_from(first).unwrap_or(u32::MAX);
-        let hi = u32::try_from(last).unwrap_or(u32::MAX);
-        excluded.range(lo..=hi).map(|&p| u128::from(p)).collect()
-    };
     let names: Vec<Option<&HostName>> = if rule.names.is_empty() {
         vec![None]
     } else {
@@ -352,7 +325,7 @@ fn first_gap(
             continue;
         }
         let admitting: Vec<&Rule> = admitting.into_iter().map(|i| &original[i]).collect();
-        if let Some((ip, port)) = sweep(&admitting, whole, &skip, ports, budget)? {
+        if let Some((ip, port)) = sweep(&admitting, whole, skip, ports, budget)? {
             return Ok(Some(Gap {
                 target: Target {
                     ip,
@@ -366,14 +339,103 @@ fn first_gap(
     Ok(None)
 }
 
+/// The rules of both revisions as the decision applies them, and the work
+/// left.
+///
+/// At an IPv4 network or broadcast address of a listed network only the
+/// destinations that list that address on its own admit, so a NEW rule is
+/// checked in two parts. Away from every edge of either revision, it must
+/// lie in the union of OLD's rules. At each edge of OLD that it admits
+/// (its own address when it lists one, else each edge NEW does not
+/// exclude), it must lie in the union of OLD's single-address rules.
+struct Checker<'a> {
+    original: Vec<Rule<'a>>,
+    hosts: Vec<Rule<'a>>,
+    old_edges: BTreeSet<u32>,
+    new_edges: BTreeSet<u32>,
+    budget: Budget,
+}
+
+impl<'a> Checker<'a> {
+    fn new(old: &'a Pass, new: &Pass) -> Self {
+        Self {
+            original: old.destinations.iter().map(Rule::from).collect(),
+            hosts: old
+                .destinations
+                .iter()
+                .filter(|d| d.network.is_host())
+                .map(Rule::from)
+                .collect(),
+            old_edges: blocked_edges(old),
+            new_edges: blocked_edges(new),
+            budget: Budget(MAX_WORK),
+        }
+    }
+
+    /// The first request `rule` admits on `ports`, at no edge of either
+    /// revision, that OLD's rules together do not.
+    fn region_gap(
+        &mut self,
+        rule: &Destination,
+        ports: &[(u16, u16)],
+        pairs: &mut usize,
+    ) -> Result<Option<Gap>, Exhausted> {
+        let mut skip = edges_within(rule.network, &self.old_edges);
+        if !rule.network.is_host() {
+            skip.extend(edges_within(rule.network, &self.new_edges));
+            skip.sort_unstable();
+            skip.dedup();
+        }
+        first_gap(
+            &self.original,
+            rule,
+            ports,
+            (span(rule.network), &skip),
+            &mut self.budget,
+            pairs,
+        )
+    }
+
+    /// For each edge of OLD that `rule` admits on `ports`, the first request
+    /// there that OLD's single-address rules together do not admit.
+    fn edge_gaps(
+        &mut self,
+        rule: &Destination,
+        ports: &[(u16, u16)],
+    ) -> Result<Vec<(u32, Gap)>, Exhausted> {
+        let host = rule.network.is_host();
+        let mut out = Vec::new();
+        for edge in edges_within(rule.network, &self.old_edges) {
+            let addr = u32::try_from(edge).unwrap_or(u32::MAX);
+            if !host && self.new_edges.contains(&addr) {
+                continue;
+            }
+            let mut uncounted = 0;
+            if let Some(gap) = first_gap(
+                &self.hosts,
+                rule,
+                ports,
+                ((false, edge, edge), &[]),
+                &mut self.budget,
+                &mut uncounted,
+            )? {
+                out.push((addr, gap));
+            }
+        }
+        Ok(out)
+    }
+}
+
 /// One part of the endpoints in which NEW may allow what OLD refuses.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 enum Class {
     /// A NEW destination and port range that OLD's destinations together do
-    /// not cover.
+    /// not cover away from the IPv4 network and broadcast addresses of OLD.
     Range(String, u16, u16),
-    /// An IPv4 network or broadcast address that OLD excludes and NEW does not.
-    Edge(u32),
+    /// An IPv4 network or broadcast address of OLD that a NEW destination
+    /// and port range admits and OLD's destinations listing that address
+    /// on its own together do not: the address, the label and the range.
+    Edge(u32, String, u16, u16),
     /// A request where a nameless NEW destination opens an address and port
     /// that another destination restricts to names: the target, and whether
     /// the request carries a name.
@@ -385,22 +447,13 @@ enum Class {
 /// a request in each NEW destination and port range that OLD's rules do
 /// not cover, found so far, for replay.
 fn widened_classes(old: &Pass, new: &Pass) -> (Option<BTreeSet<Class>>, Vec<Gap>) {
-    let original: Vec<Rule> = old.destinations.iter().map(Rule::from).collect();
-    let excluded = blocked_edges(new);
-    let mut budget = Budget(MAX_WORK);
+    let mut checker = Checker::new(old, new);
     let mut pairs = 0;
     let mut classes = BTreeSet::new();
     let mut gaps = Vec::new();
     for dest in &new.destinations {
         for (lo, hi) in dest.ports.normalized_ranges() {
-            match first_gap(
-                &original,
-                dest,
-                &[(lo, hi)],
-                &excluded,
-                &mut budget,
-                &mut pairs,
-            ) {
+            match checker.region_gap(dest, &[(lo, hi)], &mut pairs) {
                 Err(Exhausted) => return (None, gaps),
                 Ok(Some(gap)) => {
                     classes.insert(Class::Range(dest.label.clone(), lo, hi));
@@ -408,29 +461,16 @@ fn widened_classes(old: &Pass, new: &Pass) -> (Option<BTreeSet<Class>>, Vec<Gap>
                 }
                 Ok(None) => {}
             }
+            match checker.edge_gaps(dest, &[(lo, hi)]) {
+                Err(Exhausted) => return (None, gaps),
+                Ok(found) => {
+                    for (edge, gap) in found {
+                        classes.insert(Class::Edge(edge, dest.label.clone(), lo, hi));
+                        gaps.push(gap);
+                    }
+                }
+            }
         }
-    }
-    // NEW allows a freed edge through any NEW destination that holds it,
-    // while OLD refuses it whatever the request.
-    for edge in freed_edges(old, new) {
-        let ip = IpAddr::V4(edge.into());
-        gaps.extend(
-            new.destinations
-                .iter()
-                .find(|dest| dest.network.contains(ip))
-                .and_then(|dest| {
-                    let (port, _) = dest.ports.normalized_ranges().first().copied()?;
-                    Some(Gap {
-                        target: Target {
-                            ip,
-                            port,
-                            protocol: dest.protocol,
-                        },
-                        name: dest.names.first().cloned(),
-                    })
-                }),
-        );
-        classes.insert(Class::Edge(edge));
     }
     let (probes, cut) = restriction_probes(old, new);
     if cut {
@@ -446,25 +486,36 @@ fn widened_classes(old: &Pass, new: &Pass) -> (Option<BTreeSet<Class>>, Vec<Gap>
     (Some(classes), gaps)
 }
 
-/// The classes a newly allowed request lies in.
-fn classes_of(new: &Pass, row: &DecisionExample, freed: &BTreeSet<u32>) -> Vec<Class> {
+/// The classes a newly allowed request lies in. At an edge of OLD
+/// (`old_edges`) a request lies in the edge classes of the NEW destinations
+/// that admit it there; elsewhere in their range classes.
+fn classes_of(
+    new: &Pass,
+    row: &DecisionExample,
+    (old_edges, new_edges): (&BTreeSet<u32>, &BTreeSet<u32>),
+) -> Vec<Class> {
     let request = row.request;
     let mut out = Vec::new();
     if row.bypasses_names_of.is_some() {
         out.push(Class::Names(row.target.clone(), row.name.is_some()));
     }
-    if let IpAddr::V4(ip) = request.ip
-        && freed.contains(&u32::from(ip))
-    {
-        out.push(Class::Edge(u32::from(ip)));
-    }
+    let edge = match request.ip {
+        IpAddr::V4(ip) => Some(u32::from(ip)),
+        IpAddr::V6(_) => None,
+    };
+    let at_old_edge = edge.filter(|e| old_edges.contains(e));
+    let at_new_edge = edge.is_some_and(|e| new_edges.contains(&e));
     for dest in &new.destinations {
         let named = dest.names.is_empty()
             || row
                 .host
                 .as_ref()
                 .is_some_and(|name| dest.names.contains(name));
-        if !named || dest.protocol != request.protocol || !dest.network.contains(request.ip) {
+        if !named
+            || dest.protocol != request.protocol
+            || !dest.network.contains(request.ip)
+            || (at_new_edge && !dest.network.is_host())
+        {
             continue;
         }
         if let Some((lo, hi)) = dest
@@ -473,7 +524,11 @@ fn classes_of(new: &Pass, row: &DecisionExample, freed: &BTreeSet<u32>) -> Vec<C
             .into_iter()
             .find(|&(lo, hi)| (lo..=hi).contains(&request.port))
         {
-            out.push(Class::Range(dest.label.clone(), lo, hi));
+            let label = dest.label.clone();
+            out.push(at_old_edge.map_or_else(
+                || Class::Range(label.clone(), lo, hi),
+                |e| Class::Edge(e, label.clone(), lo, hi),
+            ));
         }
     }
     out
@@ -482,39 +537,42 @@ fn classes_of(new: &Pass, row: &DecisionExample, freed: &BTreeSet<u32>) -> Vec<C
 /// Why OLD's rules together are not shown to cover NEW's, or None when they
 /// are. `pairs` counts the rule pairs compared.
 fn rules_coverage(old: &Pass, new: &Pass, pairs: &mut usize) -> Option<&'static str> {
-    let original: Vec<Rule> = old.destinations.iter().map(Rule::from).collect();
-    let by_label: BTreeMap<_, _> = original
+    let mut checker = Checker::new(old, new);
+    let by_label: BTreeMap<_, _> = old
+        .destinations
         .iter()
-        .map(|rule| (rule.dest.label.as_str(), rule))
+        .map(|d| (d.label.as_str(), Rule::from(d)))
         .collect();
-    let excluded = blocked_edges(new);
-    let mut budget = Budget(MAX_WORK);
+    let mut edge_gap = false;
     for dest in &new.destinations {
         let proposed = Rule::from(dest);
         // The same label usually covers on its own; then one pair is enough.
-        if let Some(prior) = by_label.get(dest.label.as_str()) {
-            *pairs += 1;
-            if budget.spend(1).is_err() {
-                return Some("work-limit");
+        // It says nothing about the edges, which other rules decide.
+        let covered = match by_label.get(dest.label.as_str()) {
+            Some(prior) => {
+                *pairs += 1;
+                if checker.budget.spend(1).is_err() {
+                    return Some("work-limit");
+                }
+                prior.covers(&proposed)
             }
-            if prior.covers(&proposed) {
-                continue;
+            None => false,
+        };
+        if !covered {
+            match checker.region_gap(dest, &proposed.ports, pairs) {
+                Ok(None) => {}
+                Ok(Some(_)) => return Some("union-coverage-unproved"),
+                Err(Exhausted) => return Some("work-limit"),
             }
         }
-        match first_gap(
-            &original,
-            dest,
-            &proposed.ports,
-            &excluded,
-            &mut budget,
-            pairs,
-        ) {
-            Ok(None) => {}
-            Ok(Some(_)) => return Some("union-coverage-unproved"),
-            Err(Exhausted) => return Some("work-limit"),
+        if !edge_gap {
+            match checker.edge_gaps(dest, &proposed.ports) {
+                Ok(found) => edge_gap = !found.is_empty(),
+                Err(Exhausted) => return Some("work-limit"),
+            }
         }
     }
-    None
+    edge_gap.then_some("ipv4-edge-coverage-unproved")
 }
 
 /// OLD's rules under NEW's window and revocation state, and an instant inside
@@ -535,7 +593,8 @@ fn replay_setting(old: &Pass, new: &Pass, at: OffsetDateTime) -> (Pass, OffsetDa
 /// An expansion requires a witness from the normal decision procedure.
 ///
 /// A proposed rule is covered when the union of OLD's rules holds every
-/// request it admits, apart from the IPv4 edges NEW excludes: for each of
+/// request it admits; at an IPv4 network or broadcast address only the
+/// rules that list the address on its own count, in either revision: for each of
 /// its names (or, for a nameless rule, for every name and none), each
 /// address and port is in some OLD rule with that protocol and name. The
 /// check is exact; past a work limit the result is `inconclusive`.
@@ -569,17 +628,13 @@ pub fn endpoint_containment(old: &Pass, new: &Pass, at: OffsetDateTime) -> Conta
         report.reason = "new-admits-nothing";
         return report;
     }
-    let mut reason = rules_coverage(old, new, &mut report.compared_pairs);
-    if reason.is_none() && !freed_edges(old, new).is_empty() {
-        reason = Some("ipv4-edge-coverage-unproved");
-    }
-    if let Some(reason) = reason {
+    if let Some(reason) = rules_coverage(old, new, &mut report.compared_pairs) {
         report.reason = reason;
         let (old_rules, replay_at) = replay_setting(old, new, at);
         report.replayed_at = Some(exact_stamp(replay_at));
         let sample = decision_examples(&old_rules, new, replay_at);
         let (widened, gaps) = widened_classes(old, new);
-        let freed = freed_edges(old, new);
+        let edges = (&blocked_edges(old), &blocked_edges(new));
         let mut rows: Vec<DecisionExample> = sample
             .rows
             .into_iter()
@@ -607,7 +662,7 @@ pub fn endpoint_containment(old: &Pass, new: &Pass, at: OffsetDateTime) -> Conta
         }
         let mut shown = BTreeSet::new();
         for row in rows {
-            let classes = classes_of(new, &row, &freed);
+            let classes = classes_of(new, &row, edges);
             // Weigh the classes the proof could not cover, when they are known.
             let mut counted = classes
                 .iter()

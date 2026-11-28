@@ -304,6 +304,58 @@
       "warnings": [
         "no destination was checked: this spend has no --to target, and the pass does not set require_target_v1. Supply --to for each debit. The owner can add require_target_v1 = true to the pass to refuse debits without a target"
       ]
+    },
+    {
+      "id": "edge-refused-for-another-service",
+      "exit": 2,
+      "stdout": "{\"advice\":[],\"charges\":[{\"counter\":\"calls\",\"n\":1,\"projected_spent\":null,\"remaining\":10,\"spent\":0,\"total\":10}],\"command\":\"spend\",\"counter\":\"calls\",\"digest\":\"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"file\":\"review.pass.toml\",\"label\":null,\"n\":1,\"name\":null,\"note\":null,\"now\":\"2026-11-20T09:00:00Z\",\"pass_id\":\"example-2026-11\",\"projected_spent\":null,\"receipt\":null,\"reference_evidence\":null,\"refusal\":{\"code\":\"network-or-broadcast\",\"message\":\"192.0.2.15 is the broadcast (all-ones) address of the listed network 192.0.2.0/28 (destination voice-subnet), not a host, and it is listed on its own only as sip (udp 5060), not for tcp port 443: a packet to it may reach every host on that network; do not send to it. If the owner approved this service on this one host, they must list it for the address in writing. Nothing was recorded\"},\"refused_target\":1,\"remaining\":10,\"result\":\"refused\",\"seq\":null,\"spent\":0,\"target\":\"192.0.2.15:443/tcp\",\"targets\":[{\"label\":null,\"name\":null,\"target\":\"192.0.2.15:443/tcp\"}],\"test_clock\":false,\"total\":10,\"warnings\":[]}",
+      "expected": {
+        "pass_id": "example-2026-11",
+        "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "mode": "scalar",
+        "targets": [
+          {
+            "target": "192.0.2.15:443/tcp",
+            "name": null
+          }
+        ],
+        "charges": [
+          {
+            "counter": "calls",
+            "n": 1
+          }
+        ],
+        "caller_ref": "unit-42",
+        "record_targets": true,
+        "file": "review.pass.toml"
+      },
+      "action": "stop"
+    },
+    {
+      "id": "edge-allowed-for-the-listing-service",
+      "exit": 0,
+      "stdout": "{\"advice\":[],\"charges\":[{\"counter\":\"calls\",\"n\":1,\"projected_spent\":null,\"remaining\":9,\"spent\":1,\"total\":10}],\"command\":\"spend\",\"counter\":\"calls\",\"digest\":\"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"file\":\"review.pass.toml\",\"label\":\"sip\",\"n\":1,\"name\":null,\"note\":null,\"now\":\"2026-11-20T09:00:00Z\",\"pass_id\":\"example-2026-11\",\"projected_spent\":null,\"receipt\":{\"caller_ref\":\"unit-43\",\"targets\":[{\"label\":\"sip\",\"name\":null,\"target\":\"192.0.2.15:5060/udp\"}]},\"reference_evidence\":null,\"refusal\":null,\"refused_target\":null,\"remaining\":9,\"result\":\"allowed\",\"seq\":1,\"spent\":1,\"target\":\"192.0.2.15:5060/udp\",\"targets\":[{\"label\":\"sip\",\"name\":null,\"target\":\"192.0.2.15:5060/udp\"}],\"test_clock\":false,\"total\":10,\"warnings\":[]}",
+      "expected": {
+        "pass_id": "example-2026-11",
+        "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "mode": "scalar",
+        "targets": [
+          {
+            "target": "192.0.2.15:5060/udp",
+            "name": null
+          }
+        ],
+        "charges": [
+          {
+            "counter": "calls",
+            "n": 1
+          }
+        ],
+        "caller_ref": "unit-43",
+        "record_targets": true,
+        "file": "review.pass.toml"
+      },
+      "action": "proceed"
     }
   ]
 }

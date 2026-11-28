@@ -44,7 +44,10 @@ proptest! {
 }
 
 #[test]
-fn explicit_host_at_network_edge_is_the_exact_overlap_example() {
+fn explicit_host_at_network_edge_overlaps_nothing() {
+    // At the broadcast address of the /28 only the destination listing the
+    // address on its own counts, so the named /28 admits nothing there and
+    // the nameless host does not defeat its names list.
     let a = rule(
         "named",
         "network='192.0.2.0/28'",
@@ -53,17 +56,10 @@ fn explicit_host_at_network_edge_is_the_exact_overlap_example() {
     );
     let b = rule("open", "address='192.0.2.15'", "443", "");
     let pass = Pass::parse(&format!("{HEADER}{a}{b}")).expect("valid");
-    let row = review::lint(&pass, NOW).findings.remove(0);
-    assert!(row.effective);
-    assert_eq!(row.address, "192.0.2.15");
-    let revoked =
-        Pass::parse(&format!("{}{a}{b}", HEADER.replace("false", "true"))).expect("valid");
-    assert_eq!(
-        review::lint(&revoked, NOW).findings[0]
-            .inactive_reason
-            .as_deref(),
-        Some("revoked")
-    );
+    let report = review::lint(&pass, NOW);
+    assert!(report.findings.is_empty(), "{:?}", report.findings);
+    assert_eq!(report.edge_findings.len(), 1);
+    assert_eq!(report.edge_findings[0].address, "192.0.2.15");
 }
 
 #[test]

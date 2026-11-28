@@ -400,32 +400,14 @@ impl Pass {
                 ),
             });
         }
-        // An address listed on its own is a host, whatever network it is
-        // also in; otherwise the two edge addresses of a listed IPv4 network
-        // are not hosts.
-        let listed_alone = self
+        // The two edge addresses of a listed IPv4 network are not hosts.
+        // An address listed on its own is a host for that destination's
+        // protocol and ports only, so at an edge only such destinations
+        // count.
+        let edge = self
             .destinations
             .iter()
-            .any(|d| d.network.is_host() && d.network.contains(target.ip));
-        if !listed_alone
-            && let Some(d) = self
-                .destinations
-                .iter()
-                .find(|d| d.network.is_network_or_broadcast(target.ip))
-        {
-            let which = if target.ip == d.network.addr() {
-                "the network address"
-            } else {
-                "the broadcast (all-ones) address"
-            };
-            return Decision::Refused(Refusal {
-                code: RefusalCode::NetworkOrBroadcast,
-                message: format!(
-                    "{} is {which} of the listed network {} (destination {}), not a host: a packet to it may reach every host on that network; do not send to it. If the owner's network is larger and this is one host, the owner must list it as its own address in writing",
-                    target.ip, d.network, d.label
-                ),
-            });
-        }
+            .find(|d| d.network.is_network_or_broadcast(target.ip));
         let matching: Vec<&Destination> = self
             .destinations
             .iter()
@@ -433,8 +415,14 @@ impl Pass {
                 d.network.contains(target.ip)
                     && d.protocol == target.protocol
                     && d.ports.contains(target.port)
+                    && (edge.is_none() || d.network.is_host())
             })
             .collect();
+        if let Some(d) = edge
+            && matching.is_empty()
+        {
+            return Decision::Refused(edge_refusal(self, target, d));
+        }
         if let Some(d) = matching
             .iter()
             .find(|d| d.names.is_empty() || name.is_some_and(|n| d.names.contains(n)))
@@ -472,6 +460,43 @@ impl Pass {
                 ),
             })
         }
+    }
+}
+
+/// The refusal for an IPv4 network or broadcast address `target` of the
+/// network of `d` that no destination listing the address on its own
+/// allows for this protocol and port.
+fn edge_refusal(pass: &Pass, target: &Target, d: &Destination) -> Refusal {
+    let which = if target.ip == d.network.addr() {
+        "the network address"
+    } else {
+        "the broadcast (all-ones) address"
+    };
+    let alone: Vec<String> = pass
+        .destinations
+        .iter()
+        .filter(|h| h.network.is_host() && h.network.contains(target.ip))
+        .map(|h| format!("{} ({} {})", h.label, h.protocol, h.ports))
+        .collect();
+    let message = if alone.is_empty() {
+        format!(
+            "{} is {which} of the listed network {} (destination {}), not a host: a packet to it may reach every host on that network; do not send to it. If the owner's network is larger and this is one host, the owner must list it as its own address in writing",
+            target.ip, d.network, d.label
+        )
+    } else {
+        format!(
+            "{} is {which} of the listed network {} (destination {}), not a host, and it is listed on its own only as {}, not for {} port {}: a packet to it may reach every host on that network; do not send to it. If the owner approved this service on this one host, they must list it for the address in writing",
+            target.ip,
+            d.network,
+            d.label,
+            alone.join(", "),
+            target.protocol,
+            target.port
+        )
+    };
+    Refusal {
+        code: RefusalCode::NetworkOrBroadcast,
+        message,
     }
 }
 
