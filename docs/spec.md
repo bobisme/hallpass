@@ -1371,9 +1371,10 @@ because the group could change it.
 verified, and keeps the signature (`DIGEST.sig`) and a record of the
 verification (`DIGEST.approval`) beside them. The record is one JSON line
 with `version`, `digest`, `namespace`, `principal`, `allowed_signers`,
-`signature` and, in `version` 2, `key`, the fingerprint of the key that made
-the signature. A `version` 1 record has no `key`; it still reads, with the
-key unknown. Each archived digest therefore
+`signature`, `key`, the fingerprint of the key that made the signature, and
+`archived_at`, when the record was written. That is `version` 3. A
+`version` 2 record has no `archived_at`, and a `version` 1 record has
+neither; both still read, with the time or key unknown. Each archived digest therefore
 has a provenance: `signature-recorded`, `unsigned` (archived without a
 signature record, as by `archive` or an older version) or `missing`. Archive
 files are created once and never replaced, so `archive` never upgrades or
@@ -1758,8 +1759,8 @@ pass path use `file`. A `refusal` is `{code, message}` or null.
   `references` (the list recorded).
 - **archive**: `digest`, `provenance` (`signature-recorded` or
   `unsigned`) and `approval` (the kept signature record `{principal,
-  namespace, allowed_signers, signature, key}`, or null; `key` is null in a
-  record that an older hallpass wrote). **retrieve**: `digest`
+  namespace, allowed_signers, signature, key, archived_at}`, or null; `key`
+  and `archived_at` are null in a record that an older hallpass wrote). **retrieve**: `digest`
   and `bytes` (the exact pass text); with `--output FILE`, `digest`, `output`
   (the path), `mode` (`0600`) and `length` (bytes written) instead of `bytes`.
 - **receipt**, **audit-receipts**, **audit-charges**, **reconcile**,
@@ -1978,7 +1979,7 @@ Crate `hallpass` (re-exports `time`):
 | `archive_provenance` (`Provenance`, `SignedApproval`), `archive_verified_signature` (`ArchivedSignature`), `APPROVAL_NAMESPACE`, `MAX_SIGNATURE_BYTES` | signature records beside archived bytes; recording one does not verify anything |
 | modules `capacity`, `scenario`, `evidence`, `review` | budget questions, accounting evidence, and approval review |
 | `evidence::audit_receipts`, `evidence::audit_charges` (`ReceiptAudit`, `ChargeAudit`) | replay the ledger against the archived revisions; signature records are read, not verified again, so the result is never `complete` |
-| `evidence::audit_receipts_with`, `evidence::audit_charges_with`, `Reverify { allowed_signers, principals, as_of, check }`, `AsOf` (`FirstUse`, `Instant(time)`), `SignatureToCheck`, `Recheck`, `SignatureCheck` | the same audits, verifying each recorded signature again. `check` runs after the ledger lock is released, once per digest and principal tried, and gets a `SignatureToCheck { digest, bytes, signature, approval, principal, as_of }` with the archived bytes and signature as read under the lock (bytes, not paths), and the instant to verify as of: the revision's first use, or the `AsOf::Instant`. With `principals`, it tries the record's principal first when it is named, then the others in order, until one verifies. It returns `Recheck::Verified` or `Recheck::Rejected(reason)`; an error ends the audit. Without a `Reverify`, or with empty `principals`, an audit is never `complete`. `SignatureCheck` (the reply's `signatures`) says whether the audit verified again, against which `allowed_signers` digest, for which `principals` and as of when |
+| `evidence::audit_receipts_with`, `evidence::audit_charges_with`, `Reverify { allowed_signers, principals, as_of, check }`, `AsOf` (`FirstUse`, `Instant(time)`), `SignatureToCheck`, `Recheck`, `SignatureCheck` | the same audits, verifying each recorded signature again. `check` runs after the ledger lock is released, once per digest and principal tried (and, before the lock is taken, for each signed revocation of the pass in the archive), and gets a `SignatureToCheck { digest, bytes, signature, approval, principal, as_of }` with the archived bytes and signature as read under the lock (bytes, not paths), and the instant to verify as of: the revision's first use, or the `AsOf::Instant`. With `principals`, it tries the record's principal first when it is named, then the others in order, until one verifies. It returns `Recheck::Verified` or `Recheck::Rejected(reason)`; an error ends the audit. Without a `Reverify`, or with empty `principals`, an audit is never `complete`. `SignatureCheck` (the reply's `signatures`) says whether the audit verified again, against which `allowed_signers` digest, for which `principals` and as of when |
 | `StateDir` (`from_env()`, `new(path)`, `path()`, `witness_path(id)`), `Witnessed`, `totals_text` | the state directory and witness records |
 | `display_safe(text) -> Cow<str>` | operator text escaped for one terminal line |
 | `display_quoted(text) -> String` | operator text as one double-quoted value, each character escaped once |

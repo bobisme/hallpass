@@ -76,6 +76,18 @@ pin is about the bytes: the pass window and the ceilings are still decided at
 each `run`. `--allowed-signers` and `--signature` without
 `--require-signature` are refused, so a typo cannot drop the check.
 
+A signature does not expire when the owner signs a newer revision. The old
+signed bytes still verify, so an operator could put them back and pin them
+again after the owner narrowed or revoked the pass. `pin`, signed or not,
+therefore refuses a digest that an earlier pin of the same pass journaled
+when the last pin is another digest, and journals nothing. Pinning the last
+pinned digest again is fine. Restore the last pinned bytes, or have the owner
+sign a new revision (with a new reference, for example) and pin that. The
+journal is the caller's own file. The audits do not depend on it: they report
+units spent under older bytes put back as `revision-reused`, and work after a
+signed revocation in the archive as `revoked-revision-archived` (see
+[EVIDENCE.md](../EVIDENCE.md)).
+
 ## One unit
 
 `run` refuses a reference that is already in its journal. A reference is

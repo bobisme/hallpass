@@ -222,8 +222,9 @@ fn a_wildcard_line_is_named_warned_about_and_keeps_the_audit_incomplete() {
     let digest = reply["digest"].as_str().expect("digest").to_owned();
     assert_eq!(reply["approval"]["key"], intern_key.as_str());
     let record = env.record(&digest);
-    assert_eq!(record["version"], 2);
+    assert_eq!(record["version"], 3);
     assert_eq!(record["key"], intern_key.as_str());
+    assert!(record["archived_at"].as_str().is_some(), "{record}");
 
     let (out, err) = env.text(&Env::verify_args(OWNER, &[]), 0);
     assert!(

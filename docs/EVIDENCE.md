@@ -260,6 +260,8 @@ The `gaps` object groups affected lines by reason. Counts include every endpoint
 | `signature-rejected` | A spend or debit line decided under a revision whose recorded signature `ssh-keygen -Y verify` rejected with the `--allowed-signers` file, for every `--principal` given. | Check the `reason`. Supply the right trusted signers file or principal. If the archived signature is wrong, or the record names another principal (`wrong-principal`), move `DIGEST.sig` and `DIGEST.approval` aside (a record is never replaced), have the owner sign that revision, and record it with `verify-approval --archive`. |
 | `signer-not-pinned` | A spend or debit line decided under a revision whose recorded signature verified, but for the principal its record names, because the audit ran without `--principal`. | Run the audit with `--principal` and the owner's principal. |
 | `signer-matched-by-pattern` | A spend or debit line decided under a revision whose recorded signature verified for a principal named with `--principal`, but the trusted signers file holds its key for that principal only on a line whose principals use a pattern (`*`, `?` or `!`). | Give each owner key a line that names its principal. If pattern lines are what you intend, run the audit with `--allow-pattern-principals`. |
+| `revision-reused` | A spend or debit line decided under a revision after a later revision of the same pass had been used: A, then B, then A again. Older approved bytes were put back over newer ones, as when an operator restores the old signed file after the owner narrowed it. Each signature can verify, so only the order shows it. | Do not put older bytes back. If the owner means to return to them, have the owner sign a new revision (with a new `reference`, for example) and record it with `verify-approval --archive`. |
+| `revoked-revision-archived` | A spend or debit line recorded at or after the time the archive recorded a signed revision of the same pass with `revoked = true`, decided under a revision that the archive did not record after the revocation. See [Revocations in the archive](#revocations-in-the-archive). | Stop work under that pass. If the owner approves again, have the owner sign a new revision and record it with `verify-approval --archive`. |
 | `adoption-carry` | An adoption that carried totals. Carried totals are not original debits. | Nothing: restore the original ledger if you have it. |
 | `test-clock-entry` | Any line written under the test clock (`HALLPASS_UNSAFE_TEST_CLOCK` in a debug build): it carries `"test_clock":true`. It is a rehearsal, and its time is not the real time. | Record live work with a release build, in a ledger of its own. |
 | `entry-in-future` | Any line whose time is more than 5 minutes later than the audit's own clock (the real time where the audit runs); smaller skew between hosts is allowed. The clock that recorded it was set ahead, or the audit's clock is behind. | Check both clocks. Do not take the recorded time as when the work happened. |
@@ -292,9 +294,46 @@ for, and `signer_key`, the key that made the signature. A
 `revision-unparsable` entry also has `problems`, the first 4 problems that
 this hallpass finds in the archived bytes, each `{field, message}` as `check`
 gives them but without the advice to edit the file, and `problem_count`, how
-many there are in all. Text output prints the digests under the gap, with the
-reason and what it means, the principal, or the problems. For the other
-reasons `digests` is empty.
+many there are in all. `revision-reused` and `revoked-revision-archived`
+name their revisions in `digests` too. A `revision-reused` entry also has
+`later_revision`, the first revision of the pass first used after this one,
+and `later_first_seq`, the sequence of that first use. A
+`revoked-revision-archived` entry also has `revoked_by`, the digest of the
+signed revocation, and `revoked_at`, when the archive recorded it. Text
+output prints the digests under the gap, with the reason and what it means,
+the principal, the problems, the later revision or the revocation. For the
+other reasons `digests` is empty.
+
+### Revocations in the archive
+
+A refused spend records nothing, so no ledger line uses a revision with
+`revoked = true`. The revocation is evidence only because the archive holds
+it: the owner signed it and `verify-approval --archive` recorded it. Before
+they read the ledger, both audits read every signature record in the
+archive. They keep each revision of the audited pass (the same `id`) with
+`revoked = true`. With `--allowed-signers`, a revocation counts only when
+its signature verifies again, as of when the archive recorded it, for a
+principal you named (or for the one its record names, without
+`--principal`). A revocation whose signature does not verify is named in
+`warnings` and does not count. A signature record that cannot be read is
+named in `warnings` too, because the audit cannot tell whether it revokes
+the pass.
+
+A revocation is ordered by when the archive recorded it: the record's
+`archived_at`, or, for an older record without one, the modification time of
+`DIGEST.approval`. A line is a `revoked-revision-archived` gap when its time
+is at or after that time, and the revision it used was not recorded after
+the revocation. Ledger times are to the second, so a line recorded in the
+same second as the revocation counts as after it. A revision whose own
+record says it was archived after the revocation is the owner's approval
+again, and lines under it are not this gap. A revision without a record of
+its own (`unsigned` or `missing`) is never taken as a later approval.
+
+The rule rests on the archive, which the operator can write. It catches
+older bytes put back while the archive is intact. It cannot catch a
+revocation that was never archived, or one removed from the archive. Copy an
+archive with its times kept (`cp -p` or `rsync -a`): an older record without
+`archived_at` takes its time from the file.
 
 Pass rules get stricter, and archived bytes are never edited. So a revision
 that an older hallpass archived and spent under can break a rule of this one,
@@ -438,9 +477,12 @@ keeps two files beside the bytes: `DIGEST.sig`, the signature, and
 `principal`, `allowed_signers` (the digest of the trusted signers file it
 verified against), `signature` (the digest of `DIGEST.sig`) and `key` (the
 fingerprint of the key that made the signature, such as `SHA256:...`, as
-`ssh-keygen` printed it). That is `version` 2. A `version` 1 record has no
-`key`: an older hallpass wrote it, or `ssh-keygen` did not name the key. It
-still reads, and its key is unknown (`key` is null in `approval`). Every
+`ssh-keygen` printed it) and `archived_at` (when the record was written, an
+RFC 3339 UTC time to the second, from the archiving host's clock). That is
+`version` 3. A `version` 2 record has no `archived_at`: an older hallpass
+wrote it. A `version` 1 record has neither `key` nor `archived_at`: an older
+hallpass wrote it, or `ssh-keygen` did not name the key. Both still read;
+their key or time is unknown (null in `approval`). Every
 archive file is created once and never replaced. Each digest has one provenance:
 
 | `provenance` | Meaning |
@@ -468,8 +510,9 @@ approvals fails. To record the new signature, move `DIGEST.sig` and
 Archives written by earlier versions hold no records, so every digest in them
 reads `unsigned` until `verify-approval --archive` records its signature. A
 record that does not parse, names another digest, or does not match its
-`.sig` file is an error (exit 1), and so is a version 2 record without a
-`key` or a version 1 record with one. An older hallpass reads a version 2
+`.sig` file is an error (exit 1), and so is a version 2 or 3 record without
+a `key`, a version 3 record without `archived_at`, or a version 1 or 2
+record with a field of a later version. An older hallpass reads a version 3
 record as damaged.
 
 Both audits list the digests the ledger's spend and debit lines used, in

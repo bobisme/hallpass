@@ -167,6 +167,12 @@ fn gap_meaning(reason: &str) -> &'static str {
         "revision-unparsable" => {
             "decided under a revision that was archived before a pass rule it breaks, so this hallpass cannot replay it; never edit archived bytes, which record what the work was decided under: re-run the audit with the hallpass version that recorded the work, or accept the gap"
         }
+        "revision-reused" => {
+            "decided under a revision after a later revision of this pass had been used, so older approved bytes were put back over newer ones; if the owner meant to return to them, have the owner sign a new revision (with a new reference, for example) and record it with verify-approval --archive"
+        }
+        "revoked-revision-archived" => {
+            "recorded at or after the time the archive recorded a signed revision of this pass with revoked = true, under a revision archived before it, so work went on after the owner withdrew the pass; stop work under it, and if the owner approves again, have the owner sign a new revision and record it with verify-approval --archive"
+        }
         "targets-unrecorded" => {
             "the line keeps no target; spend with --to and --record-target to keep endpoint evidence"
         }
@@ -211,6 +217,18 @@ fn gaps_text(
             let why = match &row.signer_key {
                 Some(key) => format!("{why} by key {key}"),
                 None => why,
+            };
+            let why = match (&row.later_revision, row.later_first_seq) {
+                (Some(later), Some(seq)) => {
+                    format!("{why}. Used again after {later}, first used at sequence {seq}")
+                }
+                _ => why,
+            };
+            let why = match (&row.revoked_by, &row.revoked_at) {
+                (Some(revocation), Some(at)) => {
+                    format!("{why}. Revoked by {revocation}, archived at {at}")
+                }
+                _ => why,
             };
             let _ = writeln!(
                 text,

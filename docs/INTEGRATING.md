@@ -896,6 +896,15 @@ given with `--principal`. The file decides whose keys count, and
 `--principal` decides who must have approved. A failed signature check
 publishes nothing.
 
+An older signature still verifies after the owner signs a newer revision, so
+a live check pinned to a digest accepts older signed bytes when they are put
+back and pinned again. The audits catch it: work under older bytes after a
+newer revision was used is a `revision-reused` gap. When the owner revokes a
+signed pass, have the owner sign the revoked revision too, and record it with
+`verify-approval --archive`. Work recorded after that, under a revision
+archived before it, is then a `revoked-revision-archived` gap
+([Revocations in the archive](EVIDENCE.md#revocations-in-the-archive)).
+
 To renew or extend an approval, see
 [Renewing or extending an approval](PASS-FORMAT.md#renewing-or-extending-an-approval):
 whether the renewal keeps the id and the budget, why a containment gate

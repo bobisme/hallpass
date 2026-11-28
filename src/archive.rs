@@ -21,6 +21,7 @@ use serde::{Deserialize, Serialize, Serializer};
 use crate::error::Error;
 use crate::files::{Digest, MAX_PASS_BYTES, open_no_follow, read_pass_bytes};
 use crate::pass::Pass;
+use crate::time::{OffsetDateTime, format_description::well_known::Rfc3339};
 
 static NEXT: AtomicU64 = AtomicU64::new(0);
 
@@ -30,12 +31,17 @@ pub const APPROVAL_NAMESPACE: &str = "hallpass-approval-v1";
 /// The largest detached signature or signature record the archive keeps.
 pub const MAX_SIGNATURE_BYTES: u64 = 64 * 1024;
 
-/// The version of a record that names the signing key. A version 1 record,
-/// written by an older hallpass or when ssh-keygen did not name the key, has
-/// no `key`, and still reads.
-const RECORD_VERSION: u32 = 2;
+/// The version of a record that names the signing key and when it was
+/// written. A version 2 record, written by an older hallpass, has no
+/// `archived_at`, and still reads.
+const RECORD_VERSION: u32 = 3;
 
-/// The version of a record without a `key`.
+/// The version of a record that names the signing key but not when it was
+/// written: an older hallpass wrote it.
+const RECORD_VERSION_WITHOUT_TIME: u32 = 2;
+
+/// The version of a record without a `key` or `archived_at`, written by an
+/// older hallpass or when ssh-keygen did not name the key.
 const RECORD_VERSION_WITHOUT_KEY: u32 = 1;
 
 /// Whether `key` looks like an OpenSSH key fingerprint, such as
@@ -291,6 +297,26 @@ pub struct SignedApproval {
     /// unknown. Like the rest of the record, it is only what the archive
     /// says: the audits report the key from their own verification.
     pub key: Option<String>,
+    /// When `verify-approval --archive` wrote the record, to the second, as
+    /// the archiving host's clock said. None in a version 1 or 2 record,
+    /// which an older hallpass wrote. Like the rest of the record, it is only
+    /// what the archive says.
+    #[serde(serialize_with = "optional_time")]
+    pub archived_at: Option<OffsetDateTime>,
+}
+
+#[expect(
+    clippy::ref_option,
+    reason = "serde passes `serialize_with` a reference to the field"
+)]
+fn optional_time<S: Serializer>(
+    time: &Option<OffsetDateTime>,
+    serializer: S,
+) -> Result<S::Ok, S::Error> {
+    match time.and_then(|t| t.format(&Rfc3339).ok()) {
+        Some(text) => serializer.serialize_some(&text),
+        None => serializer.serialize_none(),
+    }
 }
 
 /// The on-disk form of [`SignedApproval`], one JSON line.
@@ -303,9 +329,12 @@ struct RecordFile {
     principal: String,
     allowed_signers: String,
     signature: String,
-    /// Version 2 only.
+    /// Versions 2 and 3.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     key: Option<String>,
+    /// Version 3 only: RFC 3339, UTC, to the second.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    archived_at: Option<String>,
 }
 
 /// How the archived bytes of one pass digest got there.
@@ -408,22 +437,45 @@ pub fn read_revision(dir: &Path, digest: Digest) -> Result<Option<ArchivedRevisi
         text.parse::<Digest>()
             .map_err(|_| damaged_record(&path, &format!("`{name}` is not a digest")))
     };
-    match (record.version, &record.key) {
-        (RECORD_VERSION, Some(key)) if is_key_fingerprint(key) => (),
-        (RECORD_VERSION, _) => {
+    let keyed = |what: &str| match &record.key {
+        Some(key) if is_key_fingerprint(key) => Ok(()),
+        _ => Err(damaged_record(
+            &path,
+            &format!("a version {what} record needs `key`, a key fingerprint"),
+        )),
+    };
+    let archived_at = match (record.version, &record.archived_at) {
+        (RECORD_VERSION, Some(text)) => {
+            keyed("3")?;
+            Some(
+                OffsetDateTime::parse(text, &Rfc3339)
+                    .map_err(|_| damaged_record(&path, "`archived_at` is not an RFC 3339 time"))?,
+            )
+        }
+        (RECORD_VERSION, None) => {
             return Err(damaged_record(
                 &path,
-                "a version 2 record needs `key`, a key fingerprint",
+                "a version 3 record needs `archived_at`",
             ));
         }
-        (RECORD_VERSION_WITHOUT_KEY, None) => (),
-        (RECORD_VERSION_WITHOUT_KEY, Some(_)) => {
+        (RECORD_VERSION_WITHOUT_TIME | RECORD_VERSION_WITHOUT_KEY, Some(_)) => {
+            return Err(damaged_record(
+                &path,
+                &format!("a version {} record has no `archived_at`", record.version),
+            ));
+        }
+        (RECORD_VERSION_WITHOUT_TIME, None) => {
+            keyed("2")?;
+            None
+        }
+        (RECORD_VERSION_WITHOUT_KEY, None) if record.key.is_none() => None,
+        (RECORD_VERSION_WITHOUT_KEY, None) => {
             return Err(damaged_record(&path, "a version 1 record has no `key`"));
         }
         (version, _) => {
             return Err(damaged_record(&path, &format!("unknown version {version}")));
         }
-    }
+    };
     if digest_field(&record.digest, "digest")? != digest {
         return Err(damaged_record(&path, "it names another digest"));
     }
@@ -439,6 +491,7 @@ pub fn read_revision(dir: &Path, digest: Digest) -> Result<Option<ArchivedRevisi
         principal: record.principal,
         namespace: record.namespace,
         key: record.key,
+        archived_at,
     };
     let signature = read_private(&signature_path(dir, digest), MAX_SIGNATURE_BYTES, advice)?;
     if Digest::of(&signature) != approval.signature {
@@ -528,22 +581,31 @@ pub fn archive_signer_record(
             limit: MAX_SIGNATURE_BYTES,
         });
     }
+    // A record with a key also says when it was written. The time is to the
+    // second, as the ledger's times are.
+    let archived_at = key.map(|_| {
+        let now = OffsetDateTime::now_utc();
+        now.replace_nanosecond(0).unwrap_or(now)
+    });
     let approval = SignedApproval {
         principal: principal.to_owned(),
         namespace: APPROVAL_NAMESPACE.to_owned(),
         allowed_signers,
         signature: Digest::of(signature),
         key: key.map(str::to_owned),
+        archived_at,
     };
-    // A record without a key, by an older hallpass, of this same signature
-    // is this verification: the signature names its key.
+    // A record of this same signature is this verification, whenever it was
+    // written. One without a key, by an older hallpass, is too: the
+    // signature names its key.
     let kept = |existing: SignedApproval| {
-        if existing == approval
-            || (existing.key.is_none()
-                && SignedApproval {
-                    key: None,
-                    ..approval.clone()
-                } == existing)
+        let bare = |a: &SignedApproval| SignedApproval {
+            key: None,
+            archived_at: None,
+            ..a.clone()
+        };
+        if bare(&existing) == bare(&approval)
+            && (existing.key.is_none() || existing.key == approval.key)
         {
             ArchivedSignature::Recorded(existing)
         } else {
@@ -581,6 +643,7 @@ pub fn archive_signer_record(
         allowed_signers: approval.allowed_signers.to_string(),
         signature: approval.signature.to_string(),
         key: approval.key.clone(),
+        archived_at: approval.archived_at.and_then(|t| t.format(&Rfc3339).ok()),
     })
     .map_err(|e| Error::Usage(format!("cannot encode the signature record: {e}")))?;
     line.push(b'\n');

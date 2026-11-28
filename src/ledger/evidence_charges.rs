@@ -81,7 +81,7 @@ pub fn audit_charges_with(
     let mut last = LastRevision::default();
     let mut mismatches = ChargeMismatches::default();
     let mut gaps = BTreeMap::new();
-    let mut revisions = RevisionTracker::new(directory, reverify);
+    let mut revisions = RevisionTracker::new(directory, &loaded.pass.id, reverify)?;
     let mut checked = 0;
     let mut debits = 0;
     let now = time::OffsetDateTime::now_utc();
@@ -135,7 +135,8 @@ pub fn audit_charges_with(
         Ok(())
     })?;
     // The ledger lock is released: verify the signatures now.
-    let (revisions, signatures) = revisions.finish(&mut gaps)?.report();
+    let mut warnings = view.warnings;
+    let (revisions, signatures) = revisions.finish(&mut gaps, &mut warnings)?.report();
     // `complete` needs a signature this audit verified over every revision used.
     let result = if mismatches.count > 0 {
         "mismatch"
@@ -155,6 +156,6 @@ pub fn audit_charges_with(
         revisions,
         signatures,
         witness: view.witness.as_str(),
-        warnings: view.warnings,
+        warnings,
     })
 }

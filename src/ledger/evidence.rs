@@ -23,6 +23,8 @@ use crate::{
 };
 use std::path::{Path, PathBuf};
 
+mod order;
+
 /// The first 64 matching receipts, endpoint details per category, or sequences per gap reason are retained.
 pub const DETAIL_LIMIT: usize = 64;
 /// Maximum number of explicit backup paths per comparison.
@@ -275,6 +277,18 @@ pub struct GapDigest {
     /// How many problems there are in all, for `revision-unparsable` only.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub problem_count: Option<usize>,
+    /// For a `revision-reused` gap only: the first revision of the pass
+    /// first used after this one, and the sequence of that first use.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub later_revision: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub later_first_seq: Option<u64>,
+    /// For a `revoked-revision-archived` gap only: the signed revocation in
+    /// the archive, and when the archive recorded it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub revoked_by: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub revoked_at: Option<String>,
     #[serde(skip)]
     key: Digest,
 }
@@ -524,6 +538,10 @@ pub(super) fn record_revision_gap<'g>(
             signer_key: None,
             problems: None,
             problem_count: None,
+            later_revision: None,
+            later_first_seq: None,
+            revoked_by: None,
+            revoked_at: None,
             key: digest,
         });
         group.digests.len() - 1
@@ -678,16 +696,33 @@ pub(super) struct RevisionTracker<'a, 'r> {
     index: HashMap<Digest, usize>,
     used: Vec<Used>,
     reverify: Option<Reverify<'r>>,
+    /// The signed revocations of the pass in the archive.
+    revocations: Vec<order::Revocation>,
+    /// The `revision-reused` and `revoked-revision-archived` gaps.
+    order_gaps: BTreeMap<&'static str, EvidenceGap>,
+    warnings: Vec<String>,
 }
 
 impl<'a, 'r> RevisionTracker<'a, 'r> {
-    pub(super) fn new(directory: &'a Path, reverify: Option<Reverify<'r>>) -> Self {
-        Self {
+    /// Track the revisions of pass `id`. Call this before the ledger lock is
+    /// taken: it reads the archive for signed revocations of the pass, and
+    /// with [`Reverify`] verifies their signatures.
+    pub(super) fn new(
+        directory: &'a Path,
+        id: &str,
+        mut reverify: Option<Reverify<'r>>,
+    ) -> Result<Self, Error> {
+        let mut warnings = Vec::new();
+        let revocations = order::revocations(directory, id, reverify.as_mut(), &mut warnings)?;
+        Ok(Self {
             directory,
             index: HashMap::new(),
             used: Vec::new(),
             reverify,
-        }
+            revocations,
+            order_gaps: BTreeMap::new(),
+            warnings,
+        })
     }
 
     /// Note that line `seq`, recorded at `time`, was decided under
@@ -722,6 +757,14 @@ impl<'a, 'r> RevisionTracker<'a, 'r> {
         if entry.sequences.len() < DETAIL_LIMIT {
             entry.sequences.push(seq);
         }
+        order::note_line(
+            &mut self.order_gaps,
+            &self.used,
+            i,
+            &self.revocations,
+            seq,
+            time,
+        );
         Ok(())
     }
 
@@ -753,9 +796,14 @@ impl<'a, 'r> RevisionTracker<'a, 'r> {
     /// Nothing is read again after a check. The verifier gets the bytes read
     /// under the lock, which are the bytes the report describes, so a file
     /// that changes on disk meanwhile cannot make the two differ.
+    ///
+    /// The gaps about the order of the revisions are recorded too, and the
+    /// warnings of reading the archive's revocations are added to
+    /// `warnings`.
     pub(super) fn finish(
         mut self,
         gaps: &mut BTreeMap<&'static str, EvidenceGap>,
+        warnings: &mut Vec<String>,
     ) -> Result<Revisions, Error> {
         if let Some(reverify) = self.reverify.as_mut() {
             for used in &mut self.used {
@@ -773,6 +821,8 @@ impl<'a, 'r> RevisionTracker<'a, 'r> {
             }
         }
         approval_gaps(&self.used, gaps);
+        gaps.append(&mut self.order_gaps);
+        warnings.append(&mut self.warnings);
         let signatures = self
             .reverify
             .as_ref()
@@ -925,6 +975,10 @@ fn approval_gap(rows: &[&Used]) -> EvidenceGap {
                 },
                 problems: None,
                 problem_count: None,
+                later_revision: None,
+                later_first_seq: None,
+                revoked_by: None,
+                revoked_at: None,
                 key: used.digest,
             })
             .collect(),
@@ -1132,7 +1186,7 @@ pub fn audit_receipts_with(
     let mut corroborated = EndpointGroup::default();
     let mut mismatches = EndpointGroup::default();
     let mut gaps = BTreeMap::new();
-    let mut revisions = RevisionTracker::new(directory, reverify);
+    let mut revisions = RevisionTracker::new(directory, &loaded.pass.id, reverify)?;
     let mut last = LastRevision::default();
     let now = OffsetDateTime::now_utc();
     let view = visit_view(loaded, state, false, &mut |event| {
@@ -1197,7 +1251,8 @@ pub fn audit_receipts_with(
         Ok(())
     })?;
     // The ledger lock is released: verify the signatures now.
-    let revisions = revisions.finish(&mut gaps)?;
+    let mut warnings = view.warnings;
+    let revisions = revisions.finish(&mut gaps, &mut warnings)?;
     for row in corroborated
         .details
         .iter_mut()
@@ -1224,7 +1279,7 @@ pub fn audit_receipts_with(
         revisions,
         signatures,
         witness: view.witness.as_str(),
-        warnings: view.warnings,
+        warnings,
     })
 }
 
@@ -1630,6 +1685,7 @@ mod gap_tests {
             allowed_signers: Digest::of(b"t"),
             signature: Digest::of(&n.to_le_bytes()),
             key: None,
+            archived_at: None,
         }
     }
 

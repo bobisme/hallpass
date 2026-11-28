@@ -297,7 +297,15 @@ def pin(a):
     current = decode(out)
     if code != 0 or current.get("digest") != archived["digest"]:
         fail("the pass changed while it was archived; review it again")
-    extra = {"signed_by": a.require_signature} if signed is not None else {}
+    # Older bytes put back over a later pin are a rollback, signed or not: the
+    # audits report units spent under them as `revision-reused`.
+    pins = [r for r in read_journal(a.journal) if r.get("event") == "pin" and is_pass(r, current["pass_id"])]
+    if pins and pins[-1].get("digest") != current["digest"] and current["digest"] in {r.get("digest") for r in pins}:
+        fail(f"{a.pass_file} is {current['digest']}, which was pinned before the last pin of pass "
+             f"{current['pass_id']} ({pins[-1].get('digest')}): older bytes were put back. Nothing was pinned. "
+             f"Restore the last pinned bytes, or have the owner sign a new revision (with a new reference, "
+             f"for example) and pin that")
+    extra ={"signed_by": a.require_signature} if signed is not None else {}
     append(a.journal, event="pin", **{"pass": pass_key(a.pass_file)}, pass_id=current["pass_id"], digest=current["digest"],
            **extra)
     how = f" signed by {a.require_signature}" if signed is not None else ""
