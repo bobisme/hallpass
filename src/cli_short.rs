@@ -6,9 +6,10 @@
 //!
 //! - The errors an operator meets most when a ledger or its witness is in
 //!   trouble (ledger-missing, ledger-elsewhere, witness-unavailable,
-//!   lock-timeout, ledger-corrupt, ledger-changed) have a short form built
-//!   here from the error's own fields: the one fact the headline leaves out,
-//!   then the alternatives to `Next:` that name a command. Built from the
+//!   lock-timeout, ledger-corrupt, ledger-changed, ledger-unwitnessed) have
+//!   a short form built here from the error's own fields: the one fact the
+//!   headline leaves out, then the alternatives to `Next:` that name a
+//!   command (and the stop conditions that go with them). Built from the
 //!   fields, it cannot cut a sentence at the wrong place, and it never
 //!   advises `hallpass adopt` in a command that only reads.
 //! - Any other message is cut by one rule ([`select`]): a message that is
@@ -18,7 +19,7 @@
 //!   for ("If ...", "For a ledger, ..."). The rule drops explanation, never a command that is the
 //!   only way out, because `Next:` and the pointer always remain.
 
-use hallpass::{BLANK_LINE, CUT_SHORT, Error, LastResort, MOVED_ON_PURPOSE, NUL_LINE};
+use hallpass::{BLANK_LINE, COPY_IN_USE, CUT_SHORT, Error, LastResort, MOVED_ON_PURPOSE, NUL_LINE};
 
 use super::readable::{self, BULLETS};
 
@@ -78,6 +79,16 @@ pub fn error(error: &Error, read_only: bool, next: Option<&str>, detail: &[Strin
             if !read_only {
                 b.push("Do not run `hallpass adopt` on this pass file: the ledger is not lost.".to_owned());
             }
+            Some(b)
+        }
+        Error::LedgerUnwitnessed { seq, .. } => {
+            // The two stop conditions go with the way forward: an adoption
+            // of a copy still in use is a second budget.
+            let mut b = vec![format!(
+                "It was copied or moved here (last logical sequence {seq})."
+            )];
+            b.push(COPY_IN_USE.to_owned());
+            b.push(MOVED_ON_PURPOSE.to_owned());
             Some(b)
         }
         Error::WitnessUnavailable { detail: why, .. } if next.is_some() => Some(vec![format!(
@@ -489,6 +500,48 @@ pub fn shell_word(word: &str) -> String {
     }
 }
 
+/// The short form of a list of warnings, for a reply whose text is short
+/// by default (`adopt --preview`): at most [`BULLETS`] sentences. They are
+/// the first sentence (the fact) of the first warning, then every stop
+/// condition ([`is_stop`]) of any warning, which the limit never cuts, then
+/// the first sentence of each other warning, while they fit. The chosen
+/// sentences keep their order. `dropped` says whether anything was left out.
+pub fn warnings(warnings: &[String]) -> Short {
+    let mut steps: Vec<(usize, bool, &str)> = Vec::new();
+    for (n, warning) in warnings.iter().enumerate() {
+        for (i, step) in readable::steps(warning).into_iter().enumerate() {
+            steps.push((n, i == 0, step));
+        }
+    }
+    let mut keep = vec![false; steps.len()];
+    let mut used = 0;
+    let mut seen: Vec<&str> = Vec::new();
+    for pass in 0..3 {
+        for (k, (n, first, step)) in steps.iter().enumerate() {
+            let wanted = match pass {
+                0 => *n == 0 && *first,
+                1 => is_stop(step),
+                _ => *first && used < BULLETS,
+            };
+            if wanted && !keep[k] && !seen.contains(step) {
+                keep[k] = true;
+                seen.push(step);
+                used += 1;
+            }
+        }
+    }
+    let bullets: Vec<String> = steps
+        .iter()
+        .zip(&keep)
+        .filter(|(_, kept)| **kept)
+        .map(|((_, _, step), _)| (*step).to_owned())
+        .collect();
+    Short {
+        dropped: bullets.len() < steps.len(),
+        bullets,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -590,5 +643,27 @@ mod tests {
         let s = select(&[text.to_owned()], Some("run `hallpass doctor p`"));
         // The group of three does not fit beside the fact: it goes whole.
         assert_eq!(s.bullets, ["the fact.", "Or `hallpass d p`."]);
+    }
+
+    #[test]
+    fn warnings_keep_the_facts_and_every_stop_condition() {
+        let list = [
+            "fact one. Explanation one. More of it.".to_owned(),
+            "fact two. Compare them first.".to_owned(),
+            "fact three. If it moved on purpose, do not adopt or spend here.".to_owned(),
+        ];
+        let s = warnings(&list);
+        assert_eq!(
+            s.bullets,
+            [
+                "fact one.",
+                "fact two.",
+                "If it moved on purpose, do not adopt or spend here."
+            ]
+        );
+        assert!(s.dropped);
+        let s = warnings(&["only this.".to_owned()]);
+        assert_eq!(s.bullets, ["only this."]);
+        assert!(!s.dropped);
     }
 }

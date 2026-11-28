@@ -201,7 +201,7 @@ fn the_walkthrough_runs_as_written() {
         [
             (1, "shift-1/unit-1"),
             (2, "shift-1/unit-3"),
-            (4, "shift-2/unit-2")
+            (4, "shift-2/unit-1")
         ]
     );
     let adoptions = ledger["adoptions"].as_array().expect("adoptions");
@@ -229,11 +229,9 @@ fn the_walkthrough_runs_as_written() {
         ["intent", "spend refused pass-changed"]
     );
     assert_eq!(outcomes(&journal, "shift-1/unit-3"), sent);
-    assert_eq!(outcomes(&journal, "shift-2/unit-2"), sent);
-    assert_eq!(
-        outcomes(&journal, "shift-2/unit-1"),
-        ["intent", "spend refused reference-inconclusive"]
-    );
+    // Refused as ledger-unwitnessed before the copy was adopted, the unit
+    // was never journaled, so it ran once, after the adoption (bn-2t02).
+    assert_eq!(outcomes(&journal, "shift-2/unit-1"), sent);
     let pins: Vec<&Value> = journal.iter().filter(|r| r["event"] == "pin").collect();
     assert_eq!(pins.len(), 2);
     assert_ne!(pins[0]["digest"], pins[1]["digest"]);
@@ -252,7 +250,7 @@ fn the_walkthrough_runs_as_written() {
         .iter()
         .map(|line| line["ref"].as_str().expect("ref"))
         .collect();
-    assert_eq!(refs, ["shift-1/unit-1", "shift-1/unit-3", "shift-2/unit-2"]);
+    assert_eq!(refs, ["shift-1/unit-1", "shift-1/unit-3", "shift-2/unit-1"]);
 }
 
 #[test]

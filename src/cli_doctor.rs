@@ -532,7 +532,7 @@ fn ledger_findings(
         });
     }
     if view.witness == WitnessStatus::Missing && last_seq(view) > 0 {
-        d.act(no_witness_issue(file, loaded, view, state));
+        d.block(no_witness_issue(file, loaded, view, state));
     }
 }
 
@@ -629,9 +629,9 @@ fn last_seq(view: &LedgerView) -> u64 {
     view.tip.as_ref().map_or(0, |tip| tip.seq)
 }
 
-/// A ledger with entries and no witness: a plain spend goes ahead and
-/// records a witness, but a guarded spend is refused as
-/// `reference-inconclusive`, and the spend's advice is the adoption.
+/// A ledger with entries and no witness: every spend is refused as
+/// `ledger-unwitnessed` until an adoption records its arrival, and the
+/// step is the adoption preview.
 fn no_witness_issue(
     file: &Path,
     loaded: &LoadedPass,
@@ -640,19 +640,24 @@ fn no_witness_issue(
 ) -> Issue {
     let pass = shown(file);
     Issue {
-        code: "no-witness".to_owned(),
-        headline: Some("there is no witness for this pass, but its ledger has entries".to_owned()),
+        code: "ledger-unwitnessed".to_owned(),
+        headline: Some(
+            "the ledger has entries but no witness here, so spends are refused until it is adopted"
+                .to_owned(),
+        ),
         lines: vec![
             format!(
-                "there is no witness for pass `{}`, but its ledger's last logical sequence is {}, so hallpass cannot tell whether later ledger data was lost (for example in a partial copy).",
+                "there is no witness for pass `{}` in this state directory, but its ledger's last logical sequence is {}: it was copied or moved here, and hallpass cannot tell whether it is the whole history.",
                 loaded.pass.id,
                 last_seq(view)
             ),
-            "A spend with --require-new-ref is refused as reference-inconclusive until an adoption records a witness.".to_owned(),
+            "Every spend, and spend --dry-run, permits and capacity, refuses it as ledger-unwitnessed until an adoption records its arrival.".to_owned(),
         ],
         next: adopt_preview(file, state),
         step: format!(
-            "Only if this ledger is the complete history (for example it moved here with the pass): the preview shows that the adoption keeps every line and carries nothing, and prints its token; then run `hallpass adopt {pass} --reason \"...\" --token TOKEN`. Otherwise restore the complete ledger from a backup, or reconcile each caller reference with your run record."
+            "Only if this ledger is the whole history: the preview prints the token; then run `hallpass adopt {pass} --reason \"...\" --token TOKEN`. {} {} Otherwise restore the complete ledger from a backup.",
+            hallpass::COPY_IN_USE,
+            hallpass::MOVED_ON_PURPOSE
         ),
     }
 }

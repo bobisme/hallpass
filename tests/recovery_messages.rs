@@ -225,43 +225,36 @@ fn the_no_witness_warning_matches_what_records_a_witness() {
     let warning = status["warnings"][0].as_str().expect("warning").to_owned();
     assert!(warning.contains("no witness"), "{warning}");
     for claim in [
-        "an allowed spend records one",
-        "so does a spend refused by the pass itself (a ceiling, a destination, the dates)",
-        "a spend that --require-new-ref refuses for want of a witness, and a --dry-run preview, record none",
+        "Spends, permits and capacity refuse it as ledger-unwitnessed until it is adopted",
+        "`hallpass doctor p.toml`",
     ] {
         assert!(warning.contains(claim), "{claim:?} not in {warning}");
     }
     assert!(!witness_recorded(&case), "status records nothing");
 
-    // A --dry-run preview: no witness.
-    let (rc, out) = case.spend(&["--dry-run"]);
+    // Every spend, allowed by the pass or not, guarded or not, and a
+    // --dry-run preview: refused, and no witness (bn-2t02).
+    for args in [
+        &["--dry-run"][..],
+        &["--caller-ref", "r-1", "--require-new-ref"],
+        &["--n", "1000"],
+        &[],
+    ] {
+        let (rc, out) = case.spend(args);
+        assert_eq!(rc, 1, "{args:?}: {out}");
+        assert_eq!(
+            out["error"]["code"], "ledger-unwitnessed",
+            "{args:?}: {out}"
+        );
+        assert!(!witness_recorded(&case), "{args:?} records no witness");
+    }
+
+    // The adoption records one.
+    let (rc, out) = case.json(&["adopt", "p.toml", "--reason", "moved here"]);
     assert_eq!(rc, 0, "{out}");
-    assert!(!witness_recorded(&case), "--dry-run records no witness");
-
-    // A spend refused by --require-new-ref (no witness to show the reference is new).
-    let (_, out) = case.spend(&["--caller-ref", "r-1", "--require-new-ref"]);
-    assert_eq!(out["result"], "refused", "{out}");
-    assert!(
-        !witness_recorded(&case),
-        "a guarded refusal records no witness: {out}"
-    );
-
-    // An ordinary refusal does record one.
-    let (_, out) = case.spend(&["--n", "1000"]);
-    assert_eq!(out["refusal"]["code"], "ceiling-reached", "{out}");
-    assert!(
-        witness_recorded(&case),
-        "an ordinary refusal records a witness"
-    );
-
-    // So does an allowed spend.
-    let case = without_witness();
+    assert!(witness_recorded(&case), "the adoption records a witness");
     let (rc, out) = case.spend(&[]);
     assert_eq!((rc, &out["result"]), (0, &"allowed".into()), "{out}");
-    assert!(
-        witness_recorded(&case),
-        "an allowed spend records a witness"
-    );
 }
 
 #[test]

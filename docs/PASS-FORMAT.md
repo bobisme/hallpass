@@ -559,8 +559,10 @@ edit it. It is JSON Lines:
   (and `"test_clock":true` when every entry it counts is a test-clock
   line and no adoption carried an amount: a rehearsal). A
   ledger that is gone while the witness records lines (`ledger-missing`),
-  or that does not hold the witnessed line (`ledger-changed`), permits
-  nothing until it is restored or adopted. Do not edit the witness either;
+  or that does not hold the witnessed line (`ledger-changed`), or that has
+  entries and no witness here (`ledger-unwitnessed`, a ledger copied or
+  moved to another state directory), permits nothing until it is restored
+  or adopted. Do not edit the witness either;
   move it with the ledger if the engagement moves machines (or adopt the
   ledger on the new machine, which is recorded). A move must stop the old
   copy: a copy left on the old machine has its own witness and stays live,

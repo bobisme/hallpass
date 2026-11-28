@@ -218,8 +218,10 @@ by other callers or without a reference, not judged; use --all to list them.`
 
 `handoff` output and the journal can be copied. The ledger must be moved,
 not copied: a copy on an account with another state directory has no
-witness, so every `run` there is refused as `reference-inconclusive` until
-`hallpass adopt`, and the old copy would stay spendable as a second budget.
+witness, so every `run` there stops at its first check (`hallpass
+permits`) with `hallpass error (ledger-unwitnessed)`, before anything is
+journaled, until `hallpass adopt`; and the old copy would stay spendable,
+so an adopted copy is a second budget.
 After a move, the old account is refused and must not run `adopt` or spend.
 [Step 9 of the walkthrough](../WALKTHROUGH.md#9-hand-the-pass-to-another-account)
 shows the commands and what they print.

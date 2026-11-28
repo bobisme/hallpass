@@ -296,23 +296,32 @@ fn a_state_directory_that_only_checked_the_pass_still_takes_an_arrival() {
     // Another account: a state directory of its own.
     let state = case.path("home/state");
     fs::rename(&state, case.path("home/elsewhere")).expect("move the state aside");
+    // An arrival: refused as ledger-unwitnessed (not witness-unavailable)
+    // until it is adopted (bn-2t02).
     let (rc, v) = case.json(&["permits", "p.toml", "--to", TO]);
-    assert_eq!(rc, 0, "{v}");
+    assert_eq!(
+        (rc, &v["error"]["code"]),
+        (1, &"ledger-unwitnessed".into()),
+        "{v}"
+    );
     let (rc, v) = case.json(&["status", "p.toml"]);
     assert_eq!(rc, 0, "{v}");
-    let (rc, v) = case.spend(&["--caller-ref", "r1", "--require-new-ref"]);
-    assert_eq!(rc, 2, "{v}");
-    assert_eq!(v["refusal"]["code"], "reference-inconclusive", "{v}");
+    for args in [&["--caller-ref", "r1", "--require-new-ref"][..], &[]] {
+        let (rc, v) = case.spend(args);
+        assert_eq!(
+            (rc, &v["error"]["code"]),
+            (1, &"ledger-unwitnessed".into()),
+            "{v}"
+        );
+    }
     assert!(case.state().join(format!("{ID}.pass-file")).is_file());
     assert!(case.state().join(format!("{ID}.lock")).is_file());
     assert!(!case.copy().exists());
+    let (rc, v) = case.json(&["adopt", "p.toml", "--reason", "another account"]);
+    assert_eq!((rc, &v["case"]), (0, &"no-witness".into()), "{v}");
     let (rc, v) = case.spend(&[]);
     assert_eq!(rc, 0, "{v}");
     assert_recorded(&v);
-    assert!(
-        v.to_string().contains("there was no witness"),
-        "the arrival warning: {v}"
-    );
     assert!(case.witness().is_file() && case.copy().is_file());
     assert_eq!(case.spent(), 3);
 }
@@ -334,9 +343,10 @@ fn a_damaged_or_foreign_copy_is_not_evidence() {
         assert_eq!(rc, 0, "{v}");
         fs::remove_file(case.witness()).expect("lose the witness");
         fs::write(case.copy(), &bad).expect("damage the copy");
+        // Taken as an arrival: refused until it is adopted (bn-2t02).
         let (rc, v) = case.spend(&[]);
-        assert_eq!(rc, 0, "{bad}: {v}");
-        assert!(v.to_string().contains("there was no witness"), "{v}");
+        assert_eq!(rc, 1, "{bad}: {v}");
+        assert_eq!(v["error"]["code"], "ledger-unwitnessed", "{bad}: {v}");
     }
 }
 

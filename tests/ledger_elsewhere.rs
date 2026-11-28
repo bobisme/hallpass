@@ -399,7 +399,13 @@ fn an_adoption_that_keeps_every_line_does_not_warn() {
         (0, &"no-witness".into()),
         "{preview}"
     );
-    assert_eq!(preview["warnings"], Value::Array(Vec::new()));
+    // Nothing about lost lines or carried totals: only the stop conditions
+    // of an arrival (bn-2t02).
+    let warnings = preview["warnings"].as_array().expect("warnings");
+    assert_eq!(warnings.len(), 1, "{preview}");
+    let arrival = warnings[0].as_str().unwrap_or_default();
+    assert!(arrival.contains("two budgets"), "{arrival}");
+    assert!(!arrival.contains("reference-inconclusive"), "{arrival}");
     let (rc, adopted) = case.json(&["adopt", "p.toml", "--reason", "moved machines"]);
     assert_eq!(rc, 0, "{adopted}");
     assert_eq!(adopted["warnings"], Value::Array(Vec::new()));

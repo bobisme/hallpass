@@ -744,7 +744,7 @@ fn spend_batch_using(
             Ok(())
         },
     )?;
-    let (identity, mut warnings) = prepare_witness(pass_path, &locked, state, false)?;
+    let (identity, mut warnings) = prepare_witness(pass_path, &locked, state)?;
     let now = clock();
     check_clock(now)?;
     warn_clock_rollback(now, locked.parsed.latest, &mut warnings);
@@ -948,8 +948,7 @@ fn spend_using(
             Ok(())
         },
     )?;
-    let (identity, warnings) =
-        prepare_witness(pass_path, &locked, state, !request.require_new_ref)?;
+    let (identity, warnings) = prepare_witness(pass_path, &locked, state)?;
     let now = clock();
     check_clock(now)?;
     let reference = matches.refusal(
@@ -1435,6 +1434,36 @@ mod tests {
                 unit
             })
             .collect()
+    }
+
+    #[test]
+    fn a_batch_on_a_ledger_with_entries_and_no_witness_records_nothing() {
+        let (dir, path, state) = setup();
+        let pass = fs::read_to_string(&path)
+            .expect("pass")
+            .replace("requests = 1", "requests = 3");
+        fs::write(&path, pass).expect("pass");
+        let charges = [Charge {
+            counter: "requests",
+            amount: 1,
+        }];
+        let first = batch_units(&charges, &["arrival/1"]);
+        spend_charges_batch_in(&path, &SpendChargesBatchRequest::new(&first), NOW, &state)
+            .expect("first batch");
+        let before = fs::read(ledger_path(&path)).expect("ledger");
+        let elsewhere = StateDir::new(dir.path().join("other-state"));
+        let units = batch_units(&charges, &["arrival/2"]);
+        let result = spend_charges_batch_in(
+            &path,
+            &SpendChargesBatchRequest::new(&units),
+            NOW,
+            &elsewhere,
+        );
+        assert!(
+            matches!(result, Err(Error::LedgerUnwitnessed { seq: 1, .. })),
+            "{result:?}"
+        );
+        assert_eq!(fs::read(ledger_path(&path)).expect("ledger"), before);
     }
 
     #[test]

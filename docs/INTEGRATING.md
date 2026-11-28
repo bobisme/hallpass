@@ -311,14 +311,18 @@ what a real disk gives. All the numbers, with the setup, are in
   deleted or rolled-back ledger lives in `$XDG_STATE_HOME/hallpass` (or
   `~/.local/state/hallpass`). A caller that runs hallpass in a container or
   with a temporary home gives every run a new witness and loses that
-  protection; `spend` then says so in `warnings`. With `--require-new-ref`
-  a spend on a nonempty ledger without a witness is refused as
-  `reference-inconclusive` until `hallpass adopt` records the ledger as it
-  stands (only when it is the complete history).
+  protection. A spend (guarded or not, and `--dry-run`), `permits` and
+  `capacity` on a nonempty ledger without a witness are refused as
+  `ledger-unwitnessed` (exit 1, `recording` `not-recorded`) until `hallpass
+  adopt` records the ledger's arrival as it stands (only when it is the
+  complete history and no copy is still spent on elsewhere). A CI runner
+  with a new state directory that checks out a committed ledger meets this
+  on every run: keep `XDG_STATE_HOME` across runs instead. A ledger with no
+  entries yet still starts a witness on its first spend.
 - **Hand a pass to another account by moving the ledger, not copying it.**
-  A copy used under another `XDG_STATE_HOME` has no witness, so its guarded
-  spends are `reference-inconclusive` until `hallpass adopt`, and the
-  original stays spendable: two budgets for one approval. Move the ledger
+  A copy used under another `XDG_STATE_HOME` has no witness, so its spends
+  are `ledger-unwitnessed` until `hallpass adopt`, and the original stays
+  spendable: an adopted copy is two budgets for one approval. Move the ledger
   to the new account and adopt it there. The old account, whose witness
   remains, is then refused as `ledger-missing`; it must not run `adopt` or
   spend on that pass. The commands and their output are in
@@ -775,8 +779,10 @@ the file again.
   zero. The witness catches accidents (a copied pass, a cleaned directory,
   a restored backup), not intent.
 - **A count across machines or users.** Each user on each machine has its
-  own witness; a pass and ledger copied to a second machine is accepted
-  there with a warning on its first spend.
+  own witness; a pass and ledger copied to a second machine is refused
+  there (`ledger-unwitnessed`) until it is adopted, and the adoption line
+  records the arrival. hallpass cannot see whether the original is still
+  spent on: an adopted copy is a second budget.
 - **That a counted unit was sent.** A debit records admission for one unit.
   When you opt in to a receipt, it can also record a caller reference and
   the targets checked. Keep the returned `seq` and digest with your own run record.

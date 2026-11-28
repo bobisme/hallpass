@@ -189,7 +189,7 @@ fn concurrent_guards_record_only_once_and_revision_changes_keep_the_same_ref() {
 }
 
 #[test]
-fn unknown_references_remain_inconclusive_without_an_anchor_until_adopted() {
+fn unknown_references_are_refused_without_an_anchor_until_adopted() {
     let f = Fixture::new();
     let first = reply(&f.guarded(CALLER_REF).output().expect("first debit"), 0);
     assert_eq!(first["seq"], 1);
@@ -198,25 +198,24 @@ fn unknown_references_remain_inconclusive_without_an_anchor_until_adopted() {
     fs::remove_file(&witness).expect("remove fixture witness");
     fs::remove_file(witness.with_extension("recorded")).expect("and its copy");
     let before = fs::read(&ledger).expect("ledger");
-    for flags in [&["--dry-run"][..], &[], &[]] {
+    // A ledger with entries and no witness is refused before the guard is
+    // reached, for a new reference and a known one alike (bn-2t02).
+    for (reference, flags) in [
+        ("absent", &["--dry-run"][..]),
+        ("absent", &[]),
+        (CALLER_REF, &[]),
+    ] {
         let value = reply(
-            &f.guarded("absent")
+            &f.guarded(reference)
                 .args(flags)
                 .output()
-                .expect("inconclusive"),
-            2,
+                .expect("unwitnessed"),
+            1,
         );
-        assert_eq!(value["refusal"]["code"], "reference-inconclusive");
-        assert_eq!(value["reference_evidence"]["match_count"], 0);
-        assert!(value["seq"].is_null());
+        assert_eq!(value["error"]["code"], "ledger-unwitnessed");
         assert_eq!(fs::read(&ledger).expect("ledger"), before);
         assert!(!witness.exists());
     }
-    assert_duplicate(&reply(
-        &f.guarded(CALLER_REF).output().expect("known match"),
-        2,
-    ));
-    assert!(!witness.exists());
 
     reply(
         &f.command("adopt")

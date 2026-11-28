@@ -148,6 +148,7 @@ pub fn permits_with_clock_in(
     view.check_clock_kind()?;
     state.observe_revision(&mut loaded);
     view.warnings.extend(state.observe_pass_file(&loaded));
+    view.check_witnessed(path, &loaded.pass.id)?;
     view.warnings
         .extend(crate::files::future_mtime_warning(path));
     let now = clock();

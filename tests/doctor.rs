@@ -136,7 +136,7 @@ impl Case {
         );
         assert_eq!(reply["command"], "doctor", "{reply}");
         let next = next(&reply);
-        let no_witness = reply["result"] == "needs-action"
+        let no_witness = reply["problem"] == "ledger-unwitnessed"
             && reply["message"]
                 .as_str()
                 .is_some_and(|m| m.starts_with("there is no witness"));
@@ -583,12 +583,13 @@ fn a_ledger_without_a_witness_needs_the_adoption_a_guarded_spend_names() {
     fs::remove_file(case.witness().with_extension("recorded")).expect("and its copy");
     let (rc, reply) = case.doctor("c/p.toml");
     assert_eq!(rc, 2, "{reply}");
-    assert_eq!(reply["result"], "needs-action", "{reply}");
+    assert_eq!(reply["result"], "blocked", "{reply}");
+    assert_eq!(reply["problem"], "ledger-unwitnessed", "{reply}");
     assert_eq!(next(&reply), ["hallpass", "adopt", "c/p.toml", "--preview"]);
     assert!(
         reply["next_step"]
             .as_str()
-            .is_some_and(|s| s.contains("complete history")),
+            .is_some_and(|s| s.contains("whole history") && s.contains("two budgets")),
         "{reply}"
     );
     let (rc, out) = case.json(&[
@@ -601,12 +602,12 @@ fn a_ledger_without_a_witness_needs_the_adoption_a_guarded_spend_names() {
         "r1",
         "--require-new-ref",
     ]);
-    assert_eq!(rc, 2, "{out}");
-    assert_eq!(out["refusal"]["code"], "reference-inconclusive", "{out}");
+    assert_eq!(rc, 1, "{out}");
+    assert_eq!(out["error"]["code"], "ledger-unwitnessed", "{out}");
     assert!(
-        out["refusal"]["message"]
+        out["error"]["message"]
             .as_str()
-            .is_some_and(|m| m.contains("hallpass adopt c/p.toml")),
+            .is_some_and(|m| m.contains("hallpass adopt c/p.toml --preview")),
         "{out}"
     );
     adopt(&case, "c/p.toml");

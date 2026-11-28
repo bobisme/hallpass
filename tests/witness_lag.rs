@@ -229,6 +229,12 @@ fn a_witness_behind_by_a_killed_spend_sends_a_copy_to_the_live_ledger() {
 fn a_second_state_directory_spending_on_the_file_does_not_open_a_second_count() {
     let case = Case::new();
     assert_eq!(case.spend_in("state", "c/p.toml").0, 0);
+    // The other state directory has no witness: it spends nothing until it
+    // adopts the ledger (bn-2t02). Then it spends on the same count.
+    let (rc, out) = case.spend_in("other", "c/p.toml");
+    assert_eq!((rc, error(&out).0), (1, "ledger-unwitnessed"), "{out}");
+    let (rc, out) = case.json_in("other", &["adopt", "c/p.toml", "--reason", "second state"]);
+    assert_eq!(rc, 0, "{out}");
     for _ in 0..3 {
         assert_eq!(case.spend_in("other", "c/p.toml").0, 0);
     }
@@ -241,10 +247,10 @@ fn a_second_state_directory_spending_on_the_file_does_not_open_a_second_count() 
     let (code, message) = error(&out);
     assert_eq!((rc, code), (1, "ledger-elsewhere"), "{out}");
     assert!(
-        message.contains("(last logical sequence 4, spent: calls 4)"),
+        message.contains("(last logical sequence 5, spent: calls 4)"),
         "{message}"
     );
-    assert!(message.contains("and 3 later entries."), "{message}");
+    assert!(message.contains("and 4 later entries."), "{message}");
     assert_adoption_refused(&case, "state", "d/p.toml");
     assert_eq!(case.spend_until_refused("state", "d/p.toml"), 0);
 

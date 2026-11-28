@@ -319,14 +319,15 @@ witness catches them.
   private temporary directory, so it verifies exactly what the audit read
   and reports; a file swapped out and back meanwhile changes nothing.
 - **A ledger without a witness** (a pass brought from another machine or
-  user, or a ledger from 0.1) is accepted with a warning, and `spend`
-  records a witness for it, even when the spend is then refused. Refusing
-  would make a legitimate move impossible; the warning says that until a
-  witness exists, a loss would go unnoticed. `hallpass adopt` records the
-  same acknowledgment explicitly in the ledger. A guarded spend
-  (`--require-new-ref`) on a nonempty ledger records no witness: it cannot
-  show that a reference is new in a ledger that may be a partial copy, so
-  it refuses and names `adopt`, after which it checks references again.
+  user, or a ledger from 0.1) that has entries is refused as
+  `ledger-unwitnessed` by every spend, `permits` and `capacity`, until
+  `hallpass adopt` records its arrival in the ledger. Until 0.2 a plain
+  spend recorded a witness with only a warning; that let one unguarded
+  spend on an old copy lift the reference guard, so the copy became a
+  second budget with no trace of its arrival (bn-2t02). A legitimate move
+  costs one `adopt --preview` and one `adopt`, and the adoption line shows
+  it in `ledger`, `receipt` and the audits. A ledger with no entries yet
+  has nothing to lose, so its first spend still starts the witness.
 - **A witness lost from its own state directory** is not an arrival. Each
   witness write also writes a copy, `<id>.recorded`; while the witness is
   missing and the copy is there, `spend` refuses (`witness-unavailable`),
@@ -510,9 +511,11 @@ No locking crate: the standard library has file locks.
   two user accounts has two witnesses that do not see each other; the
   ledger's lock and chain still hold, but a loss is noticed only by the
   machine that last wrote it. Run one engagement from one place.
-- **The first spend on a new machine is trusted.** A ledger without a
-  witness is accepted (with a warning). A ledger that was already lost
-  before any witness existed (for example under 0.1) is not noticed.
+- **An adoption on a new machine is trusted.** A ledger without a witness
+  is refused until it is adopted, and the operator who adopts it says that
+  it is the whole history. hallpass cannot see a copy still in use on
+  another machine. A ledger that was already lost before any witness
+  existed (for example under 0.1) is not noticed.
 - **A line added right after a crash** (before the witness was updated)
   could be edited undetected until the next spend updates the witness.
 - **Locks are advisory and local.** `flock` does not work reliably on some

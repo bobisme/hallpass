@@ -680,7 +680,8 @@ fn recording(command: &str, error: &Error) -> Option<&'static str> {
         | Error::Usage(_)
         | Error::ArchiveCorrupt(_)
         | Error::SharedDirectory { .. }
-        | Error::LedgerClockMix { .. } => Some("not-recorded"),
+        | Error::LedgerClockMix { .. }
+        | Error::LedgerUnwitnessed { .. } => Some("not-recorded"),
         Error::WitnessUnavailable { detail, .. }
             if !detail.contains("was recorded in the ledger") =>
         {
@@ -2208,6 +2209,7 @@ fn ledger_state_text(view: &hallpass::LedgerView) -> String {
     let witness = match &view.witness {
         W::Matches => "the witness matches",
         W::Extended { .. } => "the witness is behind (see the warning)",
+        W::Missing if entries > 0 => "NO WITNESS here, so spends are refused (see the warning)",
         W::Missing => "NO WITNESS yet (see the warning)",
         W::NotChecked { .. } => "the witness was NOT CHECKED (see the warning)",
         _ => "",
@@ -2424,7 +2426,7 @@ fn preview_adopt(
                 "",
                 "  ",
             ),
-            json: json!({"command":"adopt", "result":"preview", "case":p.case.as_str(), "pass_id":p.pass_id, "seq":p.seq, "present":p.present, "carried":p.carried, "totals":p.totals, "from_note":p.from_note, "previous":p.previous.as_ref().map(witnessed_json), "rehearsal":rehearsal_json(p.rehearsal.as_ref(), p.previous.as_ref()), "checkpoint":p.checkpoint, "token":p.token, "warnings": inconclusive_references(p.makes_references_inconclusive(), "after this adoption,").into_iter().chain(carried_from_witness(&p)).chain(p.checkpoint.as_ref().map(|cp| checkpoint_warning(cp, p.checkpoint_gap.as_ref()))).chain(p.checkpoint_gap.as_ref().filter(|g| !g.exact()).map(placement_warning)).chain(hallpass::shared_directory_warning(file)).collect::<Vec<_>>()}),
+            json: json!({"command":"adopt", "result":"preview", "case":p.case.as_str(), "pass_id":p.pass_id, "seq":p.seq, "present":p.present, "carried":p.carried, "totals":p.totals, "from_note":p.from_note, "previous":p.previous.as_ref().map(witnessed_json), "rehearsal":rehearsal_json(p.rehearsal.as_ref(), p.previous.as_ref()), "checkpoint":p.checkpoint, "token":p.token, "warnings": inconclusive_references(p.makes_references_inconclusive(), "after this adoption,").into_iter().chain(carried_from_witness(&p)).chain(arrival_warning(&p)).chain(p.checkpoint.as_ref().map(|cp| checkpoint_warning(cp, p.checkpoint_gap.as_ref()))).chain(p.checkpoint_gap.as_ref().filter(|g| !g.exact()).map(placement_warning)).chain(hallpass::shared_directory_warning(file)).collect::<Vec<_>>()}),
         },
         Err(e) => error_output("adopt", Some(file), &e),
     }
@@ -2516,6 +2518,19 @@ fn carried_from_witness(p: &hallpass::AdoptPreview) -> Option<String> {
     ))
 }
 
+/// The warning for an adoption of a ledger that has entries and no witness
+/// (`no-witness`): it records the ledger's arrival and trusts it as the
+/// whole history, so a copy still in use elsewhere would be a second budget.
+fn arrival_warning(p: &hallpass::AdoptPreview) -> Option<String> {
+    (p.case == hallpass::AdoptCase::NoWitness && p.seq > 0).then(|| {
+        format!(
+            "{} {MOVED_ON_PURPOSE} This adoption records the ledger's arrival here, and trusts it (last logical sequence {}) as the whole history of the pass.",
+            hallpass::COPY_IN_USE,
+            p.seq
+        )
+    })
+}
+
 /// What an adoption does with the rehearsal units of a witness that shows
 /// a rehearsal, after the carried totals; empty when it shows none.
 fn rehearsal_units_text(
@@ -2571,7 +2586,7 @@ fn carried_source(from_note: &std::collections::BTreeMap<String, u64>) -> String
 fn inconclusive_references(applies: bool, when: &str) -> Vec<String> {
     applies
         .then(|| format!(
-            "{when} guarded spends (--require-new-ref) on this ledger cannot show that a caller reference is new: the adopted ledger may lack lines hallpass had recorded, so they are refused as reference-inconclusive until the references that may be in the lost lines are reconciled: list them from your run records and record them with `hallpass reconcile-references` (see hallpass help reconcile-references). Check each reference against your run record."
+            "{when} guarded spends (--require-new-ref) on this ledger are refused as reference-inconclusive until the references that may be in lost lines are reconciled. The adopted ledger may lack lines hallpass had recorded, so a guarded spend cannot show that a caller reference is new. List those references from your run records and record them with `hallpass reconcile-references` (see hallpass help reconcile-references). Check each reference against your run record."
         ))
         .into_iter()
         .collect()
@@ -3436,7 +3451,32 @@ fn emit(mut output: Output, format: Format) -> ExitCode {
             stdout_text = format!("{}\n", output.json);
         }
         Format::Text | Format::Pretty => {
-            for w in output.json["warnings"].as_array().into_iter().flatten() {
+            // An adoption preview is short by default: the preview, and at
+            // most three warning sentences that keep every stop condition.
+            let short_warnings = !readable::verbose()
+                && output.json["command"] == "adopt"
+                && output.json["result"] == "preview";
+            if short_warnings {
+                let all: Vec<String> = output.json["warnings"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .map(|w| safe_message(w.as_str().unwrap_or_default()))
+                    .collect();
+                let short = cli_short::warnings(&all);
+                for w in &short.bullets {
+                    stderr_text(&readable::prose(w, "hallpass: warning: ", "  "));
+                }
+                if short.dropped {
+                    stderr_text(&readable::more("add --verbose for the full warnings"));
+                }
+            }
+            for w in output.json["warnings"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter(|_| !short_warnings)
+            {
                 let w = safe_message(w.as_str().unwrap_or_default());
                 // An evidence report already prints its warnings in its own text.
                 if output

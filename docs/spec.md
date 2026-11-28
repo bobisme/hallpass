@@ -236,9 +236,11 @@ request name follows the destination rules.
 5. Under both locks: load and validate the pass again from disk (its id
    must not have changed); read and verify the whole ledger; compare it with
    the witness (see "The witness"). A ledger that does not hold the
-   witnessed line is `ledger-changed`. When there was no witness, or the
-   witness saw the ledger at another path or fewer lines ago, write the
-   witness now, with a warning.
+   witnessed line is `ledger-changed`. A ledger with at least one logical
+   entry and no witness is `ledger-unwitnessed`: nothing is written until
+   `adopt` records its arrival. When there was no witness for a ledger with
+   no entries yet, or the witness saw the ledger at another path or fewer
+   lines ago, write the witness now (with a warning for the last two).
 6. Refuse, recording nothing in the ledger, in this order: `pass-changed`
    (an expected digest was given and differs), the window rules (`revoked`,
    `not-yet-valid`, `expired`, `window-too-short`), with the reference
@@ -357,10 +359,11 @@ details when the ledger may lack lines that hallpass recorded:
   such adoption and the `hallpass reconcile-references` command that ends
   this.
 - **Without a local witness.** A ledger with at least one line and no
-  witness may be a partial copy. A guarded refusal records no witness. If
-  the ledger is the complete history (for example it moved with the pass
-  to another machine or state directory), `hallpass adopt FILE --reason
-  TEXT` records one, and the message says so.
+  witness may be a partial copy, so every spend refuses it as
+  `ledger-unwitnessed` before the guard is reached, guarded or not. If the
+  ledger is the complete history (for example it moved with the pass to
+  another machine or state directory), `hallpass adopt FILE --reason TEXT`
+  records its arrival and a witness, and the message says so.
 
 An adoption without a witness appends to the ledger as it stands: the hash
 chain still holds every earlier line, and the adoption records no previous
@@ -496,7 +499,8 @@ path and the time. Every command that reads the ledger (`status`,
 | missing | none, or no lines recorded | nothing spent (`fresh`) |
 | missing | records lines | **error `ledger-missing`**, naming the witnessed totals, where the ledger was last seen and when, and what to do |
 | missing | records lines, and the ledger where the witness last saw it is another file that is intact (it holds the witnessed line, with or without entries after it) | **error `ledger-elsewhere`**, naming that ledger, its current totals and the pass file beside it, and how to apply a revision |
-| present | none, and no copy (`<pass id>.recorded`) | accepted with a warning (`missing`); `spend` records a witness |
+| present, header only | none, and no copy (`<pass id>.recorded`) | accepted (`missing`); `spend` records a witness |
+| present, with entries | none, and no copy (`<pass id>.recorded`) | an arrival (`missing`): `spend`, `permits`, `capacity`: **error `ledger-unwitnessed`**, until `adopt` records it. `status`, `ledger`: answered, with a warning |
 | present or missing | none, but its copy records lines | the witness was lost here: as for a witness that could not be read (the last row), with the adoption described below |
 | present | its line `seq` hashes to the witnessed hash, and nothing follows | `matches` |
 | present | the witnessed line is there, and `k` entries follow | accepted with a warning (`extended`): a run stopped between the ledger and the witness, or a hallpass without witnesses added entries; they count |
@@ -510,7 +514,7 @@ The same evidence, by command:
 | State evidence | permits | status / ledger | spend and spend preview |
 |---|---|---|---|
 | Fresh pass, no previous spend | evaluate policy | report fresh | evaluate policy |
-| Ledger without a witness | evaluate with warning | report missing witness | evaluate; a real spend without `--require-new-ref`, or `adopt`, establishes the witness |
+| Ledger with entries and without a witness | error `ledger-unwitnessed` | report missing witness | error `ledger-unwitnessed`; only `adopt` establishes the witness, with an adoption line |
 | Unusable witness state, or a lost one (its copy is there) | evaluate with warning | report not-checked | error |
 | Missing or divergent witnessed history | error | error | error |
 
@@ -548,10 +552,10 @@ directory: it is not an arrival. `spend`, `repair`, `checkpoint` and
 `reconcile-references` refuse with `witness-unavailable`, naming both files;
 `status`, `permits` and `ledger` answer with `not-checked`. Nothing else in
 the state directory shows a spend from it: `<pass id>.pass-file` is also
-written by `permits` and `status`, and `<pass id>.lock` by a guarded spend
-refused for want of a witness, which records nothing. A missing, damaged or
-foreign copy is ignored, and a ledger without a witness is then an arrival,
-as before; a state directory last written by an earlier release has no copy
+written by `permits` and `status`, and `<pass id>.lock` by a spend refused
+as `ledger-unwitnessed`, which records nothing. A missing, damaged or
+foreign copy is ignored, and a ledger without a witness is then an arrival
+(`ledger-unwitnessed` until it is adopted); a state directory last written by an earlier release has no copy
 until its next witness write. `adopt` reads the copy in place of the lost
 witness: a ledger that holds the copy's line is adopted as a ledger without
 a witness (`no-witness`, carrying nothing, keeping references conclusive);
@@ -694,7 +698,13 @@ or a checkpoint, or records a previous witness of at least one line (the
 adoptions that make guarded spends `reference-inconclusive`), is refused
 without `--token`, with a `usage` error that names the preview command and
 records nothing. A plain adoption, with nothing carried and nothing lost (a
-ledger that moved with its pass and has no witness), needs no token. The
+ledger that moved with its pass and has no witness), needs no token: it
+records the ledger's arrival as an adoption line, and its preview warns
+that a copy still in use elsewhere is a second budget. The text form of a
+preview prints at most three warning sentences on stderr: the first
+warning's fact, every stop condition, then other warnings' facts while
+they fit; `--verbose` prints every warning in full, and JSON lists them
+all. The
 library's `adopt_guarded*` functions keep the optional token. An adoption already appended before a subsequent witness
 write failure still counts; inspect the ledger before retrying.
 
@@ -906,6 +916,7 @@ is still reported in that candidate's row.
 | the ledger is missing (or, for `adopt`, does not hold the witnessed line), but the ledger the witness last saw at another path is intact, perhaps with entries after the witness (a second pass file with the same id, or a pass moved without its ledger) | `ledger-elsewhere` |
 | the ledger does not hold the line its witness recorded | `ledger-changed` |
 | `repair --drop-torn-tail` (preview or repair): the last line is cut short, but the witness recorded it, so it was counted and must stay | `torn-line-counted` |
+| `spend` (also `--dry-run`), `permits`, `capacity`: the ledger has at least one logical entry, and this state directory has no witness for it and no copy of one (a ledger copied or moved here); `hallpass adopt` records its arrival | `ledger-unwitnessed` |
 | `spend`, `adopt`, `reconcile-references`: no state directory, or it is not a private writable directory, or the witness is damaged or not private | `witness-unavailable` |
 | the command used up its `--lock-timeout-ms` (or `lock_timeout`) waiting for a ledger or witness lock, before it read or recorded anything | `lock-timeout` |
 | writing the line failed, and the ledger was cut back to its length before the write and synced, under the lock and before the witness was updated: nothing was recorded | `ledger-append-failed` |
@@ -1568,9 +1579,11 @@ unique name, created and removed at once, in the state directory (or the
 directory a spend would create it in) and, while there is no ledger, in
 the pass directory. A lagging witness beside its ledger needs nothing (the
 next spend catches it up). No witness is a finding while the ledger has no
-entries; with entries, a spend with `--require-new-ref` is refused as
-`reference-inconclusive`, so doctor reports `needs-action` and names
-`adopt --preview`, for a ledger that is the complete history. A damaged
+entries; with entries, every spend is refused as `ledger-unwitnessed`, so
+doctor reports `blocked` with `ledger-unwitnessed` and names `adopt
+--preview`, for a ledger that is the complete history, with the stop
+conditions of a copy still in use elsewhere and a ledger moved away on
+purpose. A damaged
 witness beside a verifying ledger names the `mv` of the witness aside, and
 then that adoption. Doctor checks that a spend can write the state
 directory, its lock file and the ledger (or the directory a first spend

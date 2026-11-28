@@ -477,14 +477,14 @@ rm -r copy
 ```
 
 ```text
-Ledger: logical entries after the header: 2; chain verified, NO WITNESS yet (see the warning)
+Ledger: logical entries after the header: 2; chain verified, NO WITNESS here, so spends are refused (see the warning)
 Ledger: logical entries after the header: 2; chain verified, the witness matches
 ```
 
 The original still matches its witness, so it is still spendable. The copy
-has no witness, so its guarded spends are refused until it is adopted, and
-after the adoption it counts on its own. Two such copies are two budgets for
-one approval. Do not hand over a copy. Either keep the same account, the
+has no witness, so every spend on it is refused (`ledger-unwitnessed`)
+until it is adopted, and after the adoption it counts on its own. Two such
+copies are two budgets for one approval. Do not hand over a copy. Either keep the same account, the
 same `XDG_STATE_HOME` and the same `HOME`, or move the files and adopt them
 on the new account, as follows.
 
@@ -522,24 +522,29 @@ bytes 48 and requests 2. That ledger would not see anything the colleague
 spends, so it would be a second budget again. After a move, the old account
 does not run `adopt` and does not spend on this pass.
 
-On the new account, a guarded spend is refused until the ledger is adopted.
-The caller reports `reference-inconclusive` and sends nothing:
+On the new account, every spend is refused until the ledger is adopted. The
+caller's first check (`hallpass permits`) stops with `ledger-unwitnessed`,
+so it journals nothing and sends nothing:
 
 ```sh
 cd colleague
 export XDG_STATE_HOME="$work/colleague-state"
-python3 "$caller" run shift.jsonl engagement.pass.toml shift-2/unit-1 --rehearsal \
-    --to 192.0.2.10:443/tcp@app.example.org --charge requests=1 --charge bytes=1 --duration 5 || echo "exit $?"
+if python3 "$caller" run shift.jsonl engagement.pass.toml shift-2/unit-1 --rehearsal \
+    --to 192.0.2.10:443/tcp@app.example.org --charge requests=1 --charge bytes=1 --duration 5 2>refused.txt
+then echo "sent"; else echo "refused, exit $?"; fi
+grep -o 'hallpass error ([a-z-]*)' refused.txt
 ```
 
 ```text
-shift-2/unit-1: refused reference-inconclusive, nothing sent
-exit 2
+refused, exit 1
+hallpass error (ledger-unwitnessed)
 ```
 
 Preview the adoption, then adopt with the token that the preview printed. The
-ledger moved with the pass, so it is the complete history. The adoption keeps
-every line and carries nothing, and it records the reason in the ledger:
+ledger moved with the pass, so it is the complete history, and no copy of it
+is spent on elsewhere (the preview's warnings, on stderr, name both stop
+conditions). The adoption keeps every line and carries nothing, and it
+records the reason in the ledger:
 
 ```sh
 hallpass adopt engagement.pass.toml --preview 2>/dev/null | sed 's/Token: .*/Token: TOKEN/'
@@ -560,14 +565,14 @@ ADOPTED: engagement.pass.toml.ledger for pass web-2026-11 (the ledger had no wit
 ```
 
 The colleague now spends from the same count, and the adoption is entry 3
-in the ledger. The refused unit stays in the journal, so the next unit has a
-new reference:
+in the ledger: `hallpass ledger` and the audits show the arrival. The
+refused unit was never journaled, so it runs now with its own reference:
 
 ```sh
-python3 "$caller" run shift.jsonl engagement.pass.toml shift-2/unit-2 --rehearsal \
+python3 "$caller" run shift.jsonl engagement.pass.toml shift-2/unit-1 --rehearsal \
     --to 192.0.2.10:443/tcp@app.example.org --charge requests=1 --charge bytes=1 --duration 5
 ```
 
 ```text
-shift-2/unit-2: debit seq 4 verified, unit sent, completion recorded
+shift-2/unit-1: debit seq 4 verified, unit sent, completion recorded
 ```

@@ -167,6 +167,21 @@ pub enum Error {
         /// What differs.
         detail: String,
     },
+    /// The ledger has entries, but there is no witness for it in this state
+    /// directory and no sign that one was lost here: it was copied or moved
+    /// here from another machine, account or state directory. Nothing is
+    /// recorded on it until `hallpass adopt` records its arrival.
+    #[error("{}", unwitnessed_message(path, pass, pass_id, *seq))]
+    LedgerUnwitnessed {
+        /// The ledger file.
+        path: PathBuf,
+        /// The pass file.
+        pass: PathBuf,
+        /// The pass id.
+        pass_id: String,
+        /// The ledger's last logical sequence (more than 0).
+        seq: u64,
+    },
     /// The witness cannot be read or written, so a spend cannot be checked
     /// against it.
     #[error(
@@ -240,6 +255,24 @@ pub enum Error {
 /// The stop condition of a missing ledger: it may have been moved to
 /// another account on purpose. The short forms always keep it.
 pub const MOVED_ON_PURPOSE: &str = "If the ledger was moved to another account on purpose, do not adopt or spend here: that account now holds the count.";
+
+/// The stop condition of a ledger that arrived without its witness: a copy
+/// still in use elsewhere. The short forms always keep it.
+pub const COPY_IN_USE: &str = "If a copy is still spent on elsewhere, do not adopt or spend here: two copies are two budgets for one approval.";
+
+/// The message for [`Error::LedgerUnwitnessed`].
+fn unwitnessed_message(
+    path: &std::path::Path,
+    pass: &std::path::Path,
+    id: &str,
+    seq: u64,
+) -> String {
+    format!(
+        "the ledger {} for pass `{id}` has entries (last logical sequence {seq}) but no witness in this state directory: it was copied or moved here. hallpass cannot tell whether it is the whole history, so nothing is recorded on it until it is adopted. If it is the whole history, run `hallpass adopt {} --preview`, then adopt with a reason and the token. {COPY_IN_USE} {MOVED_ON_PURPOSE}",
+        path.display(),
+        pass.display()
+    )
+}
 
 /// The message for [`Error::LedgerClockMix`].
 fn clock_mix_message(path: &std::path::Path, seq: u64, rehearsal: bool) -> String {
@@ -322,6 +355,16 @@ impl Error {
                 format!(
                     "{}. This command only reads and changed nothing; run `hallpass status` on the pass to see how to recover",
                     &text[..from]
+                )
+            }
+            Self::LedgerUnwitnessed { pass, .. } => {
+                let from = text
+                    .find(" If it is the whole history")
+                    .unwrap_or(text.len());
+                format!(
+                    "{} {COPY_IN_USE} This command only reads and changed nothing; run `hallpass doctor {}`, which names the safe step.",
+                    &text[..from],
+                    shell_word(&pass.display().to_string())
                 )
             }
             Self::LedgerCorrupt { .. } => {
@@ -411,6 +454,17 @@ impl Error {
             Self::LedgerChanged { pass, .. } => (
                 "the ledger was changed outside hallpass, so its count is not trusted".into(),
                 doctor(pass),
+            ),
+            Self::LedgerUnwitnessed { pass, .. } => (
+                "the ledger has entries but no witness here, so nothing is recorded until it is adopted".into(),
+                if read_only {
+                    doctor(pass)
+                } else {
+                    Some(format!(
+                        "run `hallpass adopt {} --preview`, which records nothing",
+                        shell_word(&pass.display().to_string())
+                    ))
+                },
             ),
             Self::LedgerMissing(m) => (
                 "the ledger is missing, but the witness says spends were recorded".into(),
@@ -610,6 +664,7 @@ impl Error {
             Self::LedgerMissing(_) => "ledger-missing",
             Self::LedgerElsewhere(_) => "ledger-elsewhere",
             Self::LedgerChanged { .. } => "ledger-changed",
+            Self::LedgerUnwitnessed { .. } => "ledger-unwitnessed",
             Self::WitnessUnavailable { .. } => "witness-unavailable",
             Self::WitnessNotUpdated { .. } => "witness-not-updated",
             Self::Exists { .. } => "exists",
@@ -799,7 +854,7 @@ fn pass_of(ledger: &std::path::Path) -> PathBuf {
 }
 
 /// A word as a shell would need it typed, for a command in a next step.
-fn shell_word(word: &str) -> String {
+pub fn shell_word(word: &str) -> String {
     let plain = !word.is_empty()
         && word
             .chars()
@@ -1118,6 +1173,16 @@ mod tests {
         };
         assert!(changed.to_string().contains("hallpass adopt"));
         assert!(!changed.read_only_message().contains("adopt"));
+        let unwitnessed = Error::LedgerUnwitnessed {
+            path: "p.toml.ledger".into(),
+            pass: "p.toml".into(),
+            pass_id: "a".into(),
+            seq: 3,
+        };
+        assert!(unwitnessed.to_string().contains("hallpass adopt"));
+        let text = unwitnessed.read_only_message();
+        assert!(!text.contains("hallpass adopt"), "{text}");
+        assert!(text.contains(COPY_IN_USE), "{text}");
         let damaged = Error::WitnessUnavailable {
             pass_id: "a".into(),
             dir: None,
@@ -1159,11 +1224,19 @@ mod tests {
                 }
                 if let Some(next) = &summary.next {
                     assert!(next.len() < 140, "{next}");
-                    assert!(!next.contains("adopt"), "{next}");
+                    // Only a ledger that arrived without its witness names
+                    // the adoption preview, which records nothing, and only
+                    // in a command that writes.
+                    if read_only || error.code() != "ledger-unwitnessed" {
+                        assert!(!next.contains("adopt"), "{next}");
+                    } else {
+                        assert!(next.contains("--preview`, which records nothing"), "{next}");
+                    }
                 }
             }
         }
         for code in [
+            "ledger-unwitnessed",
             "ledger-clock-mix",
             "ledger-changed",
             "ledger-missing",
@@ -1276,6 +1349,12 @@ mod tests {
             Error::Invalid {
                 path: path.clone(),
                 problems: Vec::new(),
+            },
+            Error::LedgerUnwitnessed {
+                path: "p.toml.ledger".into(),
+                pass: path.clone(),
+                pass_id: "a".into(),
+                seq: 3,
             },
             Error::LedgerClockMix {
                 path: "p.toml.ledger".into(),

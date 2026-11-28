@@ -54,6 +54,7 @@ mod evidence_manifest;
 mod reference;
 mod repair;
 pub mod scenario;
+mod unwitnessed;
 mod written;
 pub use checkpoint::{
     CheckpointCover, CheckpointGap, MAX_CHECKPOINT_BYTES, compare_checkpoint, read_checkpoint,
@@ -1887,22 +1888,17 @@ fn not_checked_reason(e: &Error) -> String {
     }
 }
 
-/// Warnings for a comparison that did not fail. `writing` is true when the
-/// caller is about to record (or has recorded) a new witness.
+/// Warnings for a comparison that did not fail, for a ledger with `seq`
+/// logical entries beside the pass file `pass`.
 fn warnings(
     status: &WitnessStatus,
     moved: Option<&String>,
-    pass_id: &str,
-    writing: bool,
+    (pass_id, pass): (&str, &Path),
+    seq: u64,
 ) -> Vec<String> {
     let mut out = Vec::new();
     match status {
-        WitnessStatus::Missing if writing => out.push(format!(
-            "there was no witness for pass `{pass_id}` (a pass brought from another machine, user or state directory?); one is recorded now, so from here on a lost or rewound ledger is noticed"
-        )),
-        WitnessStatus::Missing => out.push(format!(
-            "there is no witness for pass `{pass_id}` (a pass brought from another machine, user or state directory?); an allowed spend records one, and so does a spend refused by the pass itself (a ceiling, a destination, the dates); a spend that --require-new-ref refuses for want of a witness, and a --dry-run preview, record none. Until one is recorded, a lost or rewound ledger would not be noticed"
-        )),
+        WitnessStatus::Missing => out.push(unwitnessed::warning(pass_id, pass, seq)),
         WitnessStatus::Extended { added } => out.push(format!(
             "the ledger extends the witness by {added} logical entries (a spend, debit batch, adoption or reference reconciliation stopped before updating the witness, or a hallpass that keeps none); they are counted"
         )),
@@ -2002,7 +1998,8 @@ fn visit_view(
             other => other?,
         },
     };
-    let mut warnings = warnings(&witness, moved.as_ref(), id, false);
+    let seq = parsed.as_ref().map_or(0, |p| p.seq);
+    let mut warnings = warnings(&witness, moved.as_ref(), (id, &loaded.path), seq);
     warnings.extend(crate::files::shared_directory_warning(&loaded.path));
     warnings.extend(crate::files::future_mtime_warning(&loaded.path));
     let exists = parsed.is_some();
@@ -2840,7 +2837,7 @@ pub fn spend_with_clock_in(
         &mut |_| Ok(()),
     )?;
     let id = locked.loaded.pass.id.clone();
-    let (here, warnings) = prepare_witness(pass_path, &locked, state, true)?;
+    let (here, warnings) = prepare_witness(pass_path, &locked, state)?;
     let now = clock();
     check_clock(now)?;
     let mut outcome = evaluate_spend(
@@ -3163,6 +3160,7 @@ fn visit_preview_snapshot(
     visit: &mut Visitor<'_>,
 ) -> Result<(LoadedPass, LedgerView), Error> {
     let (loaded, view) = visit_verified_snapshot(path, state, visit)?;
+    view.check_witnessed(path, &loaded.pass.id)?;
     check_preview_write_access(path, &view.path, view.exists, state, &loaded.pass.id)?;
     Ok((loaded, view))
 }
@@ -3187,11 +3185,17 @@ fn check_preview_write_access(
     Ok(())
 }
 
+/// Compare the locked ledger with its witness before a write, and record
+/// the witness when it is behind, moved or (for a ledger with no entries
+/// yet) missing.
+///
+/// # Errors
+/// As [`compare`], and [`Error::LedgerUnwitnessed`] for a ledger with
+/// entries and no witness: nothing is written until it is adopted.
 fn prepare_witness(
     pass_path: &Path,
     locked: &Locked,
     state: &StateDir,
-    anchor_unwitnessed: bool,
 ) -> Result<(String, Vec<String>), Error> {
     let id = &locked.loaded.pass.id;
     let here = ledger_identity(&locked.path);
@@ -3203,10 +3207,8 @@ fn prepare_witness(
         state,
         id,
     )?;
-    let preserve_unanchored =
-        !anchor_unwitnessed && status == WitnessStatus::Missing && locked.parsed.seq > 0;
-    let mut warnings = warnings(&status, moved.as_ref(), id, !preserve_unanchored);
-    if (locked.created || locked.parsed.seq == 0) && status == WitnessStatus::Missing {
+    let mut warnings = warnings(&status, moved.as_ref(), (id, pass_path), locked.parsed.seq);
+    if status == WitnessStatus::Missing {
         // This call started the ledger, or an earlier first spend left only
         // its header (the entry could not be written): it has no witness
         // because it holds nothing yet, not because it came from somewhere
@@ -3216,7 +3218,8 @@ fn prepare_witness(
     warnings.extend(crate::files::shared_directory_warning(pass_path));
     warnings.extend(crate::files::future_mtime_warning(pass_path));
     warnings.extend(state.observe_pass_file(&locked.loaded));
-    if !preserve_unanchored && (status != WitnessStatus::Matches || moved.is_some()) {
+    unwitnessed::check(pass_path, &locked.path, id, &status, locked.parsed.seq)?;
+    if status != WitnessStatus::Matches || moved.is_some() {
         state.write(
             id,
             &Witnessed {
@@ -5667,24 +5670,29 @@ mod tests {
     }
 
     #[test]
-    fn a_ledger_without_witness_is_accepted_with_a_warning() {
+    fn a_ledger_without_witness_is_refused_until_it_is_adopted() {
         let (dir, path, state) = setup();
         ok(&path, &state, "calls", 2);
         let elsewhere = StateDir::new(dir.path().join("other-machine"));
         let v = view(&path, &elsewhere).expect("read");
         assert_eq!(v.witness, WitnessStatus::Missing);
-        assert!(v.warnings[0].contains("an allowed spend records one"));
+        assert!(v.warnings[0].contains("refuse it as ledger-unwitnessed"));
         assert!(
             !dir.path().join("other-machine").exists(),
             "reading wrote nothing"
         );
-        // Refused spends record the witness too.
-        let out = spend_in(&path, &request("calls", 9), NOW, &elsewhere).expect("spend");
-        assert!(out.refusal.is_some());
-        assert!(out.warnings[0].contains("one is recorded now"));
+        // A spend, even one the pass would refuse, records nothing.
+        let before = fs::read(ledger_path(&path)).expect("read ledger");
+        for n in [1, 9] {
+            assert!(matches!(
+                spend_in(&path, &request("calls", n), NOW, &elsewhere),
+                Err(Error::LedgerUnwitnessed { seq: 1, .. })
+            ));
+        }
+        assert_eq!(fs::read(ledger_path(&path)).expect("read ledger"), before);
         assert_eq!(
             view(&path, &elsewhere).expect("read").witness,
-            WitnessStatus::Matches
+            WitnessStatus::Missing
         );
         // An explicit adoption is possible too, and carries nothing.
         let third = StateDir::new(dir.path().join("third"));

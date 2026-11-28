@@ -4,7 +4,8 @@
 //! adoption that kept the ledger as it stood loses no reference, so the
 //! guard checks new references again. An adoption that accepted a ledger
 //! without lines hallpass had recorded keeps every new reference
-//! inconclusive.
+//! inconclusive. A ledger with entries and no witness is refused as
+//! `ledger-unwitnessed`, guard or not, until it is adopted (bn-2t02).
 
 use std::{
     fs,
@@ -128,6 +129,19 @@ fn assert_duplicate(cmd: &mut Command, reference: &str, sequences: &[u64]) {
     assert_eq!(value["reference_evidence"]["sequences"], json!(sequences));
 }
 
+/// Refused before the guard: the ledger has entries and no witness here.
+/// Returns the message.
+fn unwitnessed(cmd: &mut Command) -> String {
+    let value = reply(&cmd.output().expect("spend"), 1);
+    assert_eq!(value["command"], "spend");
+    assert_eq!(value["error"]["code"], "ledger-unwitnessed", "{value}");
+    assert_eq!(value["error"]["recording"], "not-recorded", "{value}");
+    value["error"]["message"]
+        .as_str()
+        .expect("message")
+        .to_owned()
+}
+
 /// Refused as inconclusive with empty match details; returns the message.
 fn inconclusive(cmd: &mut Command, reference: &str) -> String {
     let value = reply(&cmd.output().expect("spend"), 2);
@@ -156,19 +170,23 @@ fn a_moved_ledger_adopted_as_it_stands_checks_new_references_again() {
     recorded(&mut first.guarded("unit-2"), 2);
 
     // The engagement moves to another machine: a state directory with no
-    // witness for this pass. The guard cannot tell a complete ledger from a
-    // partial copy, refuses, records no witness, and names the way out.
+    // witness for this pass. hallpass cannot tell a complete ledger from a
+    // partial copy, refuses every spend, records no witness, and names the
+    // way out.
     let moved = first.copy_to(root.path().join("field"), root.path().join("field-state"));
     let before = fs::read(moved.ledger()).expect("ledger");
-    for flags in [&["--dry-run"][..], &[], &[]] {
-        let message = inconclusive(moved.guarded("unit-3").args(flags), "unit-3");
-        assert!(message.contains("no local witness"), "{message}");
-        let adopt = format!("run `hallpass adopt {} --reason", moved.pass().display());
+    for (reference, flags) in [
+        ("unit-3", &["--dry-run"][..]),
+        ("unit-3", &[]),
+        ("unit-1", &[]),
+    ] {
+        let message = unwitnessed(moved.guarded(reference).args(flags));
+        let adopt = format!("run `hallpass adopt {} --preview`", moved.pass().display());
         assert!(message.contains(&adopt), "{message}");
+        assert!(message.contains("two budgets"), "{message}");
         assert_eq!(fs::read(moved.ledger()).expect("ledger"), before);
         assert!(!moved.witness().exists());
     }
-    assert_duplicate(&mut moved.guarded("unit-1"), "unit-1", &[1]);
 
     let adopted = moved.adopt("moved with the pass from the lab");
     assert_eq!(adopted["case"], "no-witness");
@@ -193,7 +211,7 @@ fn a_moved_ledger_adopted_as_it_stands_checks_new_references_again() {
 
     // A second move and adoption lose nothing either.
     let again = moved.copy_to(root.path().join("office"), root.path().join("office-state"));
-    inconclusive(&mut again.guarded("unit-4"), "unit-4");
+    unwitnessed(&mut again.guarded("unit-4"));
     assert_eq!(again.adopt("moved back to the office")["seq"], 5);
     recorded(&mut again.guarded("unit-4"), 6);
     assert_duplicate(&mut again.guarded("unit-3"), "unit-3", &[4]);
@@ -258,11 +276,13 @@ fn adopting_a_changed_ledger_that_carried_nothing_keeps_new_references_inconclus
     let here = Engagement::new(root.path().join("here"), root.path().join("here-state"));
     recorded(&mut here.guarded("unit-1"), 1);
 
-    // A copy goes its own way elsewhere and spends more.
+    // A copy is adopted elsewhere (a second budget), goes its own way and
+    // spends more.
     let there = here.copy_to(root.path().join("there"), root.path().join("there-state"));
+    assert_eq!(there.adopt("a copy for the other site")["seq"], 2);
     let mut more = there.command("spend");
     more.args(["calls", "--n", "5", "--to", TO]);
-    recorded(&mut more, 2);
+    recorded(&mut more, 3);
     recorded(&mut here.guarded("unit-2"), 2);
 
     // The copy replaces this ledger. It does not hold the witnessed line
@@ -278,7 +298,7 @@ fn adopting_a_changed_ledger_that_carried_nothing_keeps_new_references_inconclus
     inconclusive(&mut here.guarded("unit-2"), "unit-2");
     let message = inconclusive(&mut here.guarded("unit-3"), "unit-3");
     assert!(
-        message.contains("the adoption at ledger sequence 3"),
+        message.contains("the adoption at ledger sequence 4"),
         "{message}"
     );
     assert_duplicate(&mut here.guarded("unit-1"), "unit-1", &[1]);
@@ -330,7 +350,7 @@ fn a_preview_and_a_spend_agree_on_an_unwitnessed_ledger_of_adoptions_only() {
     fs::remove_file(e.witness()).expect("a fresh state directory");
     fs::remove_file(e.witness().with_extension("recorded")).expect("and its copy");
     for flags in [&["--dry-run"][..], &[]] {
-        inconclusive(e.guarded("unit-1").args(flags), "unit-1");
+        unwitnessed(e.guarded("unit-1").args(flags));
     }
 }
 
@@ -376,8 +396,9 @@ fn the_reference_caller_sends_again_after_a_moved_ledger_is_adopted() {
             .output()
             .expect("run the reference caller");
         let stdout = String::from_utf8_lossy(&out.stdout).into_owned();
-        eprintln!("{args:?}\n{stdout}{}", String::from_utf8_lossy(&out.stderr));
-        (out.status.code(), stdout)
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        eprintln!("{args:?}\n{stdout}{stderr}");
+        (out.status.code(), format!("{stdout}{stderr}"))
     };
     let unit = |home: &str, reference: &str| {
         caller(
@@ -402,11 +423,12 @@ fn the_reference_caller_sends_again_after_a_moved_ledger_is_adopted() {
     );
     assert_eq!(unit("lab-home", "unit-1").0, Some(0));
 
-    let (code, stdout) = unit("field-home", "unit-2");
-    assert_eq!(code, Some(2));
+    // Its preflight (`permits`) stops it before anything is journaled.
+    let (code, output) = unit("field-home", "unit-2");
+    assert_eq!(code, Some(1), "{output}");
     assert!(
-        stdout.contains("refused reference-inconclusive"),
-        "{stdout}"
+        output.contains("hallpass error (ledger-unwitnessed)"),
+        "{output}"
     );
     assert!(!field.witness().exists());
 

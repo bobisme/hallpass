@@ -1275,7 +1275,7 @@ fn a_pass_moved_without_its_ledger_is_refused_and_with_it_accepted() {
 }
 
 #[test]
-fn a_pass_from_another_machine_is_accepted_with_a_warning() {
+fn a_pass_from_another_machine_is_refused_until_it_is_adopted() {
     let first = Case::new();
     let file = first.pass("p.toml", PASS);
     assert_eq!(spend(&file, "calls", NOW).0, 0);
@@ -1295,15 +1295,15 @@ fn a_pass_from_another_machine_is_accepted_with_a_warning() {
     assert!(
         String::from_utf8_lossy(&text.stderr).contains("hallpass: warning: there is no witness")
     );
-    assert!(String::from_utf8_lossy(&text.stdout).contains("NO WITNESS yet"));
+    assert!(String::from_utf8_lossy(&text.stdout).contains("NO WITNESS here"));
     let (rc, out) = spend(&file, "calls", NOW);
+    assert_eq!(rc, 1, "{out}");
+    assert_eq!(out["error"]["code"], "ledger-unwitnessed");
+    assert_eq!(out["error"]["recording"], "not-recorded");
+    let (rc, out) = json(&["adopt", s(&file), "--reason", "moved here"], Some(NOW));
     assert_eq!(rc, 0, "{out}");
-    assert!(
-        out["warnings"][0]
-            .as_str()
-            .expect("w")
-            .contains("one is recorded now")
-    );
+    assert_eq!(out["case"], "no-witness");
+    assert_eq!(spend(&file, "calls", NOW).0, 0);
     let (_, out) = json(&["status", s(&file)], Some(NOW));
     assert_eq!(out["ledger"]["witness"], "matches");
 }
@@ -2263,10 +2263,17 @@ fn read_only_witness_policies_match_the_caller_contract() {
     let bytes = fs::read(&witness).expect("known witness");
     fs::remove_file(&witness).expect("remove witness from fixture");
     fs::remove_file(witness.with_extension("recorded")).expect("and its copy");
-    for query in [&permits[..], &status, &ledger, &preview] {
+    // A ledger with entries and no witness: the readers answer with a
+    // warning, and the preflights refuse it as a spend does.
+    for query in [&status[..], &ledger] {
         let (rc, reply) = json(query, Some(NOW));
         assert_eq!(rc, 0, "{reply}");
         assert!(reply["warnings"].get(0).is_some());
+    }
+    for query in [&permits[..], &preview, &spend] {
+        let (rc, reply) = json(query, Some(NOW));
+        assert_eq!(rc, 1, "{reply}");
+        assert_eq!(reply["error"]["code"], "ledger-unwitnessed");
     }
     assert!(!witness.exists());
     fs::write(&witness, b"invalid").expect("damaged witness fixture");

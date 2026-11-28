@@ -488,7 +488,7 @@ pub fn reconcile_references(
             "the latest adoption that may have lost lines is at ledger sequence {latest}, not {adoption}. List every caller reference that may be in lines lost before it, and name it with --adoption {latest}"
         )));
     }
-    let (here, warnings) = prepare_witness(pass_path, &locked, state, false)?;
+    let (here, warnings) = prepare_witness(pass_path, &locked, state)?;
     let line = ReconcileLine {
         seq: locked.parsed.seq + 1,
         time: rfc3339(now),

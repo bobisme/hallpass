@@ -311,13 +311,11 @@ fn a_copy_with_no_witness_states_the_two_budgets_caveat_and_the_stop() {
             "--require-new-ref",
         ],
     );
-    assert_eq!(code, 2, "{text}");
+    // Refused before the guard is reached, as ledger-unwitnessed (bn-2t02).
+    assert_eq!(code, 1, "{text}");
+    assert!(text.contains("ledger-unwitnessed"), "{text}");
     assert!(
-        text.contains("cannot establish that the caller reference is new"),
-        "{text}"
-    );
-    assert!(
-        text.contains("A copy still in use elsewhere means two budgets."),
+        text.contains("two copies are two budgets for one approval."),
         "{text}"
     );
     assert!(

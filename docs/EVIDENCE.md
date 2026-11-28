@@ -64,12 +64,13 @@ and your execution record. If another worker submits the same guarded
 reference, the repeat exits 2 with `refusal.code=duplicate-reference` and
 `seq: null`. Read `reference_evidence.sequences` for up to 64 historical
 matches and use `receipt` to compare the recorded charges and targets. The
-repeat provides no permission to send. An absent reference returns
-`reference-inconclusive` in a history with events but no local witness, or
-with an adoption that may have lost lines (it records a previous witness of
-at least one line, or carries totals) and no reference reconciliation after
-it. For a complete ledger without a witness, `hallpass adopt` records one
-and the guard checks references again. After an adoption that lost lines,
+repeat provides no permission to send. A history with events but no local witness is refused before the guard,
+as `ledger-unwitnessed` (an error, exit 1), for every reference. An absent
+reference returns `reference-inconclusive` after an adoption that may have
+lost lines (it records a previous witness of at least one line, or carries
+totals) and no reference reconciliation after it. For a complete ledger
+without a witness, `hallpass adopt` records its arrival and a witness, and
+the guard checks references again. After an adoption that lost lines,
 list every reference your run records used on the pass and record the list
 with `hallpass reconcile-references FILE --adoption SEQ --references LIST
 --reason TEXT`: a listed reference is then a duplicate, with
@@ -162,8 +163,10 @@ against the copy:
   starts a new ledger that carries the copy's totals.
 
 A state directory where the pass was only checked (`permits`, `status`, a
-guarded spend refused for want of a witness) holds `<pass id>.pass-file` and
-`<pass id>.lock` but no copy, so a ledger there is still an arrival. A copy
+spend refused as `ledger-unwitnessed`) holds `<pass id>.pass-file` and
+`<pass id>.lock` but no copy, so a ledger there is still an arrival: every
+spend on it is refused as `ledger-unwitnessed` until `hallpass adopt`
+records the arrival as an adoption line. A copy
 that does not read as one (damaged, or for another pass id) is ignored. A
 state directory last written by an earlier release has no copy until the
 next write of the witness.
