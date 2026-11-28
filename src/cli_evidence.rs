@@ -171,7 +171,10 @@ fn gap_meaning(reason: &str) -> &'static str {
             "decided under a revision after a later revision of this pass had been used, so older approved bytes were put back over newer ones; if the owner meant to return to them, have the owner sign a new revision (with a new reference, for example) and record it with verify-approval --archive"
         }
         "revoked-revision-archived" => {
-            "recorded at or after the time the archive recorded a signed revision of this pass with revoked = true, under a revision archived before it, so work went on after the owner withdrew the pass; stop work under it, and if the owner approves again, have the owner sign a new revision and record it with verify-approval --archive"
+            "recorded at or after the time a signed revision of this pass with revoked = true first entered the archive, under a revision whose bytes entered the archive before it, so work went on after the owner withdrew the pass; stop work under it, and if the owner approves again, have the owner sign a new revision and record it with verify-approval --archive"
+        }
+        "superseded-revision-archived" => {
+            "recorded after the time another revision of this pass that the owner signed first entered the archive, under a revision that entered it before, so work went on under bytes the owner had replaced; install the newest revision before you archive it, or archive it when you install it"
         }
         "targets-unrecorded" => {
             "the line keeps no target; spend with --to and --record-target to keep endpoint evidence"
@@ -227,6 +230,12 @@ fn gaps_text(
             let why = match (&row.revoked_by, &row.revoked_at) {
                 (Some(revocation), Some(at)) => {
                     format!("{why}. Revoked by {revocation}, archived at {at}")
+                }
+                _ => why,
+            };
+            let why = match (&row.superseded_by, &row.superseded_at) {
+                (Some(newer), Some(at)) => {
+                    format!("{why}. Superseded by {newer}, archived at {at}")
                 }
                 _ => why,
             };

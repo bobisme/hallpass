@@ -902,10 +902,14 @@ publishes nothing.
 An older signature still verifies after the owner signs a newer revision, so
 a live check pinned to a digest accepts older signed bytes when they are put
 back and pinned again. The audits catch it: work under older bytes after a
-newer revision was used is a `revision-reused` gap. When the owner revokes a
+newer revision was used is a `revision-reused` gap, and work under older
+bytes after a newer signed revision entered the archive is a
+`superseded-revision-archived` gap. Archive a revision when you install it.
+When the owner revokes a
 signed pass, have the owner sign the revoked revision too, and record it with
 `verify-approval --archive`. Work recorded after that, under a revision
-archived before it, is then a `revoked-revision-archived` gap
+whose bytes entered the archive before it, is then a
+`revoked-revision-archived` gap
 ([Revocations in the archive](EVIDENCE.md#revocations-in-the-archive)).
 
 To renew or extend an approval, see

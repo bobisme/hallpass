@@ -289,6 +289,12 @@ pub struct GapDigest {
     pub revoked_by: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub revoked_at: Option<String>,
+    /// For a `superseded-revision-archived` gap only: the later signed
+    /// revision in the archive, and when it first entered the archive.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub superseded_by: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub superseded_at: Option<String>,
     #[serde(skip)]
     key: Digest,
 }
@@ -542,6 +548,8 @@ pub(super) fn record_revision_gap<'g>(
             later_first_seq: None,
             revoked_by: None,
             revoked_at: None,
+            superseded_by: None,
+            superseded_at: None,
             key: digest,
         });
         group.digests.len() - 1
@@ -686,6 +694,9 @@ struct Used {
     approval: Approval,
     /// The instant its signature was verified as of, once it was.
     verify_time: Option<OffsetDateTime>,
+    /// When its bytes first entered the archive, to the second. None when
+    /// they are not archived.
+    entered: Option<OffsetDateTime>,
 }
 
 /// The provenance of every revision the ledger used, read once per digest
@@ -696,16 +707,18 @@ pub(super) struct RevisionTracker<'a, 'r> {
     index: HashMap<Digest, usize>,
     used: Vec<Used>,
     reverify: Option<Reverify<'r>>,
-    /// The signed revocations of the pass in the archive.
-    revocations: Vec<order::Revocation>,
-    /// The `revision-reused` and `revoked-revision-archived` gaps.
+    /// The revisions of the pass in the archive that the order gaps are
+    /// about.
+    order: order::Order,
+    /// The `revision-reused`, `revoked-revision-archived` and
+    /// `superseded-revision-archived` gaps.
     order_gaps: BTreeMap<&'static str, EvidenceGap>,
     warnings: Vec<String>,
 }
 
 impl<'a, 'r> RevisionTracker<'a, 'r> {
     /// Track the revisions of pass `id`. Call this before the ledger lock is
-    /// taken: it reads the archive for signed revocations of the pass, and
+    /// taken: it reads the archive for the signed revisions of the pass, and
     /// with [`Reverify`] verifies their signatures.
     pub(super) fn new(
         directory: &'a Path,
@@ -713,13 +726,13 @@ impl<'a, 'r> RevisionTracker<'a, 'r> {
         mut reverify: Option<Reverify<'r>>,
     ) -> Result<Self, Error> {
         let mut warnings = Vec::new();
-        let revocations = order::revocations(directory, id, reverify.as_mut(), &mut warnings)?;
+        let order = order::scan(directory, id, reverify.as_mut(), &mut warnings)?;
         Ok(Self {
             directory,
             index: HashMap::new(),
             used: Vec::new(),
             reverify,
-            revocations,
+            order,
             order_gaps: BTreeMap::new(),
             warnings,
         })
@@ -737,7 +750,7 @@ impl<'a, 'r> RevisionTracker<'a, 'r> {
         let i = if let Some(&i) = self.index.get(&digest) {
             i
         } else {
-            let approval = self.read(digest)?;
+            let (approval, entered) = self.read(digest)?;
             self.used.push(Used {
                 digest,
                 first_seq: seq,
@@ -747,6 +760,7 @@ impl<'a, 'r> RevisionTracker<'a, 'r> {
                 sequences: Vec::new(),
                 approval,
                 verify_time: None,
+                entered,
             });
             self.index.insert(digest, self.used.len() - 1);
             self.used.len() - 1
@@ -761,7 +775,7 @@ impl<'a, 'r> RevisionTracker<'a, 'r> {
             &mut self.order_gaps,
             &self.used,
             i,
-            &self.revocations,
+            &mut self.order,
             seq,
             time,
         );
@@ -771,11 +785,18 @@ impl<'a, 'r> RevisionTracker<'a, 'r> {
     /// The archive's provenance of `digest`. With [`Reverify`], a revision
     /// with a signature record keeps the bytes and the signature as this one
     /// read found them, so that what is verified later is what was read.
-    fn read(&self, digest: Digest) -> Result<Approval, Error> {
+    /// With it, when the bytes first entered the archive.
+    fn read(&mut self, digest: Digest) -> Result<(Approval, Option<OffsetDateTime>), Error> {
         let Some(revision) = read_revision(self.directory, digest)? else {
-            return Ok(Approval::Missing);
+            return Ok((Approval::Missing, None));
         };
-        Ok(match revision.signed {
+        let entered = order::entered(
+            self.directory,
+            digest,
+            revision.signed.as_ref().map(|(r, _)| r),
+            &mut self.warnings,
+        )?;
+        let approval = match revision.signed {
             None => Approval::Unsigned,
             Some((record, signature)) if self.reverify.is_some() => Approval::Pending(
                 record,
@@ -785,7 +806,8 @@ impl<'a, 'r> RevisionTracker<'a, 'r> {
                 },
             ),
             Some((record, _)) => Approval::Recorded(record),
-        })
+        };
+        Ok((approval, Some(entered)))
     }
 
     /// Call this after the ledger lock is released. Verify each pending
@@ -821,7 +843,15 @@ impl<'a, 'r> RevisionTracker<'a, 'r> {
             }
         }
         approval_gaps(&self.used, gaps);
+        order::superseded_gaps(
+            &mut self.order,
+            &self.used,
+            &self.index,
+            self.reverify.as_mut(),
+            &mut self.order_gaps,
+        )?;
         gaps.append(&mut self.order_gaps);
+        order::ignored_warnings(&self.order, &mut self.warnings);
         warnings.append(&mut self.warnings);
         let signatures = self
             .reverify
@@ -979,6 +1009,8 @@ fn approval_gap(rows: &[&Used]) -> EvidenceGap {
                 later_first_seq: None,
                 revoked_by: None,
                 revoked_at: None,
+                superseded_by: None,
+                superseded_at: None,
                 key: used.digest,
             })
             .collect(),
@@ -1728,6 +1760,7 @@ mod gap_tests {
                     sequences: Vec::new(),
                     approval: approval(n, kind),
                     verify_time: None,
+                    entered: None,
                 });
                 used.len() - 1
             });

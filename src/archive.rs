@@ -4,6 +4,9 @@
 //! An archive directory holds, per pass digest `D`:
 //!
 //! - `D`: the exact pass bytes (`archive` and `verify-approval --archive`);
+//! - `D.entry`: a one-line JSON record of when the bytes first entered the
+//!   archive (`archive` and `verify-approval --archive`; an archive that an
+//!   older hallpass wrote may lack it);
 //! - `D.sig`: the detached signature that verified over them, and
 //!   `D.approval`: a one-line JSON record of that verification (only
 //!   `verify-approval --archive` writes these two).
@@ -121,6 +124,136 @@ fn record_path(dir: &Path, digest: Digest) -> PathBuf {
     dir.join(format!("{digest}.approval"))
 }
 
+/// Where the archive keeps when the bytes of `digest` first entered it
+/// (`DIGEST.entry`).
+fn entry_path(dir: &Path, digest: Digest) -> PathBuf {
+    dir.join(format!("{digest}.entry"))
+}
+
+/// The version of an entry record.
+const ENTRY_VERSION: u32 = 1;
+
+/// The on-disk form of an entry record, one JSON line.
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct EntryFile {
+    version: u32,
+    digest: String,
+    /// RFC 3339, UTC, to the second.
+    archived_at: String,
+}
+
+/// `time` to the second, earlier when it has a fraction.
+fn to_second(time: OffsetDateTime) -> OffsetDateTime {
+    time.replace_nanosecond(0).unwrap_or(time)
+}
+
+fn modified(path: &Path) -> Result<OffsetDateTime, Error> {
+    fs::symlink_metadata(path)
+        .and_then(|m| m.modified())
+        .map(OffsetDateTime::from)
+        .map_err(|e| Error::io(path, &e))
+}
+
+/// Record when the bytes of `digest`, already archived, first entered the
+/// archive: the modification time of the bytes file, which is written once,
+/// or now when that is later. An entry record is never replaced, so bytes
+/// archived again keep the time they first entered.
+fn record_entry(dir: &Path, digest: Digest) -> Result<(), Error> {
+    let path = entry_path(dir, digest);
+    if present(&path)? {
+        return Ok(());
+    }
+    let at = to_second(modified(&destination(dir, digest))?.min(OffsetDateTime::now_utc()));
+    let mut line = serde_json::to_vec(&EntryFile {
+        version: ENTRY_VERSION,
+        digest: digest.to_string(),
+        archived_at: at
+            .format(&Rfc3339)
+            .map_err(|e| Error::Usage(format!("cannot encode the entry time: {e}")))?,
+    })
+    .map_err(|e| Error::Usage(format!("cannot encode the entry record: {e}")))?;
+    line.push(b'\n');
+    // Another run may have written it first; its time is as good.
+    publish(dir, &path, &line, || Ok(Vec::new()))?;
+    Ok(())
+}
+
+/// When the archive says the bytes of `digest` first entered it, from
+/// `DIGEST.entry`. None when there is no entry record, as in an archive an
+/// older hallpass wrote.
+///
+/// # Errors
+/// If the record is insecure, unreadable or damaged.
+fn entry_time(dir: &Path, digest: Digest) -> Result<Option<OffsetDateTime>, Error> {
+    let path = entry_path(dir, digest);
+    if !present(&path)? {
+        return Ok(None);
+    }
+    let raw = read_private(
+        &path,
+        MAX_SIGNATURE_BYTES,
+        "check that archive wrote this entry record",
+    )?;
+    let damaged = |why: &str| {
+        Error::ArchiveCorrupt(format!(
+            "entry record {} is damaged ({why}); restore it from a copy, or remove it",
+            path.display()
+        ))
+    };
+    let record: EntryFile = serde_json::from_slice(&raw).map_err(|e| damaged(&e.to_string()))?;
+    if record.version != ENTRY_VERSION {
+        return Err(damaged(&format!("unknown version {}", record.version)));
+    }
+    if record.digest.parse::<Digest>().ok() != Some(digest) {
+        return Err(damaged("it names another digest"));
+    }
+    OffsetDateTime::parse(&record.archived_at, &Rfc3339)
+        .map(Some)
+        .map_err(|_| damaged("`archived_at` is not an RFC 3339 time"))
+}
+
+/// When the bytes of an archived revision first entered the archive, as far
+/// as the archive shows.
+pub struct FirstEntry {
+    /// To the second: the earliest of the time in `DIGEST.entry`, the
+    /// modification time of the bytes, and the `archived_at` of `record` (or
+    /// the modification time of `DIGEST.approval` for an older record
+    /// without one).
+    pub at: OffsetDateTime,
+    /// Why `DIGEST.entry` was left out, when it could not be read.
+    pub damaged: Option<Error>,
+}
+
+/// When the archived bytes of `digest`, with the signature record `record`
+/// when they have one, first entered the archive.
+///
+/// # Errors
+/// If a file time cannot be read.
+pub fn first_entry(
+    dir: &Path,
+    digest: Digest,
+    record: Option<&SignedApproval>,
+) -> Result<FirstEntry, Error> {
+    let mut at = modified(&destination(dir, digest))?;
+    let (recorded, damaged) = match entry_time(dir, digest) {
+        Ok(time) => (time, None),
+        Err(error) => (None, Some(error)),
+    };
+    if let Some(time) = recorded {
+        at = at.min(time);
+    }
+    match record.map(|r| r.archived_at) {
+        Some(Some(time)) => at = at.min(time),
+        Some(None) => at = at.min(modified(&record_path(dir, digest))?),
+        None => (),
+    }
+    Ok(FirstEntry {
+        at: to_second(at),
+        damaged,
+    })
+}
+
 fn present(path: &Path) -> Result<bool, Error> {
     match fs::symlink_metadata(path) {
         Ok(_) => Ok(true),
@@ -198,6 +331,7 @@ fn publish_bytes(bytes: &[u8], dir: &Path) -> Result<Digest, Error> {
     if publish(dir, &destination(dir, digest), bytes, || {
         retrieve_pass(dir, digest)
     })? {
+        record_entry(dir, digest)?;
         Ok(digest)
     } else {
         Err(Error::Usage(

@@ -483,7 +483,7 @@ fn verify_approval_records_the_inputs_it_verified_when_they_change_during_verifi
         Digest::of(&fs::read(env.path("trust")).expect("trust")),
         trust
     );
-    assert_eq!(fs::read_dir(env.path("arch")).expect("archive").count(), 3);
+    assert_eq!(fs::read_dir(env.path("arch")).expect("archive").count(), 4);
 }
 
 #[test]
