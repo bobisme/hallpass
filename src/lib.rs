@@ -107,6 +107,7 @@ pub use ledger::{
 };
 pub use ledger::{BlankTail, drop_blank_tail, preview_drop_blank_tail};
 pub use ledger::{CheckpointCover, CheckpointGap, MAX_CHECKPOINT_BYTES};
+pub use ledger::{CheckpointPart, Contradiction};
 pub use ledger::{FinalNewline, preview_restore_final_newline, restore_final_newline};
 pub use ledger::{RehearsalTotals, adopt_guarded_rehearsal, preview_adopt_rehearsal};
 pub use ledger::{TornTail, drop_torn_tail, preview_drop_torn_tail};

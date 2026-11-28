@@ -1505,7 +1505,7 @@ fn analyze_ancestry(
         if !in_ancestry_pool(row) {
             continue;
         }
-        match inspect_candidate_checkpoints(&paths[i], &wanted) {
+        match inspect_candidate_checkpoints(&paths[i], None, &wanted) {
             Ok((parsed, hashes))
                 if row.tip.as_ref().is_some_and(|tip| {
                     tip.pass_id == parsed.pass_id

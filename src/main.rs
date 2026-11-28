@@ -712,6 +712,16 @@ fn more_text(command: &str, file: Option<&Path>) -> String {
 }
 
 fn error_output(command: &str, file: Option<&Path>, error: &Error) -> Output {
+    error_output_with(command, file, error, None)
+}
+
+/// [`error_output`] with the next step replaced by `next` when it is given.
+fn error_output_with(
+    command: &str,
+    file: Option<&Path>,
+    error: &Error,
+    next: Option<String>,
+) -> Output {
     let problems: &[Problem] = match error {
         Error::Invalid { problems, .. } => problems,
         _ => &[],
@@ -730,6 +740,7 @@ fn error_output(command: &str, file: Option<&Path>, error: &Error) -> Output {
     // nothing in a path can add a line.
     let read_only = !matches!(command, "spend" | "adopt" | "status");
     let summary = error.summary(read_only);
+    let next = next.or_else(|| summary.next.clone());
     let mut text = format!(
         "hallpass {command}: error: {}: {}\n",
         error.code(),
@@ -737,11 +748,10 @@ fn error_output(command: &str, file: Option<&Path>, error: &Error) -> Output {
     );
     // A short reply whose next step is doctor says there to add --verbose.
     let to_doctor = !readable::verbose()
-        && summary
-            .next
+        && next
             .as_deref()
             .is_some_and(|n| n.starts_with("run `hallpass doctor "));
-    if let Some(next) = &summary.next {
+    if let Some(next) = &next {
         let _ = writeln!(
             text,
             "Next: {}{}",
@@ -756,7 +766,7 @@ fn error_output(command: &str, file: Option<&Path>, error: &Error) -> Output {
     // Without --verbose: at most three bullets (a pass's problems are the
     // reply's data and are all listed), then where the full text is.
     let short = (!readable::verbose())
-        .then(|| cli_short::error(error, read_only, summary.next.as_deref(), &summary.detail));
+        .then(|| cli_short::error(error, read_only, next.as_deref(), &summary.detail));
     if let Some(short) = &short {
         for line in &short.bullets {
             text.push_str(&readable::prose(&safe_message(line), "  - ", "    "));
@@ -802,7 +812,7 @@ fn error_output(command: &str, file: Option<&Path>, error: &Error) -> Output {
                 "ledger": match error { Error::WitnessNotUpdated{path,..}|Error::AppendUncertain{path,..}|Error::AppendRolledBack{path,..}=>Some(path), _=>None },
                 "message": message,
                 "headline": summary.headline,
-                "next": summary.next,
+                "next": next,
                 "line": match error {
                     Error::LedgerCorrupt { line, .. } => Some(*line),
                     _ => None,
@@ -1640,7 +1650,10 @@ fn spend(args: &SpendArgs<'_>, clock: &Clock) -> Output {
     };
     let outcome = match answer {
         Ok(o) => o,
-        Err(e) => return error_output("spend", Some(file), &e),
+        Err(e) => {
+            let hint = cli_debit::order_hint("spend", args.unit);
+            return error_output_with("spend", Some(file), &e, hint);
+        }
     };
     let remaining = outcome.remaining();
     let asked = target.map(|t| {
@@ -1726,7 +1739,10 @@ fn debit_spend(
             clock.sample()
         }) {
             Ok(o) => o,
-            Err(e) => return error_output("spend", Some(file), &e),
+            Err(e) => {
+                let hint = cli_debit::order_hint("spend", args.unit);
+                return error_output_with("spend", Some(file), &e, hint);
+            }
         };
     let mut more = String::new();
     let (result, code, mut text) = match (&outcome.refusal, outcome.seq) {
@@ -2924,10 +2940,13 @@ fn verify_checkpoint(ledger: &Path, checkpoint: &Path) -> Output {
         .and_then(|checkpoint| hallpass::verify_checkpoint(ledger, &checkpoint));
     match result {
         Ok(status) => {
-            let (name, added, code) = match status {
-                hallpass::CheckpointStatus::Exact => ("exact", 0, 0),
-                hallpass::CheckpointStatus::Extended(n) => ("extended", n, 0),
-                _ => ("mismatch", 0, 2),
+            let (name, added, code) = match &status {
+                hallpass::CheckpointStatus::Exact => ("exact".to_owned(), 0, 0),
+                hallpass::CheckpointStatus::Extended(n) => ("extended".to_owned(), *n, 0),
+                hallpass::CheckpointStatus::Contradicted(c) => {
+                    (format!("{}-mismatch", c.part.name()), 0, 2)
+                }
+                _ => ("mismatch".to_owned(), 0, 2),
             };
             let relation = status.relation();
             let detail = if relation == name {
@@ -2935,12 +2954,22 @@ fn verify_checkpoint(ledger: &Path, checkpoint: &Path) -> Output {
             } else {
                 format!(", relation {relation}")
             };
+            let mut value = json!({"command": "verify-checkpoint", "result": name, "relation": relation, "added": added, "trust_input": "supplied-checkpoint"});
+            let mut text = format!(
+                "Checkpoint verification: {name}{detail} ({added} later entries). Trust input: supplied checkpoint.\n"
+            );
+            if let hallpass::CheckpointStatus::Contradicted(c) = &status {
+                let _ = writeln!(
+                    text,
+                    "The ledger contradicts the checkpoint: {}. Give the checkpoint exported from this ledger.",
+                    c.detail
+                );
+                value["contradiction"] = json!({"part": c.part.name(), "detail": c.detail});
+            }
             Output {
                 code,
-                text: format!(
-                    "Checkpoint verification: {name}{detail} ({added} later entries). Trust input: supplied checkpoint.\n"
-                ),
-                json: json!({"command": "verify-checkpoint", "result": name, "relation": relation, "added": added, "trust_input": "supplied-checkpoint"}),
+                text,
+                json: value,
             }
         }
         Err(e) => error_output("verify-checkpoint", Some(ledger), &e),

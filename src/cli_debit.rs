@@ -16,7 +16,7 @@ use serde::Serialize;
 use serde_json::{Value, json};
 
 use super::{
-    Clock, OK, Output, REFUSED, error_output, parse_targets, refusal_json, safe, targets_json,
+    Clock, OK, Output, REFUSED, error_output_with, parse_targets, refusal_json, safe, targets_json,
 };
 
 /// The warning on an allowed or previewed debit that checked no destination.
@@ -323,6 +323,23 @@ fn without_recording_note(mut refusal: Refusal) -> Refusal {
     refusal
 }
 
+/// The next step for a `FILE COUNTER` command whose FILE does not exist
+/// while COUNTER names an existing file and FILE is a counter name: the two
+/// arguments are in the wrong order. `command` is the command's name. A
+/// caller that has an error for the command says it with this step.
+pub fn order_hint(command: &str, unit: &DebitUnit) -> Option<String> {
+    let counter = unit.counter.as_deref()?;
+    let file = unit.file.to_str()?;
+    if unit.file.exists() || !Path::new(counter).is_file() || !hallpass::is_counter_name(file) {
+        return None;
+    }
+    Some(format!(
+        "arguments are FILE COUNTER: try `hallpass {command} {} {}`",
+        crate::cli_short::shell_word(counter),
+        crate::cli_short::shell_word(file)
+    ))
+}
+
 pub fn run_capacity(unit: &DebitUnit, clock: &Clock) -> Output {
     let file = &unit.file;
     let evaluate = || {
@@ -340,7 +357,10 @@ pub fn run_capacity(unit: &DebitUnit, clock: &Clock) -> Output {
     };
     let (outcome, targets) = match evaluate() {
         Ok(answer) => answer,
-        Err(e) => return error_output("capacity", Some(file), &e),
+        Err(e) => {
+            let hint = order_hint("capacity", unit);
+            return error_output_with("capacity", Some(file), &e, hint);
+        }
     };
     let mut json = json!({
         "command": "capacity",

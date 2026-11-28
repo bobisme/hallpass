@@ -699,8 +699,16 @@ above it.
 included), `latest` (the latest time on any line through it) and `anchors`
 (the hashes of some earlier lines, by sequence: the 16 just before it and
 those a power of two after the header or before it). The hash covers the
-line, and so the history before it; it does not cover `totals`, which are
-what the exporter wrote. `latest` and `anchors` let a later shorter ledger
+line, and so the history before it; it does not cover `totals`, `latest` or
+`anchors`, which are what the exporter wrote. For `exact` and `extended`,
+hallpass checks them against the ledger's own lines: the totals the ledger
+counts through the checkpointed line, the latest time through it, and the
+hash of each anchor line. Any one that differs is a contradiction. The
+result is `totals-mismatch`, `anchors-mismatch` or `latest-mismatch` (exit 2,
+relation `mismatch`), and the JSON reply's `contradiction` names the part.
+`doctor --checkpoint` blocks on it and `adopt --checkpoint` refuses it. A
+checkpoint without one of these parts is checked only for the parts it has.
+`latest` and `anchors` let a later shorter ledger
 be placed against the checkpointed history (see
 [After a restore](#after-a-restore)). A checkpoint from a hallpass before
 `totals`, `latest` or `anchors` were exported has none, and still verifies. Retain it
@@ -770,6 +778,7 @@ What doctor does with each relation:
 | `shorter` or `mismatch` | **blocked** `checkpoint-behind` | `adopt --checkpoint --preview`, below. |
 | `shorter` or `mismatch`, checkpoint without `totals` | **blocked** `checkpoint-behind` | Put back a copy that holds the line, or have the owner decide. |
 | `shorter` or `mismatch`, the lines the checkpoint proves its own count more than it records | **blocked** `checkpoint-fork` | Put back a copy that holds the line, or stop and have the owner decide: hallpass does not merge two histories. |
+| `exact`, `extended`, but `totals`, `anchors` or `latest` contradict the ledger (`totals-mismatch` and so on) | **blocked** `checkpoint-contradicted` | Give the checkpoint exported from this ledger; hallpass does not carry from it. |
 | `foreign` | **blocked** `checkpoint-foreign` | Give the checkpoint of this pass. |
 | `shorter` or `mismatch`, already adopted | finding `checkpoint-adopted` | Nothing more for the checkpoint. |
 
@@ -831,7 +840,9 @@ preview's carry with your run records before you adopt. hallpass refuses
 the adoption when the shared lines count more of a counter than the
 checkpoint records (counts only grow, so its totals do not belong to its
 line hashes), when the checkpoint
-records no totals, and for `exact` and `extended`.
+records no totals, when its totals, line hashes or latest time contradict
+the ledger's lines (`checkpoint-contradicted`), and for `exact` and
+`extended`.
 
 The receipts of the lost entries are gone, so the adoption may have lost
 caller references: from it on, a spend with `--require-new-ref` is refused

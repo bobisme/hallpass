@@ -58,6 +58,7 @@ mod written;
 pub use checkpoint::{
     CheckpointCover, CheckpointGap, MAX_CHECKPOINT_BYTES, compare_checkpoint, read_checkpoint,
 };
+pub use checkpoint::{CheckpointPart, Contradiction};
 pub use clock::with_test_clock;
 pub use debit::*;
 use debit::{DEBIT_BATCH_EVENT, DebitBatchLine, DebitLine, parse_debit, parse_debit_batch};
@@ -682,6 +683,9 @@ struct Parsed {
     /// The totals at the requested sequence, when the scan reached it: what
     /// a witness of that sequence must record.
     prefix_spent: Option<BTreeMap<String, u64>>,
+    /// The latest time on any line through the requested sequence, when the
+    /// scan reached it.
+    prefix_latest: Option<OffsetDateTime>,
     last_time: Option<OffsetDateTime>,
     /// The latest time on any line, and the first line that records it.
     latest: Option<(OffsetDateTime, u64)>,
@@ -975,6 +979,7 @@ fn scan_ledger(
         tail: Digest::of(&first),
         prefix: (requested == Some(0)).then(|| (0, Digest::of(&first))),
         prefix_spent: (requested == Some(0)).then(BTreeMap::new),
+        prefix_latest: None,
         last_time: None,
         latest: None,
         adoption_count: 0,
@@ -1100,6 +1105,7 @@ fn scan_ledger(
         if requested == Some(last_seq) {
             parsed.prefix = Some((last_seq, parsed.tail));
             parsed.prefix_spent = Some(parsed.tally.spent.clone());
+            parsed.prefix_latest = parsed.latest.map(|(time, _)| time);
         }
     }
     Ok(parsed)
@@ -1983,6 +1989,7 @@ fn visit_view(
         tail: Digest::of(b""),
         prefix: None,
         prefix_spent: None,
+        prefix_latest: None,
         last_time: None,
         latest: None,
         adoption_count: 0,
@@ -2071,6 +2078,10 @@ pub enum CheckpointStatus {
     Shorter,
     /// The valid ledger belongs to another pass. Still a mismatch to a caller.
     Foreign,
+    /// The ledger holds the committed line, but the totals, line hashes or
+    /// latest time the checkpoint records there differ from the ledger's
+    /// lines. Still a mismatch to a caller (`<part>-mismatch`).
+    Contradicted(Contradiction),
 }
 
 impl CheckpointStatus {
@@ -2082,7 +2093,7 @@ impl CheckpointStatus {
             Self::Extended(_) => "extended",
             Self::Shorter => "shorter",
             Self::Foreign => "foreign",
-            Self::Mismatch => "mismatch",
+            Self::Mismatch | Self::Contradicted(_) => "mismatch",
         }
     }
 }
@@ -2224,7 +2235,8 @@ pub fn export_checkpoint_observed(
 /// If the checkpoint is malformed or the ledger is unavailable or corrupt.
 pub fn verify_checkpoint(path: &Path, checkpoint: &Checkpoint) -> Result<CheckpointStatus, Error> {
     let hash = checkpoint::check(checkpoint)?;
-    let parsed = inspect_candidate(path, Some(checkpoint.seq))?;
+    let wanted = checkpoint::wanted_seqs(checkpoint);
+    let (parsed, found) = inspect_candidate_checkpoints(path, Some(checkpoint.seq), &wanted)?;
     if parsed.pass_id != checkpoint.pass_id {
         return Ok(CheckpointStatus::Foreign);
     }
@@ -2233,6 +2245,11 @@ pub fn verify_checkpoint(path: &Path, checkpoint: &Checkpoint) -> Result<Checkpo
     }
     if parsed.prefix != Some((checkpoint.seq, hash)) {
         return Ok(CheckpointStatus::Mismatch);
+    }
+    // The hash does not cover the totals, the latest time or the line hashes
+    // the checkpoint records, so the ledger's lines must agree with them.
+    if let Some(contradiction) = checkpoint::contradiction(checkpoint, Some(&parsed), &found) {
+        return Ok(CheckpointStatus::Contradicted(contradiction));
     }
     if parsed.seq == checkpoint.seq {
         Ok(CheckpointStatus::Exact)
@@ -2258,6 +2275,7 @@ fn inspect_candidate(path: &Path, requested: Option<u64>) -> Result<Parsed, Erro
 
 fn inspect_candidate_checkpoints(
     path: &Path,
+    requested: Option<u64>,
     wanted: &std::collections::BTreeSet<u64>,
 ) -> Result<(Parsed, BTreeMap<u64, Digest>), Error> {
     let file = open_no_follow(path, OpenOptions::new().read(true))?;
@@ -2268,7 +2286,7 @@ fn inspect_candidate_checkpoints(
         path,
         BufReader::new(&file),
         false,
-        None,
+        requested,
         Some((wanted, &mut found)),
         &mut |_| Ok(()),
     )?;

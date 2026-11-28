@@ -64,6 +64,24 @@ pub(super) fn findings(
             next: None,
             step: no_merge_step(path, cp.seq),
         }),
+        Ok(CheckpointCover::Contradicted(contradiction)) => d.block(Issue {
+            code: "checkpoint-contradicted".to_owned(),
+            headline: Some(
+                "a retained checkpoint contradicts the ledger's entries".to_owned(),
+            ),
+            lines: vec![format!(
+                "the ledger holds the line the checkpoint {named} commits to (sequence {}), but the checkpoint's {} part does not match its lines: {} (verify-checkpoint says {}-mismatch). hallpass does not carry from a checkpoint that its own lines contradict.",
+                cp.seq,
+                contradiction.part.name(),
+                contradiction.detail,
+                contradiction.part.name()
+            )],
+            next: None,
+            step: format!(
+                "Give the checkpoint exported from this ledger, then run `hallpass doctor {} --checkpoint CHECKPOINT` again.",
+                shown(file)
+            ),
+        }),
         Ok(CheckpointCover::Foreign { checkpoint_id }) => d.block(Issue {
             code: "checkpoint-foreign".to_owned(),
             headline: Some("the checkpoint is for another pass".to_owned()),

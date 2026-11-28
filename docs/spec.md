@@ -1230,7 +1230,11 @@ or `extended` (exit 0), `mismatch` (exit 2), or an input/error condition (exit
 `exact`, `extended`, `shorter` (the ledger is of the same pass but ends before
 the checkpointed line, as an older copy does; `result` is still `mismatch`),
 `foreign` (another pass) or `mismatch`. Only the length is checked for
-`shorter`: the checkpoint cannot show that the copy is a true prefix. Verification uses the supplied checkpoint as its trust input and does not
+`shorter`: the checkpoint cannot show that the copy is a true prefix. A
+checkpoint whose totals, line hashes or latest time contradict the ledger's
+lines at its sequence is `mismatch` too, with `result` `totals-mismatch`,
+`anchors-mismatch` or `latest-mismatch`, and a `contradiction` object
+(`part` and `detail`) in the JSON reply. Verification uses the supplied checkpoint as its trust input and does not
 read or create a witness. Retain checkpoints separately from the ledger.
 
 The checkpoint object also has `totals`: per counter, what the ledger
@@ -1238,6 +1242,14 @@ counted through the checkpointed line (carried amounts included). The hash
 does not cover them. A checkpoint without `totals` (from an earlier
 hallpass) is still read; `verify-checkpoint` refuses `totals` that are not
 counter names with whole numbers from 0 to the largest ceiling.
+
+The hash covers none of `totals`, `latest` or `anchors`, so for `exact` and
+`extended` hallpass compares them with the ledger's own lines: the totals the
+ledger counts through the checkpointed line, the latest time through it, and
+the hash of each anchor line. A difference is a contradiction: the checkpoint
+is `mismatch` (above), `doctor --checkpoint` blocks with
+`checkpoint-contradicted`, and `adopt --checkpoint` refuses it. A checkpoint
+without them is compared only as far as it records them.
 
 It also has `latest` and `anchors`, which place a shorter ledger (see
 [After a whole-machine restore](#after-a-whole-machine-restore)).
@@ -1272,6 +1284,11 @@ doctor's own error, exit 1) and compares it with the ledger, read only:
   its totals do not belong to its line hashes): **blocked**
   `checkpoint-fork`, with no command: hallpass does not merge two
   histories;
+- the ledger holds the checkpointed line, but its totals, line hashes or
+  latest time contradict it (`mismatch` with `totals-mismatch`,
+  `anchors-mismatch` or `latest-mismatch`): **blocked**
+  `checkpoint-contradicted`, with no command: give the checkpoint exported
+  from this ledger;
 - the checkpoint is for another pass: **blocked** `checkpoint-foreign`.
 
 A shorter ledger is not always an older copy of the checkpointed history.
@@ -1765,9 +1782,12 @@ pass path use `file`. A `refusal` is `{code, message}` or null.
   witnessed_seq, exported_seq}` (`relation` is `matches`, `lags` or
   `absent`; `witnessed_seq` is null for `absent`, `exported_seq` null for
   `empty`).
-- **verify-checkpoint**: `relation` (`exact`, `extended`, `shorter`,
-  `foreign` or `mismatch`), `added` (entries after the checkpoint) and
-  `trust_input` (`supplied-checkpoint`).
+- **verify-checkpoint**: `result` (`exact`, `extended`, `mismatch`, or
+  `totals-mismatch`, `anchors-mismatch` or `latest-mismatch` for a checkpoint
+  its ledger contradicts), `relation` (`exact`, `extended`, `shorter`,
+  `foreign` or `mismatch`), `added` (entries after the checkpoint),
+  `trust_input` (`supplied-checkpoint`) and, for a contradiction,
+  `contradiction` (`part` and `detail`).
 - **verify-approval**: `principal` (or `expected_principal` when
   unverified), `reason` and `next_step` when unverified (`reason` is `wrong-namespace`, `bytes-do-not-match`, `malformed-signature`, `untrusted-key`, `wrong-principal`, `key-not-valid-at-time`, `key-not-permitted-for-namespace` or `unknown`, read from ssh-keygen's output, or `signer-key-mismatch`; the result and exit code do not change), `key` (the fingerprint of the key that made the signature, or null when ssh-keygen did not name it or the signature did not verify), `principal_match` when verified (`named`, `pattern` or `certificate`), `pass_id` and `digest` when verified, `namespace`, `verify_time` (the `--at` instant, or null for now), `archive`, `provenance`
   (`signature-recorded` when verified with `--archive`, `signature-not-stored`

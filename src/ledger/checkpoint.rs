@@ -43,7 +43,8 @@ use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
 
 use super::{
-    Checkpoint, Parsed, exists, inspect_candidate, inspect_candidate_checkpoints, ledger_path,
+    Checkpoint, Parsed, display_quoted, exists, inspect_candidate, inspect_candidate_checkpoints,
+    ledger_path,
 };
 use crate::error::Error;
 use crate::files::{Digest, LoadedPass};
@@ -362,6 +363,132 @@ pub enum CheckpointCover {
         /// The pass id the checkpoint names.
         checkpoint_id: String,
     },
+    /// The ledger holds the checkpointed line, but the totals, line hashes or
+    /// latest time the checkpoint records contradict its lines
+    /// (`verify-checkpoint` says `<part>-mismatch`). Nothing is carried from it.
+    Contradicted(Contradiction),
+}
+
+/// The part of a checkpoint that the ledger's lines contradict.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum CheckpointPart {
+    /// The totals the checkpoint records differ from the ledger's totals
+    /// through the checkpointed line.
+    Totals,
+    /// A line hash the checkpoint records differs from the ledger's line at
+    /// that sequence.
+    Anchors,
+    /// The latest time the checkpoint records differs from the latest time
+    /// the ledger holds through the checkpointed line.
+    Latest,
+}
+
+impl CheckpointPart {
+    /// The word `verify-checkpoint` puts before `-mismatch`.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Totals => "totals",
+            Self::Anchors => "anchors",
+            Self::Latest => "latest",
+        }
+    }
+}
+
+/// A checkpoint that the ledger's lines through its own line contradict.
+///
+/// The hash does not cover the totals, the line hashes or the latest time,
+/// so a checkpoint whose parts disagree with the ledger is not one of its
+/// history, whatever its hash says.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct Contradiction {
+    /// The part that differs.
+    pub part: CheckpointPart,
+    /// The checkpoint's sequence.
+    pub seq: u64,
+    /// What the checkpoint records and what the ledger holds, in words, with
+    /// no final stop.
+    pub detail: String,
+}
+
+/// The sequences whose line hashes a checkpoint is compared with: its
+/// anchors and its own.
+pub(super) fn wanted_seqs(checkpoint: &Checkpoint) -> BTreeSet<u64> {
+    let mut wanted: BTreeSet<u64> = checkpoint
+        .anchors
+        .iter()
+        .flatten()
+        .map(|(s, _)| *s)
+        .collect();
+    wanted.insert(checkpoint.seq);
+    wanted
+}
+
+/// The first part of `checkpoint` that the ledger's lines through its own
+/// sequence contradict. `parsed` is the ledger (`None`: no ledger, which
+/// holds no entries), and `found` its line hashes at the wanted sequences.
+pub(super) fn contradiction(
+    checkpoint: &Checkpoint,
+    parsed: Option<&Parsed>,
+    found: &BTreeMap<u64, Digest>,
+) -> Option<Contradiction> {
+    let seq = checkpoint.seq;
+    let contradict = |part, detail| Some(Contradiction { part, seq, detail });
+    if let Some(recorded) = &checkpoint.totals {
+        let counted = parsed
+            .and_then(|p| p.prefix_spent.as_ref())
+            .map_or_else(BTreeMap::new, positive);
+        let recorded = positive(recorded);
+        if counted != recorded {
+            return contradict(
+                CheckpointPart::Totals,
+                format!(
+                    "the checkpoint records {} at sequence {seq}, but the ledger counts {} through that entry",
+                    totals_text(&recorded),
+                    totals_text(&counted)
+                ),
+            );
+        }
+    }
+    for (anchor, text) in checkpoint.anchors.iter().flatten() {
+        if found.get(anchor).copied() != text.parse::<Digest>().ok() {
+            return contradict(
+                CheckpointPart::Anchors,
+                format!(
+                    "the checkpoint's line hash for entry {anchor} is {}, but the ledger's entry {anchor} has another line hash",
+                    display_quoted(text)
+                ),
+            );
+        }
+    }
+    if checkpoint.latest.is_some() {
+        let counted = parsed.and_then(|p| p.prefix_latest);
+        let recorded = latest(checkpoint);
+        if counted.map(OffsetDateTime::unix_timestamp_nanos)
+            != recorded.map(OffsetDateTime::unix_timestamp_nanos)
+        {
+            let counted_text = counted.map_or_else(|| "no time".to_owned(), super::rfc3339);
+            return contradict(
+                CheckpointPart::Latest,
+                format!(
+                    "the checkpoint records the latest time {} at sequence {seq}, but the ledger's latest time through that entry is {counted_text}",
+                    display_quoted(checkpoint.latest.as_deref().unwrap_or_default())
+                ),
+            );
+        }
+    }
+    None
+}
+
+/// The totals without the counters at zero.
+fn positive(totals: &BTreeMap<String, u64>) -> BTreeMap<String, u64> {
+    totals
+        .iter()
+        .filter(|(_, n)| **n > 0)
+        .map(|(name, n)| (name.clone(), *n))
+        .collect()
 }
 
 /// Compare the ledger beside the pass with a retained checkpoint, read only
@@ -381,15 +508,9 @@ pub fn compare_checkpoint(
         });
     }
     let path = ledger_path(&loaded.path);
-    let mut wanted: BTreeSet<u64> = checkpoint
-        .anchors
-        .iter()
-        .flatten()
-        .map(|(s, _)| *s)
-        .collect();
-    wanted.insert(checkpoint.seq);
+    let wanted = wanted_seqs(checkpoint);
     let (parsed, found) = if exists(&path)? {
-        let (parsed, found) = inspect_candidate_checkpoints(&path, &wanted)?;
+        let (parsed, found) = inspect_candidate_checkpoints(&path, Some(checkpoint.seq), &wanted)?;
         (Some(parsed.for_pass(&path, &loaded.pass.id)?), found)
     } else {
         (None, BTreeMap::new())
@@ -405,6 +526,9 @@ pub fn compare_checkpoint(
         found.get(&checkpoint.seq) == Some(&hash)
     });
     if holds {
+        if let Some(contradiction) = contradiction(checkpoint, parsed.as_ref(), &found) {
+            return Ok(CheckpointCover::Contradicted(contradiction));
+        }
         Ok(CheckpointCover::Holds {
             added: ledger_seq - checkpoint.seq,
         })
@@ -597,6 +721,12 @@ impl Given {
             CheckpointCover::Foreign { checkpoint_id } => Err(refuse(format!(
                 "the checkpoint {} is for pass `{checkpoint_id}`, not `{id}`; nothing was recorded. Give the checkpoint exported for this pass",
                 quote_path(&self.file)
+            ))),
+            CheckpointCover::Contradicted(contradiction) => Err(refuse(format!(
+                "{ledger} holds the line the checkpoint {file} commits to (sequence {}), but the checkpoint's {} part contradicts it: {}. Nothing was recorded. Give the checkpoint exported from this ledger, then run `hallpass adopt {pass} --checkpoint CHECKPOINT` again",
+                cp.seq,
+                contradiction.part.name(),
+                contradiction.detail
             ))),
         }
     }
