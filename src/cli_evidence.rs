@@ -561,7 +561,7 @@ fn ancestry_text(
     }
     if !ancestry.maximal_groups.is_empty() {
         let label = if behind {
-            "Newest copy on each branch (not a prefix of any other)"
+            "Newest copy on each branch among the candidates compared (not a prefix of any other compared; mismatch copies are left out)"
         } else {
             "Maximal groups (not a prefix of any other)"
         };

@@ -200,7 +200,14 @@ fn with_next_seq<T>(dir: &Path, write: impl FnOnce(u64) -> Result<T, Error>) -> 
         .parse::<u64>()
         .unwrap_or(0)
         .max(highest_seq(dir));
-    let seq = last + 1;
+    // At the largest number there is no next one. Wrapping would number the
+    // entry 0, before every entry the archive holds, so it is refused.
+    let seq = last.checked_add(1).ok_or_else(|| {
+        Error::ArchiveCorrupt(format!(
+            "archive counter {} is at its largest number ({last}), so no entry can be numbered after it; the archive takes no new entries until it is repaired. Restore archive.seq from a copy, or remove it so the count is rebuilt from the entry records, then archive again",
+            crate::display_quoted(&path.display().to_string())
+        ))
+    })?;
     // Reserve it first: a crash then wastes a number, and never reuses one.
     file.set_len(0).map_err(|e| Error::io(&path, &e))?;
     file.seek(SeekFrom::Start(0))
@@ -313,6 +320,12 @@ impl Stamp {
     #[must_use]
     pub fn order(&self, other: &Self) -> Option<std::cmp::Ordering> {
         if let (Some(a), Some(b)) = (self.seq, other.seq) {
+            // The largest number is the end of the counter, not a place in
+            // the order: no entry can be numbered after it, so it says
+            // nothing about which came first.
+            if a == u64::MAX || b == u64::MAX {
+                return None;
+            }
             // A `seq` that contradicts the times by more than a small skew
             // is not trusted: the archive was restored in parts or edited.
             let by_seq = a.cmp(&b);

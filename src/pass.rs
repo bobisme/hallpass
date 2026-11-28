@@ -422,21 +422,9 @@ impl Pass {
                     problems.push(problem);
                     return Err(problems);
                 }
-                let at = e
-                    .span()
-                    .and_then(|span| scanned.get(..span.start))
-                    .map_or_else(String::new, |before| {
-                        let line = before.matches('\n').count() + 1;
-                        let column =
-                            before.rsplit('\n').next().map_or(0, |l| l.chars().count()) + 1;
-                        format!(" at line {line}, column {column}")
-                    });
                 problems.push(Problem {
                     field: "(file)".to_owned(),
-                    message: format!(
-                        "the file is not valid TOML{at}: {}; fix the syntax there",
-                        e.message().trim()
-                    ),
+                    message: crate::literal::syntax_message(&scanned, &e),
                 });
                 return Err(problems);
             }

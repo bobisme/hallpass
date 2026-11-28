@@ -1057,7 +1057,9 @@ fn parse_cases(text: &str) -> Result<Vec<ReviewCase>, String> {
     if text.len() > 256 * 1024 {
         return Err("case suite exceeds 256 KiB".into());
     }
-    let root: toml::Table = text.parse().map_err(|e: toml::de::Error| e.to_string())?;
+    let root: toml::Table = text
+        .parse()
+        .map_err(|e: toml::de::Error| crate::literal::syntax_message(text, &e))?;
     match root.get("version") {
         Some(Value::Integer(1)) => {}
         Some(_) => return Err("suite.version must be integer 1".into()),

@@ -558,6 +558,10 @@ impl Error {
                 "a signature record in the archive is damaged".into(),
                 Some("restore that record from a copy, or remove it and its .sig, then run `hallpass verify-approval` with --archive again".into()),
             ),
+            Self::ArchiveCorrupt(why) if why.starts_with("archive counter") => (
+                "the archive cannot number a new entry, because its counter is at the largest number".into(),
+                Some("restore archive.seq from a copy, or remove it so the count is rebuilt from the entry records, then archive again".into()),
+            ),
             Self::ArchiveCorrupt(_) => (
                 "an archive entry does not match its digest".into(),
                 Some("restore that entry from its backup (never edit it), then run the audit again".into()),

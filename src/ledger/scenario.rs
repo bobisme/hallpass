@@ -63,7 +63,12 @@ fn steps(path: &Path) -> Result<Vec<ValidatedStep>, Error> {
         )));
     }
     let text = std::str::from_utf8(&bytes).map_err(|_| invalid("expected UTF-8 TOML".into()))?;
-    let raw: ScenarioFile = toml::from_str(text).map_err(|e| invalid(e.to_string()))?;
+    let table: toml::Table = text
+        .parse()
+        .map_err(|e: toml::de::Error| invalid(crate::literal::syntax_message(text, &e)))?;
+    let raw: ScenarioFile = toml::Value::Table(table)
+        .try_into()
+        .map_err(|e: toml::de::Error| invalid(e.message().trim().to_owned()))?;
     if raw.version != 1 || !(1..=MAX_STEPS).contains(&raw.step.len()) {
         return Err(invalid(format!(
             "expected version = 1 and between 1 and {MAX_STEPS} steps"

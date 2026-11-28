@@ -229,7 +229,9 @@ fn ancestry_among_shorter_copies_shows_branches_and_the_newest() {
     assert!(text.contains("group 3 is a prefix of group 2"), "{text}");
     assert!(text.contains("group 3 is a prefix of group 4"), "{text}");
     assert!(
-        text.contains("Newest copy on each branch (not a prefix of any other): 2, 4"),
+        text.contains(
+            "Newest copy on each branch among the candidates compared (not a prefix of any other compared; mismatch copies are left out): 2, 4"
+        ),
         "{text}"
     );
 

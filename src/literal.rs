@@ -17,6 +17,24 @@ use toml::de::{DeTable, DeValue};
 use crate::ledger::{describe_disguising, is_disguising};
 use crate::pass::Problem;
 
+/// The message for a TOML syntax error in `text`: where it starts, as a line
+/// and column, and what is wrong. One line, so that text output shows it
+/// whole. The pass, case-suite and scenario readers all use it.
+pub fn syntax_message(text: &str, e: &toml::de::Error) -> String {
+    let at = e
+        .span()
+        .and_then(|span| text.get(..span.start))
+        .map_or_else(String::new, |before| {
+            let line = before.matches('\n').count() + 1;
+            let column = before.rsplit('\n').next().map_or(0, |l| l.chars().count()) + 1;
+            format!(" at line {line}, column {column}")
+        });
+    format!(
+        "the file is not valid TOML{at}: {}; fix the syntax there",
+        e.message().trim()
+    )
+}
+
 /// The most characters [`hidden_characters`] reports one by one; one more
 /// problem counts the rest.
 const MAX_HIDDEN_REPORTED: usize = 16;
