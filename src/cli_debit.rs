@@ -122,13 +122,11 @@ pub struct SpendReply<'a> {
 
 impl SpendReply<'_> {
     /// The JSON reply. Every spend reply has the same keys. The scalar
-    /// fields repeat the only charge of a one-counter unit and are null
-    /// when the unit charges several counters.
+    /// counter fields repeat the first charge, as the scalar target fields
+    /// repeat the first target; a caller of a multi-charge spend reads
+    /// `charges`.
     pub fn json(&self) -> Value {
-        let only = match self.charges.as_slice() {
-            [charge] => Some(charge),
-            _ => None,
-        };
+        let only = self.charges.first();
         let first = self.targets.first();
         let mut warnings = self.warnings.to_vec();
         if self.refusal.is_none() && self.targets.is_empty() {

@@ -1290,6 +1290,19 @@ fn approval_id(owner: &str, reference: &str) -> Output {
     }
 }
 
+/// The `Window:` line. A pass put back after a revocation is refused whatever
+/// its dates say, so the refusal leads and the dates follow.
+fn window_line(pass: &Pass, state: &WindowState, refusal: Option<&Refusal>) -> String {
+    match refusal {
+        Some(r) if r.code == hallpass::RefusalCode::RevokedEarlier => format!(
+            "REFUSED: {} (by its dates alone: {})",
+            r.code.as_str(),
+            window_text(pass, state)
+        ),
+        _ => window_text(pass, state),
+    }
+}
+
 fn status_text(
     file: &Path,
     loaded: &LoadedPass,
@@ -1306,7 +1319,7 @@ fn status_text(
         safe(&pass.approval.owner),
         safe(&pass.approval.reference),
         safe(&pass.approval.operator),
-        window_text(pass, state)
+        window_line(pass, state, refusal)
     );
     text.push_str("Destinations:\n");
     for d in &pass.destinations {
@@ -1473,8 +1486,8 @@ fn status_with_clock(
         Ok(v) => v,
         Err(e) => return error_output("status", Some(file), &e),
     };
-    view.warnings
-        .extend(state_dir.observe_revision_warning(&mut loaded));
+    // An old revision put back is a refusal (below), not only a warning.
+    let _ = state_dir.observe_revision_warning(&mut loaded);
     view.warnings.extend(state_dir.observe_pass_file(&loaded));
     view.warnings.extend(hallpass::future_mtime_warning(file));
     let now = sample();
@@ -1482,7 +1495,11 @@ fn status_with_clock(
     let tally = &view.tally;
     let pass = &loaded.pass;
     let state = pass.window_at(now);
-    let refusal = pass.check_window(now, Duration::ZERO).err();
+    let refusal = loaded
+        .earlier_revocation
+        .as_ref()
+        .map(hallpass::EarlierRevocation::refusal)
+        .or_else(|| pass.check_window(now, Duration::ZERO).err());
     let destinations: Vec<Value> = pass
         .destinations
         .iter()

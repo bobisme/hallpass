@@ -181,12 +181,12 @@ fn assert_reply_shape(reply: &Value, at: &str) {
             assert_eq!(keys(target), BTreeSet::from(["label", "name", "target"]));
         }
     }
-    // The scalar fields repeat the only charge, or are null for several.
+    // The scalar fields repeat the first charge.
     let charges = reply["charges"].as_array().expect("charges");
     for key in SCALAR_KEYS {
         let expected = match charges.as_slice() {
-            [only] => only[key].clone(),
-            _ => Value::Null,
+            [first, ..] => first[key].clone(),
+            [] => Value::Null,
         };
         assert_eq!(reply[key], expected, "{at}: {key}");
     }
@@ -298,7 +298,7 @@ fn a_reply_depends_on_the_unit_not_its_spelling() {
     ]);
     assert_eq!(several["charges"][1]["projected_spent"], 3);
     for key in SCALAR_KEYS {
-        assert!(several[key].is_null(), "{key}: {several}");
+        assert_eq!(several[key], several["charges"][0][key], "{key}: {several}");
     }
 }
 

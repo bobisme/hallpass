@@ -1764,8 +1764,10 @@ pass path use `file`. A `refusal` is `{code, message}` or null.
   `total` and `remaining` null for an unknown counter, `spent` after the
   spend if recorded, else current, `projected_spent` the projected total
   of a positive `--dry-run`, else null), `counter`, `n`, `total`, `spent`,
-  `remaining` and `projected_spent` (the same values as the only charge
-  when the unit charges one counter, all null when it charges several),
+  `remaining` and `projected_spent` (the same values as the first charge,
+  as `target`, `name` and `label` describe the first target; a caller of a
+  spend that charges several counters reads `charges`, and these fields
+  describe its first element only),
   `seq` (the new entry's sequence number, or null), `note`, `targets` (list
   of `{target, name, label}` in request order), `refused_target`
   (one-based, or null), `target` and `name` (of the first target,

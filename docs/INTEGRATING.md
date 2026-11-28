@@ -521,8 +521,9 @@ output shows the sequence and per-counter balances.
 
 Every spend reply has the same keys, whatever the flags. The charges array
 is always present, also for a positional COUNTER. The scalar fields counter,
-n, total, spent, remaining and projected_spent repeat the only charge when
-the unit charges one counter, and are null when it charges several. The
+n, total, spent, remaining and projected_spent repeat the first charge, as
+target, name and label repeat the first target. When the unit charges
+several counters, read the charges array. The
 receipt is null unless a committed debit retained one. Its caller_ref is
 null without --caller-ref, and each of its targets has a name, null for an
 unnamed endpoint. The [JSON field list](spec.md#json-fields) gives every key.

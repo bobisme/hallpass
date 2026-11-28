@@ -25,12 +25,15 @@ def _matches_request(reply, expected):
     charges = expected.get("charges")
     if mode not in ("scalar", "charges") or not isinstance(charges, list) or not charges:
         return False
-    # The scalar fields repeat the only charge of a one-counter unit. They are
-    # null when the unit charges several counters, and older replies omit them.
-    if mode == "scalar" or (len(charges) == 1 and reply.get("counter") is not None):
-        if len(charges) != 1 or not _charge_matches(reply, charges[0]) or not _balances_match(reply):
+    # The scalar fields repeat the first charge, as the scalar target fields
+    # repeat the first target. Replies from before that were null when the unit
+    # charged several counters, so null is still accepted for several.
+    if mode == "scalar" or reply.get("counter") is not None:
+        if mode == "scalar" and len(charges) != 1:
             return False
-    elif any(reply.get(key) is not None for key in ("counter", "n", "spent", "total", "remaining")):
+        if not _charge_matches(reply, charges[0]) or not _balances_match(reply):
+            return False
+    elif len(charges) == 1 or any(reply.get(key) is not None for key in ("counter", "n", "spent", "total", "remaining")):
         return False
 
     targets = expected.get("targets")
