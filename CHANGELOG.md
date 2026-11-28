@@ -527,8 +527,13 @@ Changes since commit d70c09f.
   `charges[0]` instead of being null.
 - `receipt` text has one row per debit; "1 match".
 
+- `hallpass --help` ends with the quick reference instead of its steps,
+  topic list and exit-code block (`--help --verbose` keeps them).
+
 ### Added
 
+- `hallpass tldr`: a one-shot quick reference, checked by a test that runs
+  every command in it.
 - `hallpass help TOPIC` (17 concept topics) and `hallpass help topics`; a
   noun alone lists its verbs; `--verbose` works on `--help`.
 - `hallpass archive list`.
