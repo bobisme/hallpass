@@ -80,7 +80,7 @@ fn the_top_level_is_the_hot_path_and_the_nouns() {
         names,
         [
             "init", "check", "status", "permits", "spend", "doctor", "pass", "ledger", "audit",
-            "archive", "help", "version"
+            "archive", "tldr", "help", "version"
         ]
     );
 }

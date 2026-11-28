@@ -1488,6 +1488,7 @@ the ledger lock, over copies of the bytes they read under it.
 ```text
 hallpass [--format text|pretty|json] [--verbose] <command>
 hallpass help [COMMAND]
+hallpass tldr
 hallpass version
 ```
 
@@ -1559,6 +1560,7 @@ one-line messages. Callers read the JSON, not this text.
 | Command | Exit 0 | Exit 2 | Exit 1 |
 |---|---|---|---|
 | `help` | the command directory, one command's page, or a concept topic | never | unknown topic |
+| `tldr` | the quick reference | never | bad arguments |
 | `version` | the version | never | bad arguments |
 | `init` | template written (mode 0600; it does not validate until filled in) | never | file exists, write failed |
 | `check` | the pass validates (warnings can still be present) | never | any problem |
@@ -1725,6 +1727,7 @@ pass path use `file`. A `refusal` is `{code, message}` or null.
   (the steps and every detail), `see_also` and `exit_codes`. A concept topic
   (`hallpass help witness`) has `kind` `topic` and its `text`. Argument metadata describes unconditional
   requirements. Consult the usage forms for conditional ones.
+- **tldr** returns `kind` `tldr` and the quick reference in `text`. The same text ends `hallpass --help`.
 - **version** returns the package version in `version`.
 
 - **error** (any command): `error` `{code, message, headline, next, line,

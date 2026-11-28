@@ -1,0 +1,76 @@
+QUICK REFERENCE
+
+  Write a pass (the owner's written approval, as TOML, mode 0600)
+
+      hallpass init engagement.pass.toml        # template; approves nothing
+      # fill it in, e.g.:
+      #   format = 1
+      #   id = "example-2026-11"
+      #   name = "Example voice edge"
+      #   [approval]
+      #   owner = "Pat Owner, Example Corp"
+      #   reference = "email of 2026-11-18"
+      #   operator = "Sam Tester"
+      #   valid_from = 2026-11-20T08:00:00Z
+      #   valid_until = 2026-11-20T17:00:00Z
+      #   revoked = false
+      #   [[destination]]
+      #   label = "sip-edge"
+      #   address = "192.0.2.10"        # or a network: "192.0.2.0/28"
+      #   protocol = "udp"              # tcp | udp
+      #   ports = [5060, "10000-10100"]
+      #   [ceilings]
+      #   calls = 6                     # counter name = total allowed
+      hallpass check --pass engagement.pass.toml    # lists every problem
+
+  Ask before touching a destination (records nothing)
+
+      hallpass permits --pass engagement.pass.toml --to 192.0.2.10:5060/udp
+
+  Spend before each unit of work
+
+      hallpass spend --pass engagement.pass.toml calls --to 192.0.2.10:5060/udp
+      hallpass spend --pass engagement.pass.toml calls --n 3 --to 192.0.2.10:5060/udp
+      hallpass spend --pass engagement.pass.toml calls --to 192.0.2.10:5060/udp \
+          --caller-ref run-1/unit-1 --require-new-ref    # safe to retry
+      hallpass spend --pass engagement.pass.toml calls --dry-run    # reserves nothing
+
+  See what is approved and spent
+
+      hallpass status --pass engagement.pass.toml
+      hallpass ledger show --pass engagement.pass.toml
+      hallpass ledger receipt --pass engagement.pass.toml --caller-ref run-1/unit-1
+
+  Something is wrong
+
+      hallpass doctor --pass engagement.pass.toml   # names the one next command
+
+  Review a new revision of the pass
+
+      hallpass pass diff --pass new.toml --against old.toml --containment --at 2026-11-20T09:00:00Z
+
+THE RULE FOR CALLERS
+
+  Send only after spend exits 0 with RECORDED (--json: "result":"allowed" and a "seq").
+  Exit 2 is REFUSED: nothing was recorded; do not send.
+  Exit 1 is an error: read stderr (it says whether anything was recorded), then run doctor.
+
+VALUES
+
+  --to        ADDR:PORT/PROTO[@NAME]   192.0.2.10:443/tcp, [2001:db8::1]:53/udp@ns.example.org
+  protocol    tcp | udp
+  result      allowed | refused | error       (JSON)
+  exit        0 ok · 1 error · 2 refused, mismatch or gap
+
+PATTERNS
+
+  A caller's unit of work
+      1. hallpass --json spend --pass P COUNTER --to TARGET --caller-ref RUN/UNIT --require-new-ref
+      2. exit 0 and result "allowed": send; anything else: do not send
+      3. lost the reply? hallpass ledger receipt --pass P --caller-ref RUN/UNIT
+
+  Recovery
+      hallpass doctor --pass P → run the Next: command it prints → doctor again until HEALTHY
+
+  Concepts (only when a message points you there)
+      hallpass help topics

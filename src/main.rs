@@ -78,6 +78,8 @@ enum Command {
         /// Command to inspect, such as `spend` or `ledger adopt` (omit for the command directory).
         topic: Vec<String>,
     },
+    /// Print a one-screen quick reference: the commands to copy, and the caller rule.
+    Tldr,
     /// Report the installed CLI version.
     Version,
     /// Write a commented template with nothing approved (never overwrites).
@@ -576,6 +578,7 @@ impl Command {
     const fn name(&self) -> &'static str {
         match self {
             Self::Help { .. } => "help",
+            Self::Tldr => "tldr",
             Self::Version => "version",
             Self::Init { .. } => "init",
             Self::Check { .. } => "check",
@@ -659,6 +662,7 @@ impl Command {
             } => return args.lock_timeout_ms,
             // These never take a ledger or witness lock.
             Self::Help { .. }
+            | Self::Tldr
             | Self::Version
             | Self::Init { .. }
             | Self::Check { .. }
@@ -747,6 +751,7 @@ fn problems_json(problems: &[Problem]) -> Value {
 /// it was.
 const READ_ONLY_COMMANDS: &[&str] = &[
     "help",
+    "tldr",
     "version",
     "init",
     "check",
@@ -3351,6 +3356,7 @@ fn dispatch(cli: &Cli, format: Format) -> Output {
             let topic = topic.join(" ");
             cli_help::help((!topic.is_empty()).then_some(topic.as_str()), format)
         }
+        Command::Tldr => cli_help::tldr(),
         Command::Version => cli_help::version(),
         Command::Init { file } => init(file),
         Command::Check { pass } => check(&pass.file, &clock),

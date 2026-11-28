@@ -6,6 +6,9 @@ use serde_json::{Value, json};
 
 use super::{Cli, Error, Format, OK, Output, cli_topics, error_output};
 
+/// The quick reference: `hallpass tldr`, and the end of `hallpass --help`.
+pub const TLDR: &str = include_str!("tldr.txt");
+
 const EXITS: &str = "Exit codes\n  0  success\n  1  usage, file or accounting error (stderr says what was recorded)\n  2  refusal, verification mismatch, coverage gap or inconclusive evidence";
 
 struct Guide {
@@ -115,6 +118,13 @@ fn guide(name: &str) -> Guide {
             "add --verbose to any help for every option and detail",
             &[],
             "Help reads no engagement files.\nJSON help has the full text of every page.",
+        ),
+        "tldr" => g(
+            &["hallpass tldr"],
+            "Print the commands to copy, the rule for callers and the values.\nIn JSON, read text.",
+            "hallpass help COMMAND, or hallpass help topics",
+            &[],
+            "",
         ),
         "version" => g(
             &["hallpass version --format json"],
@@ -429,27 +439,6 @@ fn numbered(steps: &str) -> String {
         .join("\n")
 }
 
-/// The topic names, wrapped to the width of a terminal.
-fn topic_names() -> String {
-    let mut out = String::from(" ");
-    let mut width = 1;
-    for (i, topic) in cli_topics::TOPICS.iter().enumerate() {
-        let word = if i + 1 == cli_topics::TOPICS.len() {
-            topic.name.to_owned()
-        } else {
-            format!("{},", topic.name)
-        };
-        if width + 1 + word.len() > 78 {
-            out.push_str("\n ");
-            width = 1;
-        }
-        out.push(' ');
-        out.push_str(&word);
-        width += 1 + word.len();
-    }
-    out
-}
-
 /// The text after the options: an example, the steps, the next step and
 /// the topics; with --verbose, every example and detail too.
 fn after_help(path: &str, info: &Guide, verbose: bool) -> String {
@@ -465,7 +454,12 @@ fn after_help(path: &str, info: &Guide, verbose: bool) -> String {
             info.examples.first().copied().unwrap_or_default()
         )
     };
-    let _ = write!(out, "Steps\n{}", numbered(info.steps));
+    if root {
+        // The quick reference replaces the steps, the topic names and the exit codes.
+        out.push_str(TLDR.trim_end());
+    } else {
+        let _ = write!(out, "Steps\n{}", numbered(info.steps));
+    }
     if verbose && !info.detail.is_empty() {
         out.push_str("\n\nDetails");
         for line in lines(info.detail) {
@@ -473,12 +467,20 @@ fn after_help(path: &str, info: &Guide, verbose: bool) -> String {
         }
     }
     if root {
-        let list = if verbose {
-            cli_topics::list()
-        } else {
-            topic_names()
-        };
-        let _ = write!(out, "\n\nTopics (hallpass help TOPIC)\n{list}");
+        if verbose {
+            let _ = write!(
+                out,
+                "\n\nTopics (hallpass help TOPIC)\n{}",
+                cli_topics::list()
+            );
+        }
+        out.push_str(
+            "\n\nMore: hallpass help COMMAND for one command; hallpass help topics lists the concepts.",
+        );
+        if !verbose {
+            out.push_str(" Add --verbose for every detail.");
+        }
+        return out;
     }
     let _ = write!(out, "\n\nNext: {}", info.next);
     let topics = info
@@ -497,7 +499,7 @@ fn after_help(path: &str, info: &Guide, verbose: bool) -> String {
         (true, false) => out.push_str("\nMore: add --verbose for every detail."),
         (true, true) => {}
     }
-    if verbose || root {
+    if verbose {
         let _ = write!(out, "\n\n{EXITS}");
     }
     out
@@ -545,6 +547,7 @@ pub fn definition_with(verbose: bool) -> clap::Command {
     let mut root = Cli::command()
         // The hot path first, then the nouns; help and version last.
         .mut_subcommand("help", |c| c.display_order(1000))
+        .mut_subcommand("tldr", |c| c.display_order(999))
         .mut_subcommand("version", |c| c.display_order(1001));
     if !verbose {
         root = root
@@ -567,6 +570,15 @@ pub fn find<'a>(root: &'a clap::Command, path: &str) -> Option<&'a clap::Command
 fn find_mut<'a>(root: &'a mut clap::Command, path: &str) -> Option<&'a mut clap::Command> {
     path.split(' ')
         .try_fold(root, |command, word| command.find_subcommand_mut(word))
+}
+
+/// `hallpass tldr`: the quick reference.
+pub fn tldr() -> Output {
+    Output {
+        code: OK,
+        text: TLDR.to_owned(),
+        json: json!({"command":"tldr", "result":"ok", "kind":"tldr", "text":TLDR}),
+    }
 }
 
 pub fn version() -> Output {

@@ -349,7 +349,14 @@ fn help_commands(text: &str) -> Vec<String> {
         while let Some(head) = command.strip_suffix('\\') {
             command = format!("{head} {}", lines.next().unwrap_or_default().trim());
         }
-        let command = command.split("   (").next().unwrap_or_default().trim();
+        let command = command.split("   (").next().unwrap_or_default();
+        // A trailing comment, or the arrow of a recovery pattern.
+        let command = command.split("  #").next().unwrap_or_default();
+        let command = command
+            .split(" \u{2192} ")
+            .next()
+            .unwrap_or_default()
+            .trim();
         out.push(command.trim_end_matches('.').to_owned());
     }
     out
@@ -392,5 +399,50 @@ fn every_command_in_help_and_topics_parses() {
         }
     }
     assert!(checked > 60, "only {checked} commands found");
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+/// Every command in the quick reference (`hallpass tldr`, the end of
+/// `--help`) parses, with its placeholders filled in.
+#[test]
+fn every_command_in_the_quick_reference_parses() {
+    let mut checked = 0;
+    let mut failures = Vec::new();
+    let mut lines = cli_help::TLDR.lines();
+    while let Some(line) = lines.next() {
+        let trimmed = line.trim_start();
+        let Some(at) = trimmed
+            .find("hallpass ")
+            .filter(|_| !trimmed.starts_with('#'))
+        else {
+            continue;
+        };
+        let mut command = trimmed[at..].to_owned();
+        while let Some(head) = command.strip_suffix('\\') {
+            command = format!("{head} {}", lines.next().unwrap_or_default().trim());
+        }
+        let command = command.split("  #").next().unwrap_or_default();
+        let command = command.split(" \u{2192} ").next().unwrap_or_default();
+        let argv: Vec<String> = command
+            .split_whitespace()
+            .map(|w| match w {
+                "P" => "engagement.pass.toml",
+                "COUNTER" => "calls",
+                "TARGET" => "192.0.2.10:5060/udp",
+                "RUN/UNIT" => "run-1/unit-1",
+                other => other,
+            })
+            .map(str::to_owned)
+            .collect();
+        checked += 1;
+        let runnable = argv.iter().any(|w| w == "--pass");
+        if let Some(why) = problem(&argv, runnable) {
+            failures.push(format!(
+                "`{command}`: {}",
+                why.lines().next().unwrap_or_default()
+            ));
+        }
+    }
+    assert!(checked >= 14, "only {checked} commands found");
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }

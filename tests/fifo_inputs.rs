@@ -47,6 +47,7 @@ calls = 20
 /// output file, a counter, a reference).
 const INVOCATIONS: &[&[&str]] = &[
     &["help", "status"],
+    &["tldr"],
     &["version"],
     &["init", "new.toml"],
     &["check", "--pass", "@p.toml"],
