@@ -695,7 +695,11 @@ impl StateDir {
         Some(dir)
     }
 
-    fn read_note<T: serde::de::DeserializeOwned>(&self, pass_id: &str, kind: &str) -> Option<T> {
+    pub(crate) fn read_note<T: serde::de::DeserializeOwned>(
+        &self,
+        pass_id: &str,
+        kind: &str,
+    ) -> Option<T> {
         let dir = self.existing_dir(pass_id)?;
         let file = open_no_follow(
             &dir.join(format!("{pass_id}.{kind}")),
@@ -715,7 +719,7 @@ impl StateDir {
 
     /// Replace a note, best effort: no lock, no sync, and any failure is
     /// ignored (the note only improves a message).
-    fn write_note<T: Serialize>(&self, pass_id: &str, kind: &str, note: &T) {
+    pub(crate) fn write_note<T: Serialize>(&self, pass_id: &str, kind: &str, note: &T) {
         if self.read_only {
             return;
         }
@@ -799,6 +803,13 @@ impl StateDir {
                 forks,
             },
         );
+    }
+
+    /// The digest the `pass-file` note last saw for `pass_id`.
+    pub(crate) fn last_pass_file_digest(&self, pass_id: &str) -> Option<String> {
+        self.read_note::<PassFileNote>(pass_id, "pass-file")
+            .filter(|n| n.hallpass_pass_file == 1 && n.pass_id == pass_id)
+            .map(|n| n.digest)
     }
 
     /// Note the pass file just read, and return a warning when it is the

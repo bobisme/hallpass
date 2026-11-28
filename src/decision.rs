@@ -65,6 +65,9 @@ pub enum RefusalCode {
     Expired,
     /// The owner revoked the approval.
     Revoked,
+    /// The pass is a revision read before the owner revoked it: the old
+    /// bytes were put back.
+    RevokedEarlier,
     /// The window ends before the work could finish.
     WindowTooShort,
     /// An IPv6 form that carries an IPv4 address (mapped, compatible,
@@ -107,6 +110,7 @@ impl RefusalCode {
             Self::NotYetValid => "not-yet-valid",
             Self::Expired => "expired",
             Self::Revoked => "revoked",
+            Self::RevokedEarlier => "revoked-earlier",
             Self::WindowTooShort => "window-too-short",
             Self::EmbeddedIpv4 => "embedded-ipv4",
             Self::NetworkOrBroadcast => "network-or-broadcast",

@@ -95,6 +95,12 @@ pub fn check_revision_window(
             index: None,
         });
     }
+    if let Some(earlier) = &loaded.earlier_revocation {
+        return Err(TargetRefusal {
+            reason: earlier.refusal(),
+            index: None,
+        });
+    }
     loaded
         .pass
         .check_window(now, needed)
@@ -137,9 +143,10 @@ pub fn permits_with_clock_in(
             "provide 1 to {MAX_TARGETS} targets and a nonnegative duration"
         )));
     }
-    let loaded = load(path)?;
+    let mut loaded = load(path)?;
     let mut view = read_summary(&loaded, state)?;
     view.check_clock_kind()?;
+    state.observe_revision(&mut loaded);
     view.warnings.extend(state.observe_pass_file(&loaded));
     view.warnings
         .extend(crate::files::future_mtime_warning(path));

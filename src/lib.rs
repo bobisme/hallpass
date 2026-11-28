@@ -56,6 +56,7 @@ mod name;
 mod pass;
 mod ports;
 mod request;
+mod revocation;
 pub use request::{
     MAX_TARGETS, NamedTarget, PermitOutcome, TargetRefusal, permits_in, permits_with_clock_in,
 };
@@ -123,6 +124,7 @@ pub use pass::{
     MAX_COUNTERS, MAX_DESTINATIONS, Pass, Problem, is_counter_name,
 };
 pub use ports::PortSet;
+pub use revocation::EarlierRevocation;
 pub use template::{TEMPLATE, write_new_private, write_template};
 pub use time;
 pub use witness::{StateDir, Witnessed, totals_text};

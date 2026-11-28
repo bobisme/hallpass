@@ -423,6 +423,29 @@ the pass. A pinned spend refuses every pass that differs from the pinned
 bytes, a part-written one included: `pass-changed`, or `invalid-pass` when
 the save is caught in progress.
 
+### Revoking a pass, and putting old bytes back
+
+The state directory remembers a revocation. When `spend`, `permits`,
+`capacity`, `status` or `doctor` reads a pass with `revoked = true`, hallpass
+writes `<pass id>.revoked` beside the witness (private, replaced by a rename)
+with the revoked digest, the reason, the time, and the digests of the
+revisions it had read before. A later pass that is not revoked is refused as
+`revoked-earlier` when its digest is one of those: the old approval's bytes
+were put back, by `cp`, `mv`, `git checkout` or a configuration redeploy.
+`--digest` does not help, and `doctor` reports it. Nothing is recorded.
+
+Any other digest is a new revision and is allowed. To approve again, the
+owner signs a new revision that differs from the old one (a new `reference`
+or window is enough), and you replace the file with it as above. Old bytes
+are refused for good, so do not re-sign the same bytes. A later revocation
+replaces the note and keeps the earlier digests.
+
+Limits: the rule knows only the revisions this state directory read. Old
+bytes it never read, or a state directory without the note (another machine,
+a cleaned directory, one from an earlier release), pass as before. The
+signature is not checked at spend; use `verify-approval --archive` and
+`audit-receipts` (`revoked-revision-archived`) for that.
+
 ### Renewing or extending an approval
 
 An owner who renews an approval (a later `valid_until`, a higher ceiling,

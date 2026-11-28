@@ -124,6 +124,20 @@ pub fn doctor(
     }
 }
 
+/// Block when the pass file is the old approval put back after a revocation.
+fn revoked_earlier(d: &mut Diagnosis, state: &StateDir, loaded: &mut hallpass::LoadedPass) {
+    state.observe_revision(loaded);
+    if let Some(earlier) = &loaded.earlier_revocation {
+        d.block(Issue {
+            code: "revoked-earlier".to_owned(),
+            headline: Some("this pass file is the old approval put back after a revocation".to_owned()),
+            lines: vec![format!("{}.", earlier.refusal().message)],
+            next: None,
+            step: "Do not spend under it. Ask the owner for a new signed revision and replace this file with it.".to_owned(),
+        });
+    }
+}
+
 /// The diagnosis. An error is doctor's own: a pass path, an archive
 /// directory or a checkpoint file it cannot read at all.
 fn diagnose(
@@ -133,7 +147,7 @@ fn diagnose(
     state: &StateDir,
 ) -> Result<Diagnosis, Error> {
     let mut d = Diagnosis::default();
-    let loaded = match hallpass::load(file) {
+    let mut loaded = match hallpass::load(file) {
         Ok(loaded) => loaded,
         Err(e @ (Error::Io { .. } | Error::NotRegular { .. })) => return Err(e),
         Err(e) => {
@@ -185,6 +199,7 @@ fn diagnose(
         }
     }
     space_issue(&mut d, file, &loaded, state);
+    revoked_earlier(&mut d, state, &mut loaded);
     if let Some(warning) = state.observe_pass_file(&loaded) {
         d.find("pass-edited-in-place", warning);
     }

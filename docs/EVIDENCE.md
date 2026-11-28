@@ -347,6 +347,13 @@ hallpass wrote has no `DIGEST.entry`; archiving the same bytes again writes
 it with the time of the bytes file. An entry record that cannot be read is
 named in `warnings`, and the file times order the revision.
 
+The archive finds this afterwards. A state directory also remembers a
+revocation it read (`<pass id>.revoked`, see [Changing a
+pass](PASS-FORMAT.md#revoking-a-pass-and-putting-old-bytes-back)) and refuses
+the old bytes at spend as `revoked-earlier`, so such a line is not recorded
+by that state directory. A line recorded elsewhere or before is still found
+here.
+
 A line is a `revoked-revision-archived` gap when its time is at or after the
 time the revocation first entered the archive, and the revision it used did
 not first enter the archive after the revocation. Ledger lines carry

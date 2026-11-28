@@ -2638,7 +2638,7 @@ fn lock_for_writing_inner(
         _witness_lock: witness_lock,
         file,
         path,
-        loaded,
+        loaded: state.observed_revision(loaded),
         witness,
         parsed,
         created,
@@ -3114,8 +3114,9 @@ fn visit_verified_snapshot(
     state: &StateDir,
     visit: &mut Visitor<'_>,
 ) -> Result<(LoadedPass, LedgerView), Error> {
-    let loaded = load(path)?;
+    let mut loaded = load(path)?;
     let view = visit_view(&loaded, state, false, visit)?;
+    state.observe_revision(&mut loaded);
     if let WitnessStatus::NotChecked { reason } = view.witness {
         return Err(Error::WitnessUnavailable {
             pass_id: loaded.pass.id,

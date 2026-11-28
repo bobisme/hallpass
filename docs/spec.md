@@ -530,6 +530,15 @@ different history from sequence N" instead of "an older copy".
 `<pass id>.witness-damage` (which does decide a refusal: an adoption from a
 witness it names) under `adopt`.
 
+`<pass id>.revisions` lists the digests of the pass files read (the latest
+256), and `<pass id>.revoked` is written when a pass with `revoked = true` is
+read: the revoked digest, reason, time and the digests read before. It is
+replaced only by a later revocation, which keeps the earlier digests. A pass
+that is not revoked and whose digest is in that list is refused as
+`revoked-earlier` by `spend`, `permits`, `capacity` and `--dry-run`, before
+the window is judged, and `doctor` blocks with `revoked-earlier`; `status`
+warns. A missing or damaged note gives the earlier behaviour.
+
 `<pass id>.recorded` is a copy of the witness, written (private, not
 synced) after each write of the witness. It differs from the witness only in
 its version key (`hallpass_recorded`), so that it is never read as one.
@@ -1889,7 +1898,7 @@ included). The whole-second rule above is about window times only.
 
 ### Refusal codes
 
-`not-yet-valid`, `expired`, `revoked`, `window-too-short`, `embedded-ipv4`,
+`not-yet-valid`, `expired`, `revoked`, `revoked-earlier`, `window-too-short`, `embedded-ipv4`,
 `network-or-broadcast`, `address-not-listed`, `port-not-listed`,
 `name-required`, `name-not-listed`, `target-required`,
 `required-counter-missing`, `unknown-counter`, `ceiling-reached`,

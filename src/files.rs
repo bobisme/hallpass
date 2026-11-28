@@ -423,6 +423,9 @@ pub struct LoadedPass {
     /// What `fstat` said when the bytes were read, to let a later read of
     /// the same unchanged file skip the settle wait (see [`load_after`]).
     pub(crate) mark: Stamp,
+    /// Set by `StateDir::observe_revision` when this revision was read
+    /// before the owner revoked the pass: the old bytes are back.
+    pub earlier_revocation: Option<crate::revocation::EarlierRevocation>,
 }
 
 /// The identity of an open file: its device, inode and, where the file
@@ -1141,6 +1144,7 @@ fn load_inner(path: &Path, prior: Option<&LoadedPass>) -> Result<(LoadedPass, Ve
             path: path.to_path_buf(),
             file,
             mark,
+            earlier_revocation: None,
         },
         bytes,
     ))

@@ -1430,13 +1430,14 @@ fn clock_warnings(view: &hallpass::LedgerView, file: &Path, now: OffsetDateTime)
     warnings
 }
 
+#[allow(clippy::too_many_lines)]
 fn status_with_clock(
     file: &Path,
     clock: &Clock,
     state_dir: &StateDir,
     sample: impl FnOnce() -> OffsetDateTime,
 ) -> Output {
-    let loaded = match hallpass::load(file) {
+    let mut loaded = match hallpass::load(file) {
         Ok(l) => l,
         Err(e) => return error_output("status", Some(file), &e),
     };
@@ -1444,6 +1445,8 @@ fn status_with_clock(
         Ok(v) => v,
         Err(e) => return error_output("status", Some(file), &e),
     };
+    view.warnings
+        .extend(state_dir.observe_revision_warning(&mut loaded));
     view.warnings.extend(state_dir.observe_pass_file(&loaded));
     view.warnings.extend(hallpass::future_mtime_warning(file));
     let now = sample();
