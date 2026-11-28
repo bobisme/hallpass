@@ -89,6 +89,7 @@ fn s(path: &Path) -> &str {
 fn debit(file: &str, reference: &str) -> Value {
     let (code, v) = json(&[
         "spend",
+        "--pass",
         file,
         "--charge",
         "requests=1",
@@ -131,7 +132,7 @@ fn reconcile_names_exactly_the_field_that_differs() {
     assert_ne!(other_digest, digest);
 
     let matching = manifest_with(&case, &digest, |_| {});
-    let (code, v) = json(&["reconcile", file, s(&matching)]);
+    let (code, v) = json(&["audit", "manifest", "--pass", file, s(&matching)]);
     assert_eq!((code, v["rows"][0]["differences"].clone()), (0, json!([])));
 
     let cases: Vec<(&str, &str, Edit, Value, Value)> = vec![
@@ -178,7 +179,7 @@ fn reconcile_names_exactly_the_field_that_differs() {
     ];
     for (label, field, edit, expected, recorded) in cases {
         let path = manifest_with(&case, &digest, edit);
-        let (code, v) = json(&["reconcile", file, s(&path)]);
+        let (code, v) = json(&["audit", "manifest", "--pass", file, s(&path)]);
         assert_eq!(code, 2, "{label}: {v}");
         let row = &v["rows"][0];
         assert_eq!(row["result"], "mismatch", "{label}");
@@ -188,7 +189,7 @@ fn reconcile_names_exactly_the_field_that_differs() {
         assert_eq!(diffs[0]["sequence"], 1, "{label}");
         assert_eq!(diffs[0]["expected"], expected, "{label}");
         assert_eq!(diffs[0]["recorded"], recorded, "{label}");
-        let (_, out) = text(&["reconcile", file, s(&path)]);
+        let (_, out) = text(&["audit", "manifest", "--pass", file, s(&path)]);
         assert_eq!(out.matches("differs").count(), 1, "{label}: {out}");
         assert!(
             out.contains(&format!("sequence 1: {field} differs")),
@@ -212,14 +213,14 @@ fn reconcile_with_several_candidates_says_which_candidate_differs() {
         .to_owned();
     debit(file, "r");
     let path = manifest_with(&case, &digest, |u| u["charges"][0]["n"] = json!(9));
-    let (_, v) = json(&["reconcile", file, s(&path)]);
+    let (_, v) = json(&["audit", "manifest", "--pass", file, s(&path)]);
     let row = &v["rows"][0];
     assert_eq!(row["result"], "ambiguous");
     let diffs = row["differences"].as_array().expect("differences");
     assert_eq!(diffs.len(), 2);
     assert_eq!(diffs[0]["sequence"], 1);
     assert_eq!(diffs[1]["sequence"], 2);
-    let (_, out) = text(&["reconcile", file, s(&path)]);
+    let (_, out) = text(&["audit", "manifest", "--pass", file, s(&path)]);
     assert!(out.contains("2 candidates"), "{out}");
     assert!(
         out.contains("sequence 2: charge.bytes differs: expected 9, recorded 4"),
@@ -235,9 +236,9 @@ fn other_advanced_commands_print_readable_text() {
     fs::set_permissions(&archive, fs::Permissions::from_mode(0o700)).expect("chmod");
     let p = case.file("pass", &approval());
     let file = s(&p);
-    let (code, archived) = json(&["archive", file, s(&archive)]);
+    let (code, archived) = json(&["pass", "archive", "--pass", file, "--archive", s(&archive)]);
     assert_eq!(code, 0);
-    // As `verify-approval --archive` records it. Without --allowed-signers the
+    // As `pass verify --archive` records it. Without --allowed-signers the
     // audits do not verify it again, and say so.
     hallpass::archive_verified_signature(
         &archive,
@@ -256,12 +257,19 @@ fn other_advanced_commands_print_readable_text() {
     let ledger = hallpass::ledger_path(&p);
     let extension = case.file("extension", &fs::read_to_string(&ledger).expect("ledger"));
 
-    let (_, out) = text(&["ledger", file]);
+    let (_, out) = text(&["ledger", "show", "--pass", file]);
     assert!(out.contains("DEBIT"), "{out}");
     assert!(out.contains("ref \"tip\""), "{out}");
     assert!(out.contains("label \"web\""), "{out}");
 
-    let (code, out) = text(&["audit-receipts", file, s(&archive)]);
+    let (code, out) = text(&[
+        "audit",
+        "receipts",
+        "--pass",
+        file,
+        "--archive",
+        s(&archive),
+    ]);
     assert_eq!(code, 2, "{out}");
     assert!(out.contains("#1 target 1"), "{out}");
     assert!(
@@ -271,7 +279,7 @@ fn other_advanced_commands_print_readable_text() {
         "{out}"
     );
 
-    let (code, out) = text(&["audit-charges", file, s(&archive)]);
+    let (code, out) = text(&["audit", "charges", "--pass", file, "--archive", s(&archive)]);
     assert_eq!(code, 2, "{out}");
     assert!(out.contains("Mismatches 0"), "{out}");
     assert!(out.contains("Gap signature-not-reverified 2: "), "{out}");
@@ -282,7 +290,14 @@ fn other_advanced_commands_print_readable_text() {
 
     fs::write(case.witness(), &anchor_witness).expect("captured witness");
     fs::remove_file(&ledger).expect("lost");
-    let (code, out) = text(&["compare-backups", file, "--ancestry", s(&extension)]);
+    let (code, out) = text(&[
+        "ledger",
+        "backups",
+        "--pass",
+        file,
+        "--ancestry",
+        s(&extension),
+    ]);
     assert_eq!(code, 0, "{out}");
     assert!(out.contains("Captured witness: sequence 1 hash "), "{out}");
     assert!(out.contains("extended"), "{out}");
@@ -291,6 +306,6 @@ fn other_advanced_commands_print_readable_text() {
         "{out}"
     );
     assert!(out.contains("Maximal groups"), "{out}");
-    let (_, out) = text(&["compare-backups", file, s(&extension)]);
+    let (_, out) = text(&["ledger", "backups", "--pass", file, s(&extension)]);
     assert!(!out.contains("Ancestry"), "{out}");
 }

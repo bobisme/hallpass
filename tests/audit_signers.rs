@@ -156,7 +156,7 @@ impl Env {
     }
 
     /// Sign `file` as `key`, and record the signature for `principal` with
-    /// `verify-approval --archive`, verifying against `trust`. Returns the
+    /// `pass verify --archive`, verifying against `trust`. Returns the
     /// digest.
     fn sign_and_record(&self, key: &str, file: &str, principal: &str, trust: &str) -> String {
         self.keygen(&[
@@ -172,7 +172,9 @@ impl Env {
         let signature = format!("{file}.sig");
         let reply = self.json(
             &[
-                "verify-approval",
+                "pass",
+                "verify",
+                "--pass",
                 file,
                 "--signature",
                 &signature,
@@ -206,10 +208,21 @@ impl Env {
     }
 }
 
-const AUDITS: [&str; 2] = ["audit-receipts", "audit-charges"];
+const AUDITS: [&str; 2] = ["audit receipts", "audit charges"];
 
 fn audit_args<'a>(command: &'a str, extra: &[&'a str]) -> Vec<&'a str> {
-    [&[command, "p.toml", "arch"][..], extra].concat()
+    [
+        &[
+            "audit",
+            &command["audit ".len()..],
+            "--pass",
+            "p.toml",
+            "--archive",
+            "arch",
+        ][..],
+        extra,
+    ]
+    .concat()
 }
 
 /// The lead's repro (bn-1zq): the signers file trusts the owner and the
@@ -315,7 +328,7 @@ fn the_gate_without_a_principal_is_never_complete() {
     }
     let text = env.text(
         &audit_args(
-            "audit-receipts",
+            "audit receipts",
             &["--allowed-signers", "org_signers", "--principal", OWNER],
         ),
         2,
@@ -426,7 +439,9 @@ fn signed_with_window(env: &Env, window: &str) -> String {
     ]);
     let reply = env.json(
         &[
-            "verify-approval",
+            "pass",
+            "verify",
+            "--pass",
             "p.toml",
             "--signature",
             "p.toml.sig",
@@ -489,11 +504,13 @@ fn a_key_that_expired_after_first_use_still_approves_what_it_signed() {
         assert!(text.contains(", as of 20"), "{text}");
     }
 
-    // verify-approval checks as of now, and --at checks history.
+    // pass verify checks as of now, and --at checks history.
     let verify = |extra: &[&str], code| {
         let args = [
             &[
-                "verify-approval",
+                "pass",
+                "verify",
+                "--pass",
                 "p.toml",
                 "--signature",
                 "p.toml.sig",
@@ -647,7 +664,9 @@ fn an_ssh_keygen_without_verify_time_is_an_error() {
     let verify = |extra: &[&str], code| {
         let args = [
             &[
-                "verify-approval",
+                "pass",
+                "verify",
+                "--pass",
                 "p.toml",
                 "--signature",
                 "p.toml.sig",
@@ -661,7 +680,7 @@ fn an_ssh_keygen_without_verify_time_is_an_error() {
         .concat();
         env.json(&args, code)
     };
-    // Without --at, verify-approval passes no time and still works.
+    // Without --at, pass verify passes no time and still works.
     assert_eq!(verify(&[], 0)["result"], "verified");
     let reply = verify(&["--at", NOW], 1);
     assert!(

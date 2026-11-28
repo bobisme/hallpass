@@ -59,7 +59,9 @@ fn signature_binds_principal_namespace_and_exact_validated_bytes() {
     }
     let args = |sig, trust, id| {
         [
-            "verify-approval",
+            "pass",
+            "verify",
+            "--pass",
             "approval",
             "--principal",
             id,
@@ -81,6 +83,7 @@ fn signature_binds_principal_namespace_and_exact_validated_bytes() {
     let pin = verified["digest"].as_str().expect("pin");
     let query = [
         "permits",
+        "--pass",
         "approval",
         "--to",
         "192.0.2.10:443/tcp@app.example.com",
@@ -164,7 +167,9 @@ fn archive_retains_the_snapshot_sent_to_the_verifier_after_path_replacement() {
         .env("HALLPASS_TEST_REAL", real.trim())
         .arg("--json")
         .args([
-            "verify-approval",
+            "pass",
+            "verify",
+            "--pass",
             "approval",
             "--signature",
             "approval.sig",
@@ -253,7 +258,9 @@ fn archive_is_published_only_after_success_and_checks_private_content_addressing
             .env("HOME", dir)
             .arg("--json")
             .args([
-                "verify-approval",
+                "pass",
+                "verify",
+                "--pass",
                 "approval",
                 "--signature",
                 signature,

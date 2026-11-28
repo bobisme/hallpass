@@ -1,5 +1,5 @@
-//! `hallpass doctor FILE --checkpoint CHECKPOINT`: compare the ledger with
-//! a retained checkpoint, read only, as `verify-checkpoint` does, and say
+//! `hallpass doctor --pass FILE --checkpoint CHECKPOINT`: compare the ledger with
+//! a retained checkpoint, read only, as `ledger verify` does, and say
 //! what the result means for the count.
 //!
 //! A ledger behind the checkpoint, or holding another history at its
@@ -56,7 +56,7 @@ pub(super) fn findings(
             ),
             lines: vec![
                 format!(
-                    "the ledger reaches sequence {} (it ends at {ledger_seq}), but its line there is not the one the checkpoint {named} commits to: from some entry on, the ledger and the checkpoint record different histories of pass `{}` (verify-checkpoint says relation mismatch).",
+                    "the ledger reaches sequence {} (it ends at {ledger_seq}), but its line there is not the one the checkpoint {named} commits to: from some entry on, the ledger and the checkpoint record different histories of pass `{}` (ledger verify says relation mismatch).",
                     cp.seq, loaded.pass.id
                 ),
                 "hallpass does not merge two histories, and the entries of the other one are not counted here.".to_owned(),
@@ -70,7 +70,7 @@ pub(super) fn findings(
                 "a retained checkpoint contradicts the ledger's entries".to_owned(),
             ),
             lines: vec![format!(
-                "the ledger holds the line the checkpoint {named} commits to (sequence {}), but the checkpoint's {} part does not match its lines: {} (verify-checkpoint says {}-mismatch). hallpass does not carry from a checkpoint that its own lines contradict.",
+                "the ledger holds the line the checkpoint {named} commits to (sequence {}), but the checkpoint's {} part does not match its lines: {} (ledger verify says {}-mismatch). hallpass does not carry from a checkpoint that its own lines contradict.",
                 cp.seq,
                 contradiction.part.name(),
                 contradiction.detail,
@@ -78,7 +78,7 @@ pub(super) fn findings(
             )],
             next: None,
             step: format!(
-                "Give the checkpoint exported from this ledger, then run `hallpass doctor {} --checkpoint CHECKPOINT` again.",
+                "Give the checkpoint exported from this ledger, then run `hallpass doctor --pass {} --checkpoint CHECKPOINT` again.",
                 shown(file)
             ),
         }),
@@ -91,7 +91,7 @@ pub(super) fn findings(
             )],
             next: None,
             step: format!(
-                "Give the checkpoint exported for this pass, then run `hallpass doctor {} --checkpoint CHECKPOINT` again.",
+                "Give the checkpoint exported for this pass, then run `hallpass doctor --pass {} --checkpoint CHECKPOINT` again.",
                 shown(file)
             ),
         }),
@@ -110,7 +110,7 @@ fn behind_issue(
 ) -> Issue {
     let missing = if gap.reaches() {
         format!(
-            "the ledger reaches sequence {} (it ends at {}), but its line there is not the one the checkpoint {named} commits to (verify-checkpoint says relation mismatch): from some entry on, the ledger does not hold the checkpointed history, and checkpointed entries are not here (for example the ledger and the state directory were both restored from an older copy, and spends were made since). A spend now counts only what the ledger holds. {}",
+            "the ledger reaches sequence {} (it ends at {}), but its line there is not the one the checkpoint {named} commits to (ledger verify says relation mismatch): from some entry on, the ledger does not hold the checkpointed history, and checkpointed entries are not here (for example the ledger and the state directory were both restored from an older copy, and spends were made since). A spend now counts only what the ledger holds. {}",
             gap.checkpoint_seq,
             gap.ledger_seq,
             gap.placement()
@@ -169,14 +169,16 @@ fn behind_issue(
         ],
         next: argv([
             "hallpass",
+            "ledger",
             "adopt",
+            "--pass",
             &pass,
             "--checkpoint",
             &cp_file,
             "--preview",
         ]),
         step: format!(
-            "If a copy of the ledger that holds sequence {seq} is left (`hallpass verify-checkpoint COPY {cp_file}` says exact or extended for it), put it back instead: it keeps the receipts. Otherwise the preview shows an adoption that carries, per counter, what the checkpoint records beyond {what} ({carry}), so no count goes down, and prints its token. Compare the totals with your run records, then run `hallpass adopt {pass} --checkpoint {cp_file} --reason \"...\" --token TOKEN`. After it, a spend with --require-new-ref is refused as reference-inconclusive until the references that may be in the lost entries are reconciled; doctor then names that command.",
+            "If a copy of the ledger that holds sequence {seq} is left (`hallpass ledger verify --pass PASS --ledger COPY --checkpoint {cp_file}` says exact or extended for it), put it back instead: it keeps the receipts. Otherwise the preview shows an adoption that carries, per counter, what the checkpoint records beyond {what} ({carry}), so no count goes down, and prints its token. Compare the totals with your run records, then run `hallpass ledger adopt --pass {pass} --checkpoint {cp_file} --reason \"...\" --token TOKEN`. After it, a spend with --require-new-ref is refused as reference-inconclusive until the references that may be in the lost entries are reconciled; doctor then names that command.",
             seq = cp.seq,
             carry = hallpass::totals_text(&gap.carry),
             what = if gap.exact() {
@@ -200,7 +202,7 @@ fn headline(gap: &CheckpointGap) -> String {
 /// The step when hallpass cannot count what the checkpoint shows is lost.
 fn no_merge_step(path: &Path, seq: u64) -> String {
     format!(
-        "Find a copy of the ledger that holds sequence {seq} (`hallpass verify-checkpoint COPY {}` says exact or extended for it) and put it back beside the pass. If no copy is left, stop spending under this pass and have the owner decide, for example on a new pass with lower ceilings.",
+        "Find a copy of the ledger that holds sequence {seq} (`hallpass ledger verify --pass PASS --ledger COPY --checkpoint {}` says exact or extended for it) and put it back beside the pass. If no copy is left, stop spending under this pass and have the owner decide, for example on a new pass with lower ceilings.",
         shown(path)
     )
 }

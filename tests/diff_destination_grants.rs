@@ -25,7 +25,7 @@ fn run(dir: &Path, json: bool) -> (String, Value) {
         cmd.arg("--json");
     }
     let out = cmd
-        .args(["diff", "old", "new"])
+        .args(["pass", "diff", "--pass", "new", "--against", "old"])
         .current_dir(dir)
         .env("HOME", dir)
         .env("XDG_STATE_HOME", dir.join("state"))

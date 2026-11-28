@@ -62,6 +62,7 @@ fn spent() -> tempfile::TempDir {
         false,
         &[
             "spend",
+            "--pass",
             "p.toml",
             "calls",
             "--to",
@@ -76,7 +77,7 @@ fn spent() -> tempfile::TempDir {
 
 fn doctor_json(dir: &Path) -> Value {
     let out = Command::new(env!("CARGO_BIN_EXE_hallpass"))
-        .args(["--json", "doctor", "p.toml"])
+        .args(["--json", "doctor", "--pass", "p.toml"])
         .current_dir(dir)
         .env("HOME", dir)
         .env("HALLPASS_UNSAFE_TEST_CLOCK", "2026-11-20T10:00:00Z")
@@ -117,7 +118,7 @@ fn held_writer_lock_is_reported_with_its_holder() {
         );
     }
     // The writer lock does not stop the read of the ledger.
-    let (_, plain) = run(tmp.path(), false, &["doctor", "p.toml"]);
+    let (_, plain) = run(tmp.path(), false, &["doctor", "--pass", "p.toml"]);
     assert!(plain.starts_with("NEEDS ACTION: lock-held"), "{plain}");
     drop(guard);
     assert_eq!(doctor_json(tmp.path())["result"], "healthy");
@@ -132,7 +133,7 @@ fn held_ledger_lock_is_reported_without_waiting_for_it() {
     let text = report.to_string();
     assert!(text.contains("p.toml.ledger"), "{text}");
     assert!(text.contains("did not read the ledger"), "{text}");
-    let (_, plain) = run(tmp.path(), false, &["doctor", "p.toml"]);
+    let (_, plain) = run(tmp.path(), false, &["doctor", "--pass", "p.toml"]);
     assert!(plain.starts_with("NEEDS ACTION: lock-held"), "{plain}");
 }
 
@@ -174,14 +175,22 @@ fn live_and_archived() -> tempfile::TempDir {
 #[test]
 fn archived_old_uses_the_live_ledger_named_by_the_witness() {
     let tmp = live_and_archived();
-    let args = ["diff", "old.toml", "new.toml", "--budget-impact"];
+    let args = [
+        "pass",
+        "diff",
+        "--pass",
+        "new.toml",
+        "--against",
+        "old.toml",
+        "--budget-impact",
+    ];
     let (code, text) = run(tmp.path(), false, &args);
     assert_eq!(code, 0, "{text}");
     assert!(
         text.contains("(the live ledger, named by the witness)") && text.contains("Ledger used:"),
         "{text}"
     );
-    assert!(!text.contains("hallpass adopt"), "{text}");
+    assert!(!text.contains("hallpass ledger adopt"), "{text}");
     let (code, json) = run(tmp.path(), true, &args);
     assert_eq!(code, 0, "{json}");
     let value: Value = serde_json::from_str(&json).expect("json");
@@ -207,10 +216,18 @@ fn live_ledger_without_a_live_pass_says_to_give_the_live_pass_as_old() {
     let (code, text) = run(
         tmp.path(),
         false,
-        &["diff", "old.toml", "new.toml", "--budget-impact"],
+        &[
+            "pass",
+            "diff",
+            "--pass",
+            "new.toml",
+            "--against",
+            "old.toml",
+            "--budget-impact",
+        ],
     );
     assert_eq!(code, 1, "{text}");
     assert!(text.contains("give the live pass file as OLD"), "{text}");
-    assert!(!text.contains("hallpass adopt"), "{text}");
+    assert!(!text.contains("hallpass ledger adopt"), "{text}");
     assert!(!text.contains("to recover"), "{text}");
 }

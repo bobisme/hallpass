@@ -197,7 +197,9 @@ fn strength_is_opt_in_and_non_complete_results_exit_two() {
     let run = |strength: bool| {
         let mut cmd = Command::new(env!("CARGO_BIN_EXE_hallpass"));
         cmd.current_dir(dir.path()).arg("--json").args([
-            "test-pass",
+            "pass",
+            "test",
+            "--pass",
             pass.to_str().expect("path"),
             suite.to_str().expect("path"),
         ]);

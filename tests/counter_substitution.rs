@@ -60,7 +60,17 @@ fn containment(old: &str, new: &str) -> (i32, Value, String) {
     let tmp = tempfile::tempdir().expect("dir");
     write(tmp.path(), "old", old);
     write(tmp.path(), "new", new);
-    let args = ["diff", "old", "new", "--containment", "--at", AT];
+    let args = [
+        "pass",
+        "diff",
+        "--pass",
+        "new",
+        "--against",
+        "old",
+        "--containment",
+        "--at",
+        AT,
+    ];
     let (code, json) = hallpass(tmp.path(), true, &args);
     let (text_code, text) = hallpass(tmp.path(), false, &args);
     assert_eq!(code, text_code, "{text}");
@@ -241,7 +251,15 @@ fn budget_impact_flags_a_substitution() {
     let dir = tmp.path();
     write(dir, "old", &pass("requests = 3", &[]));
     write(dir, "new", &pass("calls = 3", &["calls"]));
-    let args = ["diff", "old", "new", "--budget-impact"];
+    let args = [
+        "pass",
+        "diff",
+        "--pass",
+        "new",
+        "--against",
+        "old",
+        "--budget-impact",
+    ];
     let (code, text) = hallpass(dir, false, &args);
     assert_eq!(code, 0, "{text}");
     assert!(

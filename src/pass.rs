@@ -246,7 +246,7 @@ const MAX_APPROVAL_TEXT: usize = 200;
 
 /// Every problem `owner` and `reference` would have as `approval.owner` and
 /// `approval.reference` of a pass, with those fields, as [`Pass::parse`]
-/// reports them. Empty when a pass can hold both. `approval-id` checks its
+/// reports them. Empty when a pass can hold both. `pass id` checks its
 /// input with this, so it never gives an id for an owner or reference that
 /// no pass can hold.
 pub fn approval_identity_problems(owner: &str, reference: &str) -> Vec<Problem> {

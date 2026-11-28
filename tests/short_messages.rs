@@ -108,7 +108,7 @@ impl Case {
     }
 
     fn spend(&self) -> (Option<i32>, String) {
-        self.run(&["spend", "p.toml", "calls", "--to", TO])
+        self.run(&["spend", "--pass", "p.toml", "calls", "--to", TO])
     }
 }
 
@@ -140,27 +140,43 @@ fn a_missing_ledger_is_short_and_full_with_verbose() {
     assert_short(&short, TO_DOCTOR);
     assert!(short.contains("Nothing was permitted."), "{short}");
     assert!(
-        short.contains("`hallpass adopt p.toml --preview`"),
+        short.contains("`hallpass ledger adopt --pass p.toml --preview`"),
         "{short}"
     );
 
     // --verbose prints the whole message, whose words JSON has too.
-    let (_, full) = case.run(&["--verbose", "spend", "p.toml", "calls", "--to", TO]);
+    let (_, full) = case.run(&[
+        "--verbose",
+        "spend",
+        "--pass",
+        "p.toml",
+        "calls",
+        "--to",
+        TO,
+    ]);
     assert!(full.len() > short.len(), "{full}");
     assert!(
         full.contains("hallpass will not count from zero."),
         "{full}"
     );
     assert!(!full.contains("More: "), "{full}");
-    let reply = case.json(&["spend", "p.toml", "calls", "--to", TO]);
-    let verbose = case.json(&["--verbose", "spend", "p.toml", "calls", "--to", TO]);
+    let reply = case.json(&["spend", "--pass", "p.toml", "calls", "--to", TO]);
+    let verbose = case.json(&[
+        "--verbose",
+        "spend",
+        "--pass",
+        "p.toml",
+        "calls",
+        "--to",
+        TO,
+    ]);
     assert_eq!(reply["error"], verbose["error"]);
     let message = reply["error"]["message"].as_str().expect("message");
     assert!(message.contains("hallpass will not count from zero."));
 
     // A command that only reads never advises adopting, short or not.
-    let (_, permits) = case.run(&["permits", "p.toml", "--to", TO]);
-    assert!(!permits.contains("hallpass adopt"), "{permits}");
+    let (_, permits) = case.run(&["permits", "--pass", "p.toml", "--to", TO]);
+    assert!(!permits.contains("hallpass ledger adopt"), "{permits}");
     assert_short(&permits, TO_DOCTOR);
 }
 
@@ -170,18 +186,18 @@ fn doctor_shows_details_and_findings_only_with_verbose() {
     assert_eq!(case.spend().0, Some(0));
     fs::rename(case.path("p.toml.ledger"), case.path("gone.ledger")).expect("move");
 
-    let (code, short) = case.run(&["doctor", "p.toml"]);
+    let (code, short) = case.run(&["doctor", "--pass", "p.toml"]);
     assert_eq!(code, Some(2), "{short}");
     assert!(short.starts_with("BLOCKED: ledger-missing: "), "{short}");
     assert!(!short.contains("Details:"), "{short}");
     assert!(!short.contains("Also:"), "{short}");
     assert!(short.len() <= SHORT, "{short}");
     assert!(
-        short.ends_with("More: `hallpass --verbose doctor p.toml`.\n"),
+        short.ends_with("More: `hallpass --verbose doctor --pass p.toml`.\n"),
         "{short}"
     );
 
-    let (code, full) = case.run(&["--verbose", "doctor", "p.toml"]);
+    let (code, full) = case.run(&["--verbose", "doctor", "--pass", "p.toml"]);
     assert_eq!(code, Some(2), "{full}");
     assert!(full.contains("\nDetails:\n"), "{full}");
     assert!(!full.contains("More: "), "{full}");
@@ -191,8 +207,8 @@ fn doctor_shows_details_and_findings_only_with_verbose() {
 
     // JSON is the same either way.
     assert_eq!(
-        case.json(&["doctor", "p.toml"]),
-        case.json(&["--verbose", "doctor", "p.toml"])
+        case.json(&["doctor", "--pass", "p.toml"]),
+        case.json(&["--verbose", "doctor", "--pass", "p.toml"])
     );
 }
 
@@ -201,15 +217,18 @@ fn a_second_pass_file_gets_a_short_error() {
     let case = Case::new();
     assert_eq!(case.spend().0, Some(0));
     case.pass("other/p.toml");
-    let (code, short) = case.run(&["spend", "other/p.toml", "calls", "--to", TO]);
+    let (code, short) = case.run(&["spend", "--pass", "other/p.toml", "calls", "--to", TO]);
     assert_eq!(code, Some(1), "{short}");
     assert_short(&short, TO_DOCTOR);
     assert!(
         short.contains("the intact ledger is p.toml.ledger"),
         "{short}"
     );
-    assert!(short.contains("Do not run `hallpass adopt`"), "{short}");
-    let (code, doctor) = case.run(&["doctor", "other/p.toml"]);
+    assert!(
+        short.contains("Do not run `hallpass ledger adopt`"),
+        "{short}"
+    );
+    let (code, doctor) = case.run(&["doctor", "--pass", "other/p.toml"]);
     assert_eq!(code, Some(2), "{doctor}");
     assert!(doctor.len() <= SHORT, "{doctor}");
 }
@@ -225,12 +244,12 @@ fn a_damaged_or_changed_ledger_names_the_last_resort_and_its_receipts() {
     // A middle line edited: the ledger is not a chain.
     fs::write(&ledger, whole.replacen("\"n\":1", "\"n\":0", 1)).expect("edit");
     let (_, short) = case.spend();
-    assert_short(&short, "More: `hallpass --verbose doctor p.toml`.");
+    assert_short(&short, "More: `hallpass --verbose doctor --pass p.toml`.");
     assert!(
         short.contains("the receipts in the moved ledger are not in the new chain"),
         "{short}"
     );
-    let (_, doctor) = case.run(&["doctor", "p.toml"]);
+    let (_, doctor) = case.run(&["doctor", "--pass", "p.toml"]);
     assert!(doctor.len() <= SHORT, "{doctor}");
     assert!(
         doctor.contains("`mv -n p.toml.ledger p.toml.ledger.damaged`"),
@@ -246,11 +265,11 @@ fn a_damaged_or_changed_ledger_names_the_last_resort_and_its_receipts() {
     let (_, short) = case.spend();
     assert_short(&short, TO_DOCTOR);
     assert!(
-        short.contains("`hallpass adopt p.toml --preview` adopts it in place"),
+        short.contains("`hallpass ledger adopt --pass p.toml --preview` adopts it in place"),
         "{short}"
     );
     assert!(short.contains("as receipts"), "{short}");
-    let (_, doctor) = case.run(&["doctor", "p.toml"]);
+    let (_, doctor) = case.run(&["doctor", "--pass", "p.toml"]);
     assert!(doctor.len() <= SHORT, "{doctor}");
     assert!(doctor.contains("adopt this ledger in place"), "{doctor}");
 }
@@ -258,17 +277,17 @@ fn a_damaged_or_changed_ledger_names_the_last_resort_and_its_receipts() {
 #[test]
 fn a_short_error_is_shown_whole() {
     let case = Case::new();
-    let (code, text) = case.run(&["spend", "nope.toml", "calls"]);
+    let (code, text) = case.run(&["spend", "--pass", "nope.toml", "calls"]);
     assert_eq!(code, Some(1), "{text}");
     assert!(!text.contains("More: "), "{text}");
-    let (_, full) = case.run(&["--verbose", "spend", "nope.toml", "calls"]);
+    let (_, full) = case.run(&["--verbose", "spend", "--pass", "nope.toml", "calls"]);
     assert_eq!(text, full);
 }
 
 #[test]
 fn help_lists_the_agent_workflow_as_numbered_steps() {
     let case = Case::new();
-    let (code, text) = case.run(&["help", "diff"]);
+    let (code, text) = case.run(&["help", "pass", "diff"]);
     assert_eq!(code, Some(0), "{text}");
     let workflow: Vec<&str> = text
         .lines()
@@ -281,7 +300,7 @@ fn help_lists_the_agent_workflow_as_numbered_steps() {
         assert!(line.starts_with(&format!("  {}. ", n + 1)), "{line}");
     }
     // JSON keeps the workflow as one paragraph with the same words.
-    let page = case.json(&["help", "diff"]);
+    let page = case.json(&["help", "pass", "diff"]);
     let paragraph = page["workflow"].as_str().expect("workflow");
     assert!(!paragraph.contains('\n'));
     for line in workflow {

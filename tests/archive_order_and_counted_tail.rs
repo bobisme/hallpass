@@ -8,10 +8,10 @@
 //!   them `revoked-revision-archived`, in words that do not say the
 //!   revision entered the archive.
 //! - A cut-short last line that the witness counted has a recovery that
-//!   keeps the complete lines: `hallpass repair --drop-torn-tail --counted`
+//!   keeps the complete lines: `hallpass ledger repair --drop-torn-tail --counted`
 //!   removes it (keeping a copy), and an adoption in place carries the
 //!   counted line from the witness. The spend error, doctor and
-//!   compare-backups all name it, and none suggests plain
+//!   ledger backups all name it, and none suggests plain
 //!   `--drop-torn-tail`, which the witness rules out. Followed mechanically
 //!   to `healthy`, it keeps the receipts r1 and r2 and never lowers a total.
 //!
@@ -163,7 +163,7 @@ impl Env {
     }
 
     /// Sign `text` as the owner, record the signature with
-    /// `verify-approval --archive`, and say that it entered the archive at
+    /// `pass verify --archive`, and say that it entered the archive at
     /// `at`. Returns the digest.
     fn archive_signed(&self, text: &str, at: &str) -> String {
         self.write("signed.toml", text);
@@ -179,7 +179,9 @@ impl Env {
             "signed.toml",
         ]);
         let (code, reply) = self.json(&[
-            "verify-approval",
+            "pass",
+            "verify",
+            "--pass",
             "signed.toml",
             "--signature",
             "signed.toml.sig",
@@ -206,8 +208,11 @@ impl Env {
 
     fn audit(&self, command: &str) -> (i32, Value) {
         self.json(&[
-            command,
+            "audit",
+            &command["audit ".len()..],
+            "--pass",
             "p.toml",
+            "--archive",
             "arch",
             "--allowed-signers",
             "trust",
@@ -219,8 +224,11 @@ impl Env {
     fn audit_text(&self, command: &str) -> String {
         self.run(
             &[
-                command,
+                "audit",
+                &command["audit ".len()..],
+                "--pass",
                 "p.toml",
+                "--archive",
                 "arch",
                 "--allowed-signers",
                 "trust",
@@ -258,7 +266,7 @@ fn a_revision_never_archived_is_not_superseded_by_an_older_one() {
     env.write("p.toml", &r2());
     assert_eq!(env.spend_at("2026-11-20T09:10:00Z"), 2);
 
-    for command in ["audit-receipts", "audit-charges"] {
+    for command in ["audit receipts", "audit charges"] {
         let (code, audit) = env.audit(command);
         assert_eq!(code, 2, "{audit}");
         assert_eq!(audit["result"], "incomplete", "{audit}");
@@ -295,7 +303,7 @@ fn a_revision_never_archived_after_a_revocation_is_revoked_in_true_words() {
     env.write("p.toml", &r2());
     assert_eq!(env.spend_at("2026-11-20T09:10:00Z"), 2);
 
-    let (code, audit) = env.audit("audit-charges");
+    let (code, audit) = env.audit("audit charges");
     assert_eq!(code, 2, "{audit}");
     assert_eq!(
         gap_names(&audit),
@@ -313,7 +321,7 @@ fn a_revision_never_archived_after_a_revocation_is_revoked_in_true_words() {
         revocation.as_str(),
         "{gap}"
     );
-    let text = env.audit_text("audit-charges");
+    let text = env.audit_text("audit charges");
     let line = text
         .lines()
         .find(|l| l.starts_with("Gap revoked-revision-archived"))
@@ -377,6 +385,7 @@ impl Env {
     fn spend(&self, reference: &str) {
         let (code, reply) = self.json(&[
             "spend",
+            "--pass",
             "p.toml",
             "requests",
             "--to",
@@ -407,7 +416,7 @@ impl Env {
     }
 
     fn receipts(&self) -> Vec<String> {
-        let (code, ledger) = self.json(&["ledger", "p.toml"]);
+        let (code, ledger) = self.json(&["ledger", "show", "--pass", "p.toml"]);
         assert_eq!(code, 0, "{ledger}");
         ledger["entries"]
             .as_array()
@@ -448,7 +457,7 @@ fn follow_one(env: &Env, argv: &[String], log: &mut Vec<String>) {
     log.push(argv.join(" "));
     assert_eq!(argv[0], "hallpass", "{argv:?}; steps: {log:#?}");
     let given: Vec<&str> = argv.iter().skip(1).map(String::as_str).collect();
-    if given.first() == Some(&"reconcile-references") {
+    if given.starts_with(&["ledger", "references"]) {
         let list = json!({"version": 1, "pass_id": ID, "references": REFS});
         fs::write(env.path("REFERENCES.json"), list.to_string()).expect("references");
         let mut call = given.clone();
@@ -465,7 +474,7 @@ fn follow_one(env: &Env, argv: &[String], log: &mut Vec<String>) {
         let mut apply = given.clone();
         apply.remove(at);
         apply.extend(["--token", &token]);
-        if given.first() == Some(&"adopt") {
+        if given.starts_with(&["ledger", "adopt"]) {
             apply.extend(["--reason", "the counted last line was cut short; no backup"]);
         }
         let (code, out) = env.json(&apply);
@@ -484,7 +493,7 @@ fn follow(env: &Env) -> Vec<String> {
     let mut log = Vec::new();
     for _ in 0..8 {
         assert_eq!(env.witnessed(), 3, "steps: {log:#?}");
-        let (code, reply) = env.json(&["doctor", "p.toml"]);
+        let (code, reply) = env.json(&["doctor", "--pass", "p.toml"]);
         if reply["result"] == "healthy" {
             assert_eq!(code, 0, "{reply}");
             return log;
@@ -496,9 +505,11 @@ fn follow(env: &Env) -> Vec<String> {
     panic!("doctor never reports healthy; steps: {log:#?}");
 }
 
-const COUNTED: [&str; 6] = [
+const COUNTED: [&str; 8] = [
     "hallpass",
+    "ledger",
     "repair",
+    "--pass",
     "p.toml",
     "--drop-torn-tail",
     "--counted",
@@ -511,15 +522,20 @@ fn a_counted_torn_line_keeps_the_complete_lines_through_an_adoption_in_place() {
 
     // The spend error names the same last resort, and not plain
     // --drop-torn-tail.
-    let (code, text) = env.run(&["spend", "p.toml", "requests", "--to", TO], "text");
+    let (code, text) = env.run(
+        &["spend", "--pass", "p.toml", "requests", "--to", TO],
+        "text",
+    );
     assert_eq!(code, 1, "{text}");
     assert!(
-        text.contains("`hallpass repair p.toml --drop-torn-tail --counted --preview`"),
+        text.contains(
+            "`hallpass ledger repair --pass p.toml --drop-torn-tail --counted --preview`"
+        ),
         "{text}"
     );
     assert!(!text.contains("--drop-torn-tail --preview"), "{text}");
     assert!(!text.contains("move it aside"), "{text}");
-    let (_, spend) = env.json(&["spend", "p.toml", "requests", "--to", TO]);
+    let (_, spend) = env.json(&["spend", "--pass", "p.toml", "requests", "--to", TO]);
     let message = spend["error"]["message"].as_str().expect("message");
     assert!(
         message.contains("--drop-torn-tail --counted --preview"),
@@ -527,7 +543,14 @@ fn a_counted_torn_line_keeps_the_complete_lines_through_an_adoption_in_place() {
     );
 
     // Plain --drop-torn-tail is refused, and names the counted form.
-    let (code, plain) = env.json(&["repair", "p.toml", "--drop-torn-tail", "--preview"]);
+    let (code, plain) = env.json(&[
+        "ledger",
+        "repair",
+        "--pass",
+        "p.toml",
+        "--drop-torn-tail",
+        "--preview",
+    ]);
     assert_eq!(code, 1, "{plain}");
     assert_eq!(plain["error"]["code"], "torn-line-counted", "{plain}");
     let message = plain["error"]["message"].as_str().expect("message");
@@ -537,8 +560,8 @@ fn a_counted_torn_line_keeps_the_complete_lines_through_an_adoption_in_place() {
     );
     assert!(message.contains("keeps the 2 complete lines"), "{message}");
 
-    // Doctor and compare-backups name it too.
-    let (_, doctor) = env.json(&["doctor", "p.toml"]);
+    // Doctor and ledger backups name it too.
+    let (_, doctor) = env.json(&["doctor", "--pass", "p.toml"]);
     assert_eq!(doctor["problem"], "ledger-corrupt", "{doctor}");
     let step = doctor["next_step"].as_str().expect("step");
     assert!(
@@ -547,7 +570,7 @@ fn a_counted_torn_line_keeps_the_complete_lines_through_an_adoption_in_place() {
     );
     assert!(step.contains("keeps the 2 verified entries"), "{step}");
     assert!(!step.contains("mv -n"), "{step}");
-    let (_, compared) = env.json(&["compare-backups", "p.toml", "p.toml.ledger"]);
+    let (_, compared) = env.json(&["ledger", "backups", "--pass", "p.toml", "p.toml.ledger"]);
     let advice = last_resort(&compared).expect("last-resort advice");
     assert_eq!(words(&advice["argv"]), COUNTED, "{advice}");
 
@@ -555,16 +578,16 @@ fn a_counted_torn_line_keeps_the_complete_lines_through_an_adoption_in_place() {
     assert_eq!(
         steps,
         [
-            "hallpass compare-backups p.toml p.toml.ledger",
+            "hallpass ledger backups --pass p.toml p.toml.ledger",
             &COUNTED.join(" "),
-            "hallpass compare-backups p.toml p.toml.ledger",
-            "hallpass adopt p.toml --preview",
-            "hallpass reconcile-references p.toml --adoption 3 --references REFERENCES.json --reason REASON",
+            "hallpass ledger backups --pass p.toml p.toml.ledger",
+            "hallpass ledger adopt --pass p.toml --preview",
+            "hallpass ledger references --pass p.toml --adoption 3 --references REFERENCES.json --reason REASON",
         ],
         "{steps:#?}"
     );
     assert_eq!(env.receipts(), ["r1", "r2"], "the complete lines are kept");
-    let (_, status) = env.json(&["status", "p.toml"]);
+    let (_, status) = env.json(&["status", "--pass", "p.toml"]);
     assert_eq!(status["counters"][0]["spent"], 3, "{status}");
     assert_eq!(
         fs::read(env.path("p.toml.ledger.torn-3")).expect("the copy"),
@@ -574,6 +597,7 @@ fn a_counted_torn_line_keeps_the_complete_lines_through_an_adoption_in_place() {
     // A guarded spend refuses a reference of the run record and takes a new one.
     let (code, reply) = env.json(&[
         "spend",
+        "--pass",
         "p.toml",
         "requests",
         "--to",
@@ -585,6 +609,7 @@ fn a_counted_torn_line_keeps_the_complete_lines_through_an_adoption_in_place() {
     assert_eq!(code, 2, "{reply}");
     let (code, reply) = env.json(&[
         "spend",
+        "--pass",
         "p.toml",
         "requests",
         "--to",
@@ -610,11 +635,21 @@ fn the_counted_repair_text_is_short_and_says_what_comes_next() {
     assert_eq!(reply["counted"], true, "{reply}");
     let token = reply["token"].as_str().expect("token");
     // A token of the counted form is not one of the plain form.
-    let (code, plain) = env.json(&["repair", "p.toml", "--drop-torn-tail", "--token", token]);
+    let (code, plain) = env.json(&[
+        "ledger",
+        "repair",
+        "--pass",
+        "p.toml",
+        "--drop-torn-tail",
+        "--token",
+        token,
+    ]);
     assert_eq!(code, 1, "{plain}");
     let (code, done) = env.run(
         &[
+            "ledger",
             "repair",
+            "--pass",
             "p.toml",
             "--drop-torn-tail",
             "--counted",
@@ -625,9 +660,12 @@ fn the_counted_repair_text_is_short_and_says_what_comes_next() {
     );
     assert_eq!(code, 0, "{done}");
     assert!(done.len() <= 600, "{} chars: {done}", done.len());
-    assert!(done.contains("`hallpass adopt p.toml --preview`"), "{done}");
+    assert!(
+        done.contains("`hallpass ledger adopt --pass p.toml --preview`"),
+        "{done}"
+    );
     // Until the adoption, the witness holds the count and spends are refused.
-    let (code, spend) = env.json(&["spend", "p.toml", "requests", "--to", TO]);
+    let (code, spend) = env.json(&["spend", "--pass", "p.toml", "requests", "--to", TO]);
     assert_eq!(code, 1, "{spend}");
     assert_eq!(spend["error"]["code"], "ledger-changed", "{spend}");
     assert_eq!(env.witnessed(), 3);
@@ -649,11 +687,24 @@ fn counted_is_refused_where_the_witness_did_not_count_the_line() {
     let message = reply["error"]["message"].as_str().expect("message");
     assert!(message.contains("without --counted"), "{message}");
     // The spend error names plain --drop-torn-tail, which applies.
-    let (_, text) = env.run(&["spend", "p.toml", "requests", "--to", TO], "text");
+    let (_, text) = env.run(
+        &["spend", "--pass", "p.toml", "requests", "--to", TO],
+        "text",
+    );
     assert!(text.contains("--drop-torn-tail --preview"), "{text}");
     assert!(!text.contains("--counted"), "{text}");
     // --counted needs --drop-torn-tail.
-    let (code, _) = env.run(&["repair", "p.toml", "--counted", "--preview"], "text");
+    let (code, _) = env.run(
+        &[
+            "ledger",
+            "repair",
+            "--pass",
+            "p.toml",
+            "--counted",
+            "--preview",
+        ],
+        "text",
+    );
     assert_eq!(code, 1);
 }
 

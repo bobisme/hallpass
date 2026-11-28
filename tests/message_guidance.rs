@@ -89,7 +89,7 @@ impl Case {
     }
 
     fn charge(&self, charge: &str) -> String {
-        self.error(&["spend", "p.toml", "--charge", charge, "--to", TO])
+        self.error(&["spend", "--pass", "p.toml", "--charge", charge, "--to", TO])
     }
 }
 
@@ -137,10 +137,18 @@ fn a_charge_that_is_not_a_number_or_has_a_bad_counter_says_what_to_write() {
 #[test]
 fn adopt_preview_on_a_matching_ledger_says_why_and_what_to_do() {
     let case = Case::new();
-    let spent = case.run(&["spend", "p.toml", "calls", "--to", TO]);
+    let spent = case.run(&["spend", "--pass", "p.toml", "calls", "--to", TO]);
     assert_eq!(spent.status.code(), Some(0));
-    let preview = case.error(&["adopt", "p.toml", "--preview", "--reason", "x"]);
-    let adopt = case.error(&["adopt", "p.toml", "--reason", "x"]);
+    let preview = case.error(&[
+        "ledger",
+        "adopt",
+        "--pass",
+        "p.toml",
+        "--preview",
+        "--reason",
+        "x",
+    ]);
+    let adopt = case.error(&["ledger", "adopt", "--pass", "p.toml", "--reason", "x"]);
     for message in [&preview, &adopt] {
         assert!(message.contains("p.toml.ledger"), "{message}");
         assert!(message.contains("matches its witness"), "{message}");
@@ -153,7 +161,7 @@ fn adopt_preview_on_a_matching_ledger_says_why_and_what_to_do() {
 #[test]
 fn a_complete_but_invalid_ledger_line_is_never_called_cut_short() {
     let case = Case::new();
-    let spent = case.run(&["spend", "p.toml", "calls", "--to", TO]);
+    let spent = case.run(&["spend", "--pass", "p.toml", "calls", "--to", TO]);
     assert_eq!(spent.status.code(), Some(0));
     let ledger = case.path("p.toml.ledger");
     let mut text = fs::read_to_string(&ledger).expect("ledger");
@@ -171,7 +179,7 @@ fn a_complete_but_invalid_ledger_line_is_never_called_cut_short() {
     text += &forged.to_string();
     text.push('\n');
     fs::write(&ledger, text).expect("write ledger");
-    let message = case.error(&["status", "p.toml"]);
+    let message = case.error(&["status", "--pass", "p.toml"]);
     assert!(message.contains("line 3"), "{message}");
     assert!(message.contains("complete adoption record"), "{message}");
     assert!(message.contains(r#""carried.calls""#), "{message}");
@@ -191,13 +199,13 @@ fn a_complete_but_invalid_ledger_line_is_never_called_cut_short() {
 #[test]
 fn a_symlinked_witness_message_has_one_full_stop() {
     let case = Case::new();
-    let spent = case.run(&["spend", "p.toml", "calls", "--to", TO]);
+    let spent = case.run(&["spend", "--pass", "p.toml", "calls", "--to", TO]);
     assert_eq!(spent.status.code(), Some(0));
     let witness = case.path("home/state/hallpass/acme-2026-11.witness");
     let real = case.path("real.witness");
     fs::rename(&witness, &real).expect("move witness");
     std::os::unix::fs::symlink(&real, &witness).expect("link");
-    let message = case.error(&["spend", "p.toml", "calls", "--to", TO]);
+    let message = case.error(&["spend", "--pass", "p.toml", "calls", "--to", TO]);
     assert!(message.contains("symbolic link"), "{message}");
     assert!(!message.contains(".."), "{message}");
 }

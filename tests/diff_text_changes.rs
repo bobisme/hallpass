@@ -33,7 +33,7 @@ fn diff(old: &str, new: &str) -> (String, Value) {
             cmd.arg("--json");
         }
         let out = cmd
-            .args(["diff", "old", "new"])
+            .args(["pass", "diff", "--pass", "new", "--against", "old"])
             .current_dir(dir.path())
             .env("HOME", dir.path())
             .env("XDG_STATE_HOME", dir.path().join("state"))

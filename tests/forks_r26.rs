@@ -1,4 +1,4 @@
-//! `compare-backups` tells a forked copy from an older copy, marks the
+//! `ledger backups` tells a forked copy from an older copy, marks the
 //! branch that holds the witnessed line, and keeps comparing when one
 //! candidate is damaged. `ledger-elsewhere` names an older copy of the live
 //! ledger that sits beside the pass, and gives the `mv -n` step.
@@ -69,6 +69,7 @@ impl Account {
                 &[
                     "--json",
                     "spend",
+                    "--pass",
                     pass.to_str().expect("utf8"),
                     "calls",
                     "--caller-ref",
@@ -110,12 +111,17 @@ fn forked() -> Forked {
     )
     .expect("chmod");
     let f = fpass.to_str().expect("utf8");
-    let (code, preview, text) = acc.run("fstate", &["--json", "adopt", f, "--preview"]);
+    let (code, preview, text) = acc.run(
+        "fstate",
+        &["--json", "ledger", "adopt", "--pass", f, "--preview"],
+    );
     assert_eq!(code, 0, "{preview} {text}");
     let token = preview["token"].as_str().expect("token").to_owned();
     let (code, v, text) = acc.run(
         "fstate",
-        &["--json", "adopt", f, "--reason", "fork", "--token", &token],
+        &[
+            "--json", "ledger", "adopt", "--pass", f, "--reason", "fork", "--token", &token,
+        ],
     );
     assert_eq!(code, 0, "{v} {text}");
     acc.spend("fstate", &fpass, 1);
@@ -147,7 +153,13 @@ fn a_fork_is_diverged_and_an_older_copy_stays_shorter() {
         .iter()
         .map(|n| f.bk(n).display().to_string())
         .collect();
-    let mut args = vec!["--json", "compare-backups", pass.to_str().expect("utf8")];
+    let mut args = vec![
+        "--json",
+        "ledger",
+        "backups",
+        "--pass",
+        pass.to_str().expect("utf8"),
+    ];
     args.extend(paths.iter().map(String::as_str));
     let (code, v, _) = f.run("state", &args);
     assert_eq!(code, 2, "{v}");
@@ -165,7 +177,7 @@ fn a_fork_is_diverged_and_an_older_copy_stays_shorter() {
     assert_eq!(v["candidates"][1]["diverged_from"], 3);
     assert_eq!(v["candidates"][2]["diverged_from"], 2);
     let (_, _, text) = f.run("state", &{
-        let mut a = vec!["compare-backups", pass.to_str().expect("utf8")];
+        let mut a = vec!["ledger", "backups", "--pass", pass.to_str().expect("utf8")];
         a.extend(paths.iter().map(String::as_str));
         a
     });
@@ -190,8 +202,10 @@ fn ancestry_marks_the_branch_that_holds_the_witnessed_line() {
     .collect();
     let mut args = vec![
         "--json",
-        "compare-backups",
+        "ledger",
+        "backups",
         "--ancestry",
+        "--pass",
         pass.to_str().expect("utf8"),
     ];
     args.extend(paths.iter().map(String::as_str));
@@ -233,8 +247,10 @@ fn ancestry_says_when_the_witnessed_branch_is_not_known() {
         .map(|n| f.bk(n).display().to_string())
         .collect();
     let mut args = vec![
-        "compare-backups",
+        "ledger",
+        "backups",
         "--ancestry",
+        "--pass",
         pass.to_str().expect("utf8"),
     ];
     args.extend(paths.iter().map(String::as_str));
@@ -258,7 +274,9 @@ fn a_damaged_candidate_does_not_stop_the_others_being_compared() {
         "state",
         &[
             "--json",
-            "compare-backups",
+            "ledger",
+            "backups",
+            "--pass",
             pass.to_str().expect("utf8"),
             f.bk("old.ledger").to_str().expect("utf8"),
             damaged.to_str().expect("utf8"),
@@ -277,7 +295,9 @@ fn a_damaged_candidate_does_not_stop_the_others_being_compared() {
     let (_, _, text) = f.run(
         "state",
         &[
-            "compare-backups",
+            "ledger",
+            "backups",
+            "--pass",
             pass.to_str().expect("utf8"),
             f.bk("old.ledger").to_str().expect("utf8"),
             damaged.to_str().expect("utf8"),
@@ -322,13 +342,21 @@ fn ledger_elsewhere_names_the_older_copy_beside_the_pass() {
     let a = c.a.to_str().expect("utf8");
     let (code, v, text) = c.acc.run(
         "state",
-        &["--json", "spend", a, "calls", "--caller-ref", "again"],
+        &[
+            "--json",
+            "spend",
+            "--pass",
+            a,
+            "calls",
+            "--caller-ref",
+            "again",
+        ],
     );
     assert_eq!(code, 1, "{text}");
     assert_eq!(v["error"]["code"], "ledger-elsewhere", "{v}");
     assert!(text.contains("an older copy (sequence 2)"), "{text}");
     assert!(!text.contains("not beside this pass file"), "{text}");
-    let (code, _, text) = c.acc.run("state", &["doctor", a]);
+    let (code, _, text) = c.acc.run("state", &["doctor", "--pass", a]);
     assert_eq!(code, 2, "{text}");
     assert!(
         text.contains(
@@ -350,7 +378,7 @@ fn ledger_elsewhere_gives_an_mv_step_when_no_pass_is_beside_the_live_ledger() {
     // Retire the pass file beside the live ledger: only its ledger is left.
     fs::remove_file(&c.b).expect("remove");
     let a = c.a.to_str().expect("utf8");
-    let (code, v, text) = c.acc.run("state", &["--json", "doctor", a]);
+    let (code, v, text) = c.acc.run("state", &["--json", "doctor", "--pass", a]);
     assert_eq!(code, 2, "{text}");
     let next = v["findings"][0]["next"].to_string() + &v.to_string();
     assert!(
@@ -370,6 +398,6 @@ fn another_history_is_not_called_an_older_copy() {
     let ledger = format!("{a}.ledger");
     let text = fs::read_to_string(&ledger).expect("read");
     fs::write(&ledger, text.replacen("\"n\":1", "\"n\":2", 1)).expect("write");
-    let (_, _, text) = c.acc.run("state", &["doctor", a]);
+    let (_, _, text) = c.acc.run("state", &["doctor", "--pass", a]);
     assert!(!text.contains("an older copy (sequence"), "{text}");
 }

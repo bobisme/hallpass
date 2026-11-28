@@ -132,8 +132,9 @@ requests = {ceiling}
                 reference,
                 "--to",
                 TO,
-                "--",
+                "--pass",
                 PASS_FILE,
+                "--",
                 "requests",
             ],
         );
@@ -167,7 +168,7 @@ requests = {ceiling}
 
     /// Export a checkpoint outside the snapshot.
     fn export(&self) -> Value {
-        let (rc, out) = self.json(&["checkpoint", PASS_FILE]);
+        let (rc, out) = self.json(&["ledger", "checkpoint", "--pass", PASS_FILE]);
         assert_eq!(rc, 0, "{out}");
         write_private(&self.path(CHECKPOINT), &format!("{out}\n"));
         out
@@ -182,11 +183,19 @@ requests = {ceiling}
     }
 
     fn doctor(&self) -> (i32, Value) {
-        self.json(&["doctor", PASS_FILE, "--checkpoint", CHECKPOINT])
+        self.json(&["doctor", "--pass", PASS_FILE, "--checkpoint", CHECKPOINT])
     }
 
     fn preview(&self) -> (i32, Value) {
-        self.json(&["adopt", PASS_FILE, "--checkpoint", CHECKPOINT, "--preview"])
+        self.json(&[
+            "ledger",
+            "adopt",
+            "--pass",
+            PASS_FILE,
+            "--checkpoint",
+            CHECKPOINT,
+            "--preview",
+        ])
     }
 
     /// Preview, then adopt with the preview's token; the adoption's reply.
@@ -195,7 +204,9 @@ requests = {ceiling}
         assert_eq!(rc, 0, "{preview}");
         let token = preview["token"].as_str().expect("token").to_owned();
         let (rc, adopted) = self.json(&[
+            "ledger",
             "adopt",
+            "--pass",
             PASS_FILE,
             "--checkpoint",
             CHECKPOINT,
@@ -209,7 +220,7 @@ requests = {ceiling}
     }
 
     fn spent(&self) -> u64 {
-        let (rc, status) = self.json(&["status", PASS_FILE]);
+        let (rc, status) = self.json(&["status", "--pass", PASS_FILE]);
         assert_eq!(rc, 0, "{status}");
         status["counters"]
             .as_array()
@@ -365,7 +376,14 @@ fn the_checkpoint_records_the_latest_time_and_line_hashes_back_from_its_line() {
     want.extend([1, 2, 4, 8, 16, 32, 39, 38, 36, 32, 24, 8]);
     assert_eq!(got, want.into_iter().collect::<Vec<_>>(), "{out}");
     // A checkpoint verifies with them, as before.
-    let (rc, verified) = case.json(&["verify-checkpoint", "p.toml.ledger", CHECKPOINT]);
+    let (rc, verified) = case.json(&[
+        "ledger",
+        "verify",
+        "--pass",
+        "p.toml",
+        "--checkpoint",
+        CHECKPOINT,
+    ]);
     assert_eq!((rc, &verified["relation"]), (0, &Value::from("exact")));
 }
 
@@ -556,7 +574,14 @@ fn verify_checkpoint_refuses_bad_line_hashes_and_times() {
         case.edit_checkpoint(|cp| {
             cp.insert(field.to_owned(), value.clone());
         });
-        let (rc, verified) = case.json(&["verify-checkpoint", "p.toml.ledger", CHECKPOINT]);
+        let (rc, verified) = case.json(&[
+            "ledger",
+            "verify",
+            "--pass",
+            "p.toml",
+            "--checkpoint",
+            CHECKPOINT,
+        ]);
         assert_eq!(rc, 1, "{field} {value}: {verified}");
         assert!(
             verified["error"]["message"]

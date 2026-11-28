@@ -142,13 +142,15 @@ impl Env {
         ]);
     }
 
-    /// Record the owner's signature of `name` with `verify-approval
+    /// Record the owner's signature of `name` with `pass verify
     /// --archive`. Returns the digest.
     fn record(&self, name: &str) -> String {
         let signature = format!("{name}.sig");
         let reply = self.json(
             &[
-                "verify-approval",
+                "pass",
+                "verify",
+                "--pass",
                 name,
                 "--signature",
                 &signature,
@@ -167,7 +169,7 @@ impl Env {
 
     /// Archive `name` with plain `archive`. Returns the digest.
     fn archive(&self, name: &str) -> String {
-        let reply = self.json(&["archive", name, "arch"], 0);
+        let reply = self.json(&["pass", "archive", "--pass", name, "--archive", "arch"], 0);
         reply["digest"].as_str().expect("digest").to_owned()
     }
 
@@ -218,8 +220,11 @@ impl Env {
     fn audit(&self, command: &str, code: i32) -> Value {
         self.json(
             &[
-                command,
+                "audit",
+                &command["audit ".len()..],
+                "--pass",
                 "p.toml",
+                "--archive",
                 "arch",
                 "--allowed-signers",
                 "trust",
@@ -285,7 +290,7 @@ fn a_narrowing_archived_in_the_same_second_supersedes() {
     // Before B entered, in the same second: not a gap. After: a gap.
     assert_eq!(env.spend("2026-11-20T08:30:00.300000000Z"), 1);
     assert_eq!(env.spend("2026-11-20T08:30:00.900000000Z"), 2);
-    for command in ["audit-receipts", "audit-charges"] {
+    for command in ["audit receipts", "audit charges"] {
         let audit = env.audit(command, 2);
         assert_eq!(
             gap_names(&audit),
@@ -310,7 +315,7 @@ fn sequence_orders_revisions_when_the_times_tie() {
         Some(2),
     );
     assert_eq!(env.spend("2026-11-20T08:30:01Z"), 1);
-    let audit = env.audit("audit-charges", 2);
+    let audit = env.audit("audit charges", 2);
     assert_eq!(
         gap_names(&audit),
         ["superseded-revision-archived"],
@@ -326,7 +331,7 @@ fn a_same_second_pair_without_sequence_is_ambiguous() {
     let env = Env::new();
     env.two_revisions("2026-11-20T08:30:00Z", None, "2026-11-20T08:30:00Z", None);
     assert_eq!(env.spend("2026-11-20T08:30:30Z"), 1);
-    for command in ["audit-receipts", "audit-charges"] {
+    for command in ["audit receipts", "audit charges"] {
         let audit = env.audit(command, 2);
         assert_eq!(gap_names(&audit), ["revision-order-ambiguous"], "{audit}");
         let gap = &audit["gaps"]["revision-order-ambiguous"];
@@ -343,7 +348,7 @@ fn seconds_apart_without_sequence_still_order() {
     let env = Env::new();
     env.two_revisions("2026-11-20T08:30:00Z", None, "2026-11-20T08:30:01Z", None);
     assert_eq!(env.spend("2026-11-20T08:30:30Z"), 1);
-    let audit = env.audit("audit-charges", 2);
+    let audit = env.audit("audit charges", 2);
     assert_eq!(
         gap_names(&audit),
         ["superseded-revision-archived"],
@@ -383,6 +388,6 @@ fn a_sequence_that_contradicts_the_times_is_ambiguous() {
         Some(2),
     );
     assert_eq!(env.spend("2026-11-20T08:32:00Z"), 1);
-    let audit = env.audit("audit-charges", 2);
+    let audit = env.audit("audit charges", 2);
     assert_eq!(gap_names(&audit), ["revision-order-ambiguous"], "{audit}");
 }

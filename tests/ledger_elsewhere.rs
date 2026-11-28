@@ -101,7 +101,7 @@ impl Case {
     }
 
     fn spend(&self, pass: &str) -> (i32, Value) {
-        self.json(&["spend", pass, "calls", "--to", TO])
+        self.json(&["spend", "--pass", pass, "calls", "--to", TO])
     }
 
     /// `p.toml` with three recorded calls, and the amended `q.toml` beside it
@@ -158,7 +158,7 @@ fn a_second_pass_file_is_sent_to_the_live_ledger_and_never_adopted() {
         ),
         "copy it beside the live pass file, `mv` the copy over that file and spend from it",
         "move the live ledger to the expected ledger path",
-        "Do not run `hallpass adopt` on this pass file",
+        "Do not run `hallpass ledger adopt` on this pass file",
         "give it its own id",
     ] {
         assert!(message.contains(part), "{part:?} not in {message}");
@@ -180,9 +180,9 @@ fn a_second_pass_file_is_sent_to_the_live_ledger_and_never_adopted() {
     assert_eq!(out["error"]["recording"], Value::Null);
 
     // status says the same, with the same advice; text goes to stderr.
-    let (rc, status) = case.json(&["status", "q.toml"]);
+    let (rc, status) = case.json(&["status", "--pass", "q.toml"]);
     assert_eq!((rc, error(&status)), (1, ("ledger-elsewhere", message)));
-    let shown = case.run(&["--verbose", "status", "q.toml"]);
+    let shown = case.run(&["--verbose", "status", "--pass", "q.toml"]);
     assert_eq!(shown.status.code(), Some(1));
     assert!(
         String::from_utf8_lossy(&shown.stderr).contains("`mv` the copy over that file"),
@@ -191,11 +191,25 @@ fn a_second_pass_file_is_sent_to_the_live_ledger_and_never_adopted() {
     );
 
     // adopt --preview and adopt agree, and both refuse.
-    let (rc, preview) = case.json(&["adopt", "q.toml", "--preview"]);
+    let (rc, preview) = case.json(&["ledger", "adopt", "--pass", "q.toml", "--preview"]);
     assert_eq!((rc, error(&preview)), (1, ("ledger-elsewhere", message)));
-    let (rc, adopted) = case.json(&["adopt", "q.toml", "--reason", "amended approval"]);
+    let (rc, adopted) = case.json(&[
+        "ledger",
+        "adopt",
+        "--pass",
+        "q.toml",
+        "--reason",
+        "amended approval",
+    ]);
     assert_eq!((rc, error(&adopted)), (1, ("ledger-elsewhere", message)));
-    let shown = case.run(&["adopt", "q.toml", "--reason", "amended approval"]);
+    let shown = case.run(&[
+        "ledger",
+        "adopt",
+        "--pass",
+        "q.toml",
+        "--reason",
+        "amended approval",
+    ]);
     assert_eq!(shown.status.code(), Some(1));
     assert!(!text(&shown).contains("ADOPTED"), "{}", text(&shown));
 
@@ -213,7 +227,7 @@ fn a_second_pass_file_is_sent_to_the_live_ledger_and_never_adopted() {
     assert_eq!(rc, 0, "{out}");
     assert_eq!((&out["spent"], &out["total"]), (&4.into(), &200.into()));
     assert_eq!(out["warnings"], Value::Array(Vec::new()), "{out}");
-    let (_, status) = case.json(&["status", "p.toml"]);
+    let (_, status) = case.json(&["status", "--pass", "p.toml"]);
     assert_eq!(status["ledger"]["witness"], "matches");
     assert_eq!(status["ledger"]["adoptions"], 0);
 }
@@ -222,11 +236,20 @@ fn a_second_pass_file_is_sent_to_the_live_ledger_and_never_adopted() {
 fn read_only_commands_name_the_live_ledger_without_advising_adopt() {
     let case = Case::amended();
     let commands: [&[&str]; 5] = [
-        &["permits", "q.toml", "--to", TO],
-        &["ledger", "q.toml"],
-        &["capacity", "q.toml", "--charge", "calls=1", "--to", TO],
-        &["receipt", "q.toml", "--caller-ref", "unit-1"],
-        &["checkpoint", "q.toml"],
+        &["permits", "--pass", "q.toml", "--to", TO],
+        &["ledger", "show", "--pass", "q.toml"],
+        &[
+            "pass", "capacity", "--pass", "q.toml", "--charge", "calls=1", "--to", TO,
+        ],
+        &[
+            "ledger",
+            "receipt",
+            "--pass",
+            "q.toml",
+            "--caller-ref",
+            "unit-1",
+        ],
+        &["ledger", "checkpoint", "--pass", "q.toml"],
     ];
     for args in commands {
         let (rc, out) = case.json(args);
@@ -247,7 +270,15 @@ fn read_only_commands_name_the_live_ledger_without_advising_adopt() {
     }
     // `diff --budget-impact` reads the live ledger the witness names, with
     // its pass file beside it (bn-22sm), and changes nothing.
-    let shown = case.run(&["diff", "q.toml", "q.toml", "--budget-impact"]);
+    let shown = case.run(&[
+        "pass",
+        "diff",
+        "--pass",
+        "q.toml",
+        "--against",
+        "q.toml",
+        "--budget-impact",
+    ]);
     assert_eq!(shown.status.code(), Some(0), "{}", text(&shown));
     assert!(
         text(&shown).contains("(the live ledger, named by the witness)"),
@@ -257,10 +288,16 @@ fn read_only_commands_name_the_live_ledger_without_advising_adopt() {
     // These may stop at their own inputs first; whatever they say, they
     // never send the reader to adopt.
     let evidence: [&[&str]; 4] = [
-        &["reconcile", "q.toml", "missing-manifest.json"],
-        &["audit-receipts", "q.toml", "."],
-        &["audit-charges", "q.toml", "."],
-        &["compare-backups", "q.toml", "p.toml.ledger"],
+        &[
+            "audit",
+            "manifest",
+            "--pass",
+            "q.toml",
+            "missing-manifest.json",
+        ],
+        &["audit", "receipts", "--pass", "q.toml", "--archive", "."],
+        &["audit", "charges", "--pass", "q.toml", "--archive", "."],
+        &["ledger", "backups", "--pass", "q.toml", "p.toml.ledger"],
     ];
     for args in evidence {
         for shown in [
@@ -299,7 +336,7 @@ fn a_pass_moved_without_its_ledger_is_told_to_move_the_ledger() {
             )),
         "{message}"
     );
-    let (rc, out) = case.json(&["adopt", "archive/p.toml", "--preview"]);
+    let (rc, out) = case.json(&["ledger", "adopt", "--pass", "archive/p.toml", "--preview"]);
     assert_eq!((rc, error(&out).0), (1, "ledger-elsewhere"), "{out}");
     fs::rename(
         case.path("p.toml.ledger"),
@@ -321,7 +358,7 @@ fn a_really_lost_ledger_keeps_the_adopt_advice_and_warns_about_references() {
         assert!(message.contains("is missing"), "{message}");
         assert!(
             message.contains(&format!(
-                "if it is really lost, run `hallpass adopt {pass} --preview`, review what it carries, then `hallpass adopt {pass} --reason"
+                "if it is really lost, run `hallpass ledger adopt --pass {pass} --preview`, review what it carries, then `hallpass ledger adopt --pass {pass} --reason"
             )),
             "{message}"
         );
@@ -329,7 +366,7 @@ fn a_really_lost_ledger_keeps_the_adopt_advice_and_warns_about_references() {
     }
 
     // The preview warns before anything is recorded; adopt repeats it.
-    let (rc, preview) = case.json(&["adopt", "p.toml", "--preview"]);
+    let (rc, preview) = case.json(&["ledger", "adopt", "--pass", "p.toml", "--preview"]);
     assert_eq!(
         (rc, &preview["case"]),
         (0, &"ledger-missing".into()),
@@ -342,7 +379,7 @@ fn a_really_lost_ledger_keeps_the_adopt_advice_and_warns_about_references() {
     );
     assert!(warning.contains("reference-inconclusive"), "{warning}");
     assert_eq!(preview["advice"][0]["message"], warning);
-    let shown = case.run(&["adopt", "p.toml", "--preview"]);
+    let shown = case.run(&["ledger", "adopt", "--pass", "p.toml", "--preview"]);
     assert!(
         String::from_utf8_lossy(&shown.stderr).contains("hallpass: warning: after this adoption"),
         "{}",
@@ -350,7 +387,9 @@ fn a_really_lost_ledger_keeps_the_adopt_advice_and_warns_about_references() {
     );
     let token = preview["token"].as_str().expect("token");
     let (rc, adopted) = case.json(&[
+        "ledger",
         "adopt",
+        "--pass",
         "p.toml",
         "--reason",
         "ledger lost",
@@ -371,6 +410,7 @@ fn a_really_lost_ledger_keeps_the_adopt_advice_and_warns_about_references() {
     // The warning is true: a guarded spend is now inconclusive.
     let (rc, out) = case.json(&[
         "spend",
+        "--pass",
         "p.toml",
         "calls",
         "--to",
@@ -393,7 +433,7 @@ fn an_adoption_that_keeps_every_line_does_not_warn() {
     assert_eq!(case.spend("p.toml").0, 0);
     // The same ledger under another state directory has no witness.
     fs::remove_dir_all(&case.state_home).expect("forget the witness");
-    let (rc, preview) = case.json(&["adopt", "p.toml", "--preview"]);
+    let (rc, preview) = case.json(&["ledger", "adopt", "--pass", "p.toml", "--preview"]);
     assert_eq!(
         (rc, &preview["case"]),
         (0, &"no-witness".into()),
@@ -406,7 +446,14 @@ fn an_adoption_that_keeps_every_line_does_not_warn() {
     let arrival = warnings[0].as_str().unwrap_or_default();
     assert!(arrival.contains("two budgets"), "{arrival}");
     assert!(!arrival.contains("reference-inconclusive"), "{arrival}");
-    let (rc, adopted) = case.json(&["adopt", "p.toml", "--reason", "moved machines"]);
+    let (rc, adopted) = case.json(&[
+        "ledger",
+        "adopt",
+        "--pass",
+        "p.toml",
+        "--reason",
+        "moved machines",
+    ]);
     assert_eq!(rc, 0, "{adopted}");
     assert_eq!(adopted["warnings"], Value::Array(Vec::new()));
 }
@@ -434,7 +481,7 @@ fn a_last_seen_ledger_that_does_not_verify_falls_back_to_ledger_missing() {
             message.contains("if it is really lost"),
             "{what}: {message}"
         );
-        let (rc, preview) = case.json(&["adopt", "q.toml", "--preview"]);
+        let (rc, preview) = case.json(&["ledger", "adopt", "--pass", "q.toml", "--preview"]);
         assert_eq!(
             (rc, &preview["case"]),
             (0, &"ledger-missing".into()),
@@ -448,12 +495,12 @@ fn a_last_seen_ledger_that_does_not_verify_falls_back_to_ledger_missing() {
     let refused = |what: &str, wanted: &str, fix: &str| {
         let (rc, out) = case.spend("q.toml");
         assert_eq!((rc, error(&out).0), (1, "ledger-missing"), "{what}: {out}");
-        let (rc, preview) = case.json(&["adopt", "q.toml", "--preview"]);
+        let (rc, preview) = case.json(&["ledger", "adopt", "--pass", "q.toml", "--preview"]);
         let (code, message) = error(&preview);
         assert_eq!((rc, code), (1, wanted), "{what}: {preview}");
         assert!(message.contains(fix), "{what}: {message}");
         assert!(message.contains("second count"), "{what}: {message}");
-        let (rc, adopted) = case.json(&["adopt", "q.toml", "--reason", "lost"]);
+        let (rc, adopted) = case.json(&["ledger", "adopt", "--pass", "q.toml", "--reason", "lost"]);
         assert_eq!((rc, error(&adopted).0), (1, wanted), "{what}: {adopted}");
         assert!(!case.path("q.toml.ledger").exists(), "{what}");
     };
@@ -509,7 +556,7 @@ fn a_reviewed_token_cannot_adopt_once_the_ledger_is_back() {
     let live = case.path("p.toml.ledger");
     let aside = case.path("aside.ledger");
     fs::rename(&live, &aside).expect("move aside");
-    let (rc, preview) = case.json(&["adopt", "q.toml", "--preview"]);
+    let (rc, preview) = case.json(&["ledger", "adopt", "--pass", "q.toml", "--preview"]);
     assert_eq!(
         (rc, &preview["case"]),
         (0, &"ledger-missing".into()),
@@ -517,7 +564,9 @@ fn a_reviewed_token_cannot_adopt_once_the_ledger_is_back() {
     );
     let token = preview["token"].as_str().expect("token").to_owned();
     fs::rename(&aside, &live).expect("move back");
-    let (rc, out) = case.json(&["adopt", "q.toml", "--reason", "reviewed", "--token", &token]);
+    let (rc, out) = case.json(&[
+        "ledger", "adopt", "--pass", "q.toml", "--reason", "reviewed", "--token", &token,
+    ]);
     assert_eq!((rc, error(&out).0), (1, "ledger-elsewhere"), "{out}");
     assert!(!case.path("q.toml.ledger").exists());
 }

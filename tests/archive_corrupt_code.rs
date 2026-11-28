@@ -79,7 +79,7 @@ impl Case {
 
     /// Archive the pass and return its digest, as `archive` reports it.
     fn archive(&self) -> String {
-        let out = self.run(&["archive", "p.toml", "arch"]);
+        let out = self.run(&["pass", "archive", "--pass", "p.toml", "--archive", "arch"]);
         let reply = json(&out);
         assert_eq!(out.status.code(), Some(0), "{reply}");
         reply["digest"].as_str().expect("digest").to_owned()
@@ -119,10 +119,10 @@ fn an_edited_archived_entry_is_archive_corrupt() {
     fs::write(&file, PASS.replace("requests = 5", "requests = 500")).expect("edit");
     fs::set_permissions(&file, fs::Permissions::from_mode(0o400)).expect("read only");
 
-    let retrieved = case.run(&["retrieve", "arch", &digest]);
+    let retrieved = case.run(&["archive", "get", "--archive", "arch", &digest]);
     assert_corrupt(&retrieved, "does not match its digest");
 
-    let archived = case.run(&["archive", "p.toml", "arch"]);
+    let archived = case.run(&["pass", "archive", "--pass", "p.toml", "--archive", "arch"]);
     assert_corrupt(&archived, "does not match its digest");
 }
 
@@ -136,6 +136,6 @@ fn a_damaged_signature_record_is_archive_corrupt() {
         "not a signature record\n",
     );
 
-    let archived = case.run(&["archive", "p.toml", "arch"]);
+    let archived = case.run(&["pass", "archive", "--pass", "p.toml", "--archive", "arch"]);
     assert_corrupt(&archived, "is damaged");
 }

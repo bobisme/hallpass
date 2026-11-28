@@ -61,12 +61,22 @@ fn run(new: &str, at: &str) -> (i32, Value, String) {
         if json {
             cmd.arg("--json");
         }
-        cmd.args(["diff", "--containment", "--at", at, "old.toml", "new.toml"])
-            .current_dir(tmp.path())
-            .env("HOME", tmp.path())
-            .env("XDG_STATE_HOME", tmp.path().join("state"))
-            .output()
-            .expect("run")
+        cmd.args([
+            "pass",
+            "diff",
+            "--containment",
+            "--at",
+            at,
+            "--pass",
+            "new.toml",
+            "--against",
+            "old.toml",
+        ])
+        .current_dir(tmp.path())
+        .env("HOME", tmp.path())
+        .env("XDG_STATE_HOME", tmp.path().join("state"))
+        .output()
+        .expect("run")
     };
     let (j, t) = (go(true), go(false));
     assert_eq!(j.status.code(), t.status.code());

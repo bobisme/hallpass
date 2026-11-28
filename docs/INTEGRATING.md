@@ -19,7 +19,7 @@ Each call verifies the whole ledger: for many small units, see [Cost per call
 and batching](#cost-per-call-and-batching).
 
 ```text
-hallpass --format json spend --to ADDRESS:PORT/PROTOCOL [--name HOSTNAME] [--n N] [--duration SECONDS] [--digest DIGEST] [--note TEXT] [--record-target] -- PASS COUNTER
+hallpass --format json spend --pass PASS --to ADDRESS:PORT/PROTOCOL [--name HOSTNAME] [--n N] [--duration SECONDS] [--digest DIGEST] [--note TEXT] [--record-target] -- COUNTER
 ```
 
 Before sending, require exit 0 and a production `spend` response with
@@ -32,7 +32,7 @@ To see the whole contract in one short file, read the [minimal
 caller](minimal-caller/minimal_caller.py). It asks `permits` first, runs one
 `spend --to ... --caller-ref ... --require-new-ref` before the work, checks
 the reply with `inspect_reply` and runs the work only on `proceed`. A refusal
-(exit 2), an unknown outcome and a possible debit (`reconcile`) each stop the
+(exit 2), an unknown outcome and a possible debit (`audit manifest`) each stop the
 work. It charges one unit to the counter `requests`; give a fourth
 argument, `minimal_caller.py PASS TARGET REF COUNTER`, to charge another
 ceiling counter (for example `calls`). It journals nothing and does not
@@ -58,7 +58,7 @@ checked.
 `spend --to` checks the target but does not keep it. When the endpoints will
 be audited later, add `--record-target`: the debit then keeps each checked
 target, its request name and the matched destination label, and
-`audit-receipts` can replay them. Without it, the audit can only report the
+`audit receipts` can replay them. Without it, the audit can only report the
 debit as a `targets-unrecorded` gap
 ([Replay historical endpoint decisions](EVIDENCE.md#replay-historical-endpoint-decisions)).
 The kept targets are readable by anyone who can read the ledger and its
@@ -125,7 +125,7 @@ either the old pass or the new one. See [Changing a
 pass](PASS-FORMAT.md#changing-a-pass).
 
 ```console
-$ hallpass --format json check -- engagement.pass.toml
+$ hallpass --format json check --pass engagement.pass.toml
 exit 0
 {"result": "ok", "pass_id": "example-2026-11", "problems": []}
 ```
@@ -138,7 +138,7 @@ component that controls the application request must check the name it carries.
 The informational `hostname` field creates no such requirement.
 
 ```console
-$ hallpass --json consumer-coverage engagement.pass.toml --can endpoints --can live-window
+$ hallpass --json pass coverage --pass engagement.pass.toml --can endpoints --can live-window
 exit 2
 {"result":"gaps","findings":[{"code":"missing-counter","counter":"calls"}]}
 ```
@@ -153,7 +153,7 @@ Before the first packet of the first call. The call may last two minutes, so
 the window must stay open that long:
 
 ```console
-$ hallpass --format json spend --to 192.0.2.10:5060/udp --duration 120 --note run-0001 -- engagement.pass.toml calls
+$ hallpass --format json spend --to 192.0.2.10:5060/udp --duration 120 --note run-0001 --pass engagement.pass.toml -- calls
 exit 0
 {"result": "allowed", "target": "192.0.2.10:5060/udp", "label": "sip-edge", "counter": "calls", "n": 1, "spent": 1, "total": 2, "remaining": 1, "seq": 1, "refusal": null}
 ```
@@ -162,7 +162,7 @@ The media address of that call is another destination question. It is not
 another call, so ask without counting:
 
 ```console
-$ hallpass --format json permits --to 192.0.2.10:10000/udp --duration 120 --lock-timeout-ms 5000 -- engagement.pass.toml
+$ hallpass --format json permits --to 192.0.2.10:10000/udp --duration 120 --lock-timeout-ms 5000 --pass engagement.pass.toml
 exit 0
 {"result": "allowed", "label": "sip-edge", "refusal": null}
 ```
@@ -170,7 +170,7 @@ exit 0
 An address the owner did not list is refused, and the count does not move:
 
 ```console
-$ hallpass --format json spend --to 192.0.2.11:5060/udp -- engagement.pass.toml calls
+$ hallpass --format json spend --to 192.0.2.11:5060/udp --pass engagement.pass.toml -- calls
 exit 2
 {"result": "refused", "spent": 1, "seq": null, "label": null, "refusal": {"code": "address-not-listed"}}
 ```
@@ -178,10 +178,10 @@ exit 2
 The second call is the last one the owner approved:
 
 ```console
-$ hallpass --format json spend --to 192.0.2.10:5060/udp -- engagement.pass.toml calls
+$ hallpass --format json spend --to 192.0.2.10:5060/udp --pass engagement.pass.toml -- calls
 exit 0
 {"result": "allowed", "spent": 2, "remaining": 0, "seq": 2}
-$ hallpass --format json spend --to 192.0.2.10:5060/udp -- engagement.pass.toml calls
+$ hallpass --format json spend --to 192.0.2.10:5060/udp --pass engagement.pass.toml -- calls
 exit 2
 {"result": "refused", "spent": 2, "seq": null, "refusal": {"code": "ceiling-reached"}}
 ```
@@ -190,7 +190,7 @@ A command line that hallpass cannot read is an error object too, never
 empty output:
 
 ```console
-$ hallpass --format json spend --to sip.example.net:5060/udp -- engagement.pass.toml calls
+$ hallpass --format json spend --to sip.example.net:5060/udp --pass engagement.pass.toml -- calls
 exit 1
 {"result": "error", "error": {"code": "usage"}}
 $ hallpass --format json spend
@@ -201,7 +201,7 @@ exit 1
 What was counted, for the report:
 
 ```console
-$ hallpass --format json status -- engagement.pass.toml
+$ hallpass --format json status --pass engagement.pass.toml
 exit 0
 {"result": "ok", "counters": [{"name": "calls", "total": 2, "spent": 2, "remaining": 0}], "ledger": {"entries": 2, "witness": "matches"}}
 ```
@@ -287,10 +287,10 @@ what a real disk gives. All the numbers, with the setup, are in
   `hallpass::with_test_clock`.
   `spend --dry-run`, `permits` and `capacity` refuse a mixed ledger the
   same way, so a preflight never says yes where a spend would say no.
-  `status` still exits 0, but warns and names `hallpass doctor PASS`.
+  `status` still exits 0, but warns and names `hallpass doctor --pass PASS`.
   A rehearsal run by mistake on the live pass is not lost work: move the
   rehearsal ledger aside (`mv -n PASS.ledger PASS.ledger.rehearsal`), then
-  `hallpass adopt PASS --preview --drop-rehearsal PASS.ledger.rehearsal`.
+  `hallpass ledger adopt --pass PASS --preview --drop-rehearsal PASS.ledger.rehearsal`.
   hallpass verifies that file: it must be the witnessed ledger, and every
   entry in it a test-clock line. Then the adoption starts a live ledger
   that carries nothing. Without a flag such an adoption is refused, so
@@ -321,7 +321,7 @@ what a real disk gives. All the numbers, with the setup, are in
   entries yet still starts a witness on its first spend.
 - **Hand a pass to another account by moving the ledger, not copying it.**
   A copy used under another `XDG_STATE_HOME` has no witness, so its spends
-  are `ledger-unwitnessed` until `hallpass adopt`, and the original stays
+  are `ledger-unwitnessed` until `hallpass ledger adopt`, and the original stays
   spendable: an adopted copy is two budgets for one approval. Move the ledger
   to the new account and adopt it there. The old account, whose witness
   remains, is then refused as `ledger-missing`; it must not run `adopt` or
@@ -343,7 +343,7 @@ what a real disk gives. All the numbers, with the setup, are in
   caller on this pass used, whatever its outcome, into
   `{"version": 1, "pass_id": "ID", "references": [...]}`, read the adoption's
   sequence from the refusal message or from `ledger --format json`
-  (`unreconciled_adoption`), and run `hallpass reconcile-references PASS
+  (`unreconciled_adoption`), and run `hallpass ledger references --pass PASS
   --adoption SEQ --references REFERENCES.json --reason TEXT`. The list and the reason
   go into the ledger. Guarded spends then refuse a listed reference as
   `duplicate-reference` and check any other reference against the ledger. A
@@ -389,7 +389,7 @@ For identical units, query budget capacity at one decision instant. With
 the count, leaving 4 bytes and 6 requests after the four units.
 
 ```text
-hallpass --format json capacity engagement.pass.toml \
+hallpass --format json pass capacity --pass engagement.pass.toml \
   --charge requests=1 --charge bytes=24 --to 192.0.2.10:443/tcp
 ```
 
@@ -410,7 +410,7 @@ A spend error with `error.recording = "recorded"` identifies a durable debit
 by `error.ledger` and `error.seq`. With `"uncertain"`, the append or sync
 failed and could not be undone. Stop and inspect the ledger before deciding whether another spend is
 appropriate. Never automatically retry either outcome. If the caller recorded a
-reference before submitting, use `hallpass --json receipt FILE --caller-ref REF`
+reference before submitting, use `hallpass --json ledger receipt --pass FILE --caller-ref REF`
 to match the debit to that durable run record. [Worked reconciliation](EVIDENCE.md#reconcile-a-lost-spend-response)
 
 If hallpass cannot write its reply (stdout is a full disk or a closed pipe), it
@@ -418,10 +418,10 @@ never panics. After a command recorded something (a spend, an adoption, a
 reconciliation, a repair, an archive), it says so on stderr, for example `the
 reply could not be written (...); the debit IS recorded as ledger entry 4
 (caller reference "run-9"): reconcile before retrying`, and exits 1 with an
-empty stdout. Treat exit 1 with an empty stdout from `spend` as `reconcile`,
+empty stdout. Treat exit 1 with an empty stdout from `spend` as `audit manifest`,
 not as `stop`: the debit may exist. Look the reference up with `receipt`. A
 refusal keeps exit 2 and a success becomes exit 1, with nothing recorded to
-reconcile. A read-only command whose reader closed the pipe (`hallpass ledger
+reconcile. A read-only command whose reader closed the pipe (`hallpass ledger show --pass
 FILE | head -1`) says nothing and keeps its own exit status.
 
 Always connect hallpass's stdout to something your caller reads. If the caller
@@ -445,9 +445,9 @@ An external process timeout, an uncertain append, or a failed witness update
 still calls for reconciliation. Subsequent requests reevaluate live policy.
 
 Every other command that takes the ledger lock accepts the same option with
-the same meaning: `permits`, `status`, `ledger`, a preview, `capacity`,
-`rehearse`, `receipt`, the audits, `reconcile`, `compare-backups`,
-`checkpoint`, `verify-checkpoint`, `adopt`, `reconcile-references` and `diff
+the same meaning: `permits`, `status`, `ledger show`, a preview, `pass capacity`,
+`pass rehearse`, `ledger receipt`, the audits, `audit manifest`, `ledger backups`,
+`ledger checkpoint`, `ledger verify`, `ledger adopt`, `ledger references` and `pass diff
 --budget-impact` ([Lock wait](spec.md#lock-wait)). In Rust, a preview takes
 the limit from its request's `lock_timeout`, and every other read takes it
 from `hallpass::with_lock_wait(Some(limit), None, || ...)` around the call,
@@ -803,7 +803,7 @@ shows one way to keep the caller-side record that this reconciliation needs.
 After a restore of the whole machine, the ledger and its witness come back
 together and agree, so a caller sees nothing wrong while spends are lost.
 Keep a periodic `checkpoint` outside the machine's backup set and run
-`verify-checkpoint` before the next spend:
+`ledger verify` before the next spend:
 [After a restore](EVIDENCE.md#after-a-restore).
 
 ## Mapping written approvals and practice runs
@@ -817,16 +817,16 @@ the same approval retain the ID; a different owner or reference is a new ledger
 identity. An approval without a trustworthy start instant is incomplete:
 request the actual approval time instead of guessing one.
 
-For example, run `hallpass approval-id --owner "Pat Owner" --reference
+For example, run `hallpass pass id --owner "Pat Owner" --reference
 "Change 9812 / Voice edge (approved)"` and copy the printed ID into the pass.
 Keep the reference exactly as written when revising destinations or ceilings.
-`approval-id` checks the owner and reference with the pass text rules
+`pass id` checks the owner and reference with the pass text rules
 (PASS-FORMAT.md, "General rules") and prints no ID for text a pass could
 not hold, such as a zero-width space or a no-break space. In Rust,
 `hallpass::review::approval_id` returns the same problems as an error.
 The ID depends on the exact characters. When the owner or reference holds
 a combining mark (Unicode general category Mn, Mc or Me, such as U+0301
-after an `e`) or two or more spaces in a row, `approval-id`, `check` and
+after an `e`) or two or more spaces in a row, `pass id`, `check` and
 `lint` warn but still give the ID: a copy typed or pasted another way that
 looks the same (`é` as one character, one space) gives another ID. Share
 the ID itself rather than a retyped copy of the text.
@@ -857,13 +857,13 @@ decides which principal may speak for the named approval owner. Keep that
 trust file under your control, separately from the submitted pass and signature.
 
 ```text
-hallpass --json verify-approval engagement.pass.toml --signature engagement.pass.toml.sig \
+hallpass --json pass verify --pass engagement.pass.toml --signature engagement.pass.toml.sig \
   --allowed-signers /etc/hallpass/trusted_signers --principal owner@example.org
 ```
 
 Exit 0 with `result=verified` identifies the signer, pass ID and exact digest.
 An unverified signature exits 2. Input and missing-verifier errors exit 1.
-`verify-approval` checks the signature, not the pass window, so a pass past
+`pass verify` checks the signature, not the pass window, so a pass past
 its window still verifies; `permits` and `spend` refuse it. It checks the
 signer key's `valid-after` and `valid-before` window in your trusted signers
 file as of now. A key outside its window gives the reason
@@ -877,7 +877,7 @@ once and request publication in the same invocation:
 
 ```text
 mkdir -m 700 approval-archive
-hallpass --format json verify-approval engagement.pass.toml \
+hallpass --format json pass verify --pass engagement.pass.toml \
   --signature engagement.pass.toml.sig \
   --allowed-signers /etc/hallpass/trusted_signers \
   --principal owner@example.org --archive approval-archive
@@ -886,7 +886,7 @@ hallpass --format json verify-approval engagement.pass.toml \
 The successful JSON response includes `digest` and the requested `archive`
 destination. Pin that digest for the live check. If someone edits the working
 pass later, retrieve the originally verified bytes with
-`hallpass --format text retrieve approval-archive "$digest"`. Beside the bytes,
+`hallpass --format text archive get --archive approval-archive "$digest"`. Beside the bytes,
 the archive keeps the signature that verified (`DIGEST.sig`) and a record of
 the principal, namespace, trusted signers file digest and signing key's
 fingerprint (`DIGEST.approval`). The response names that key as `key`. When
@@ -895,7 +895,7 @@ whose principals use a pattern, such as `*@example.org`, `principal_match` is
 `pattern` and a warning says so; pass `--signer-key SHA256:...` to require
 the owner's key.
 The response gives that record as `approval`, with `provenance` set to
-`signature-recorded`. `audit-receipts` and `audit-charges` read these records
+`signature-recorded`. `audit receipts` and `audit charges` read these records
 to tell revisions with a signature from revisions stored by plain `archive`,
 and with `--allowed-signers` they verify each signature again
 ([what the audits prove](EVIDENCE.md#what-an-audit-proves)). Keep the trusted
@@ -915,7 +915,7 @@ bytes after a newer signed revision entered the archive is a
 `superseded-revision-archived` gap. Archive a revision when you install it.
 When the owner revokes a
 signed pass, have the owner sign the revoked revision too, and record it with
-`verify-approval --archive`. Work recorded after that, under a revision
+`pass verify --archive`. Work recorded after that, under a revision
 that the archive does not show the owner signed after it, is then a
 `revoked-revision-archived` gap
 ([Revocations in the archive](EVIDENCE.md#revocations-in-the-archive)).
@@ -927,7 +927,7 @@ reports it `widened`, and how the audits treat the new revision.
 
 The [reference caller](reference-caller/README.md#pinning-a-signed-revision)
 does these steps for you and refuses to pin an unsigned edit. Its `pin
---require-signature PRINCIPAL --allowed-signers FILE` runs `verify-approval`
+--require-signature PRINCIPAL --allowed-signers FILE` runs `pass verify`
 itself, then `archive`, and pins only a digest that both agree on, with the
 signature record for that principal. A pin made without the option rests on
 review alone. An end-to-end run, from the owner's signature to the spend:
@@ -936,7 +936,7 @@ review alone. An end-to-end run, from the owner's signature to the spend:
 # 1. The owner signs the exact bytes.
 ssh-keygen -Y sign -n hallpass-approval-v1 -f ~/.ssh/approval_key engagement.pass.toml
 # 2. The operator verifies and archives, and pins what was verified. The
-#    caller runs verify-approval and archive; an edit after step 1 is refused.
+#    caller runs pass verify and archive; an edit after step 1 is refused.
 mkdir -m 700 approval-archive
 caller.py pin shift.jsonl engagement.pass.toml approval-archive \
   --require-signature owner@example.org --allowed-signers /etc/hallpass/trusted_signers
@@ -948,8 +948,8 @@ caller.py run shift.jsonl engagement.pass.toml unit-1 \
 
 ## Review and case suites
 
-Run `hallpass diff OLD NEW` to inspect the changed terms and both byte
-digests. Run `hallpass lint NEW` to see where a second destination relaxes a
+Run `hallpass pass diff --pass NEW --against OLD` to inspect the changed terms and both byte
+digests. Run `hallpass pass lint --pass NEW` to see where a second destination relaxes a
 name restriction.
 
 For concrete changes, add `--examples --at 2026-11-20T09:00:00Z` to
@@ -961,7 +961,7 @@ up to 512 candidates and returns up to 64 changed rows. Check
 equivalence. Continue to review the declared fields and `review_required`.
 
 Try the owner example from the repository root with
-`hallpass --format json test-pass docs/review-approval.toml docs/review-suite.toml`.
+`hallpass --format json pass test --pass docs/review-approval.toml docs/review-suite.toml`.
 The suite checks a named allowance, a name refusal and both window boundaries.
 Each case supplies an offset timestamp, target, and an expected outcome of
 `allowed` or a stable refusal code. The version 1 TOML suite accepts up to
@@ -972,9 +972,9 @@ and preserves input order. The command reads no accounting state.
 Opt in to a bounded suite-strength check with `--strength`:
 
 ```text
-hallpass --format json test-pass docs/review-approval.toml \
+hallpass --format json pass test --pass docs/review-approval.toml \
   docs/review-suite-weak.toml --strength
-hallpass --format json test-pass docs/review-approval.toml \
+hallpass --format json pass test --pass docs/review-approval.toml \
   docs/review-suite-strong.toml --strength
 ```
 

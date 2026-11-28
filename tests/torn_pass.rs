@@ -110,7 +110,7 @@ impl Case {
     }
 
     fn spend(&self, to: &str) -> (i32, Value) {
-        self.json(&["spend", "--to", to, "--", "pass.toml", "requests"])
+        self.json(&["spend", "--to", to, "--pass", "pass.toml", "--", "requests"])
     }
 
     /// The debits in the ledger, if there is one.
@@ -159,7 +159,15 @@ fn a_prefix_completed_while_hallpass_waits_is_refused() {
     for _ in 0..5 {
         case.save(prefix());
         let child = case
-            .command(&["spend", "--to", UNNAMED, "--", "pass.toml", "requests"])
+            .command(&[
+                "spend",
+                "--to",
+                UNNAMED,
+                "--pass",
+                "pass.toml",
+                "--",
+                "requests",
+            ])
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .spawn()
@@ -201,7 +209,7 @@ fn a_fresh_pass_is_used_once_it_has_gone_a_quarter_second_unchanged() {
     let case = Case::new();
     let start = Instant::now();
     case.save(PASS);
-    let (code, reply) = case.json(&["check", "pass.toml"]);
+    let (code, reply) = case.json(&["check", "--pass", "pass.toml"]);
     assert_eq!((code, &reply["result"]), (0, &Value::from("ok")), "{reply}");
     // The modification time can trail the clock by a timer tick.
     assert!(
@@ -222,7 +230,7 @@ fn a_fresh_pass_is_used_once_it_has_gone_a_quarter_second_unchanged() {
 fn a_pass_without_a_final_newline_is_refused() {
     let case = Case::new();
     case.settled(PASS.trim_end());
-    let (code, reply) = case.json(&["check", "pass.toml"]);
+    let (code, reply) = case.json(&["check", "--pass", "pass.toml"]);
     assert_eq!(code, 1, "{reply}");
     assert!(
         file_problem(&reply).starts_with("the file does not end with a newline"),
@@ -231,23 +239,43 @@ fn a_pass_without_a_final_newline_is_refused() {
     // A cut inside a line can still parse, and move the port: 443 becomes 44.
     let cut = &PASS[..PASS.find("ports = 443").expect("ports") + "ports = 44".len()];
     case.settled(&format!("{cut}\n"));
-    let (code, reply) = case.json(&["permits", "--to", "203.0.113.10:44/tcp", "--", "pass.toml"]);
+    let (code, reply) = case.json(&[
+        "permits",
+        "--to",
+        "203.0.113.10:44/tcp",
+        "--pass",
+        "pass.toml",
+    ]);
     assert_eq!(
         (code, &reply["result"]),
         (0, &Value::from("allowed")),
         "{reply}"
     );
     case.settled(cut);
-    let (code, reply) = case.json(&["permits", "--to", "203.0.113.10:44/tcp", "--", "pass.toml"]);
+    let (code, reply) = case.json(&[
+        "permits",
+        "--to",
+        "203.0.113.10:44/tcp",
+        "--pass",
+        "pass.toml",
+    ]);
     assert_eq!(code, 1, "{reply}");
     assert!(file_problem(&reply).starts_with("the file does not end with a newline"));
     for (what, args) in [
         (
             "spend",
-            vec!["spend", "--to", NAMED, "--", "pass.toml", "requests"],
+            vec![
+                "spend",
+                "--to",
+                NAMED,
+                "--pass",
+                "pass.toml",
+                "--",
+                "requests",
+            ],
         ),
-        ("digest", vec!["digest", "pass.toml"]),
-        ("status", vec!["status", "pass.toml"]),
+        ("digest", vec!["pass", "digest", "--pass", "pass.toml"]),
+        ("status", vec!["status", "--pass", "pass.toml"]),
     ] {
         let (code, reply) = case.json(&args);
         assert_eq!(code, 1, "{what}: {reply}");

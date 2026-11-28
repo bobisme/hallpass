@@ -94,6 +94,7 @@ fn s(path: &Path) -> &str {
 fn spend(file: &str, reference: &str, record: bool) -> String {
     let mut args = vec![
         "spend",
+        "--pass",
         file,
         "--charge",
         "requests=1",
@@ -152,7 +153,7 @@ fn an_incomplete_row_gives_targets_unrecorded_in_json() {
     let file = s(&p);
     let digest = spend(file, "r", false);
     let path = manifest(&case, &digest, &[("r", true)]);
-    let (code, v) = json(&["reconcile", file, s(&path)]);
+    let (code, v) = json(&["audit", "manifest", "--pass", file, s(&path)]);
     assert_eq!(code, 2, "{v}");
     let r = row(&v, "r");
     assert_eq!(r["result"], "incomplete", "{v}");
@@ -168,7 +169,7 @@ fn an_incomplete_row_says_targets_unrecorded_in_text() {
     let file = s(&p);
     let digest = spend(file, "r", false);
     let path = manifest(&case, &digest, &[("r", true)]);
-    let (code, out) = text(&["reconcile", file, s(&path)]);
+    let (code, out) = text(&["audit", "manifest", "--pass", file, s(&path)]);
     assert_eq!(code, 2, "{out}");
     assert!(out.contains("incomplete"), "{out}");
     assert!(out.contains("reason targets-unrecorded:"), "{out}");
@@ -195,7 +196,7 @@ fn only_incomplete_rows_carry_a_reason() {
             ("absent", true),
         ],
     );
-    let (_, v) = json(&["reconcile", file, s(&path)]);
+    let (_, v) = json(&["audit", "manifest", "--pass", file, s(&path)]);
     assert_eq!(row(&v, "unrecorded")["reason"], "targets-unrecorded");
     assert_eq!(row(&v, "unrecorded")["result"], "incomplete");
     assert!(row(&v, "recorded")["reason"].is_null(), "{v}");
@@ -211,7 +212,7 @@ fn a_recorded_match_has_no_reason() {
     let file = s(&p);
     let digest = spend(file, "r", true);
     let path = manifest(&case, &digest, &[("r", true)]);
-    let (code, v) = json(&["reconcile", file, s(&path)]);
+    let (code, v) = json(&["audit", "manifest", "--pass", file, s(&path)]);
     assert_eq!(code, 0, "{v}");
     assert_eq!(row(&v, "r")["result"], "match");
     assert!(row(&v, "r")["reason"].is_null(), "{v}");
@@ -224,7 +225,7 @@ fn a_unit_without_targets_is_not_incomplete() {
     let file = s(&p);
     let digest = spend(file, "r", false);
     let path = manifest(&case, &digest, &[("r", false)]);
-    let (code, v) = json(&["reconcile", file, s(&path)]);
+    let (code, v) = json(&["audit", "manifest", "--pass", file, s(&path)]);
     assert_eq!(code, 0, "{v}");
     assert_eq!(row(&v, "r")["result"], "match");
     assert!(row(&v, "r")["reason"].is_null(), "{v}");
@@ -238,7 +239,7 @@ fn an_incomplete_candidate_that_is_repeated_stays_ambiguous_without_a_reason() {
     let digest = spend(file, "r", false);
     spend(file, "r", false);
     let path = manifest(&case, &digest, &[("r", true)]);
-    let (_, v) = json(&["reconcile", file, s(&path)]);
+    let (_, v) = json(&["audit", "manifest", "--pass", file, s(&path)]);
     assert_eq!(row(&v, "r")["result"], "ambiguous", "{v}");
     assert!(row(&v, "r")["reason"].is_null(), "{v}");
 }

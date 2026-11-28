@@ -56,6 +56,7 @@ fn a_negative_option_value_gets_one_sentence_in_text_mode() {
         dir.path(),
         &[
             "permits",
+            "--pass",
             "p.toml",
             "--to",
             "192.0.2.10:443/tcp",
@@ -79,6 +80,7 @@ fn a_negative_option_value_gets_one_line_headline_in_json() {
         &[
             "--json",
             "permits",
+            "--pass",
             "p.toml",
             "--to",
             "192.0.2.10:443/tcp",
@@ -101,6 +103,7 @@ fn the_equals_spelling_gives_the_same_shape_as_a_bad_number() {
         dir.path(),
         &[
             "permits",
+            "--pass",
             "p.toml",
             "--to",
             "192.0.2.10:443/tcp",
@@ -120,7 +123,10 @@ fn the_equals_spelling_gives_the_same_shape_as_a_bad_number() {
 #[test]
 fn other_clap_errors_keep_clap_detail_after_hallpass_headline() {
     let dir = tempfile::tempdir().expect("tempdir");
-    let out = run(dir.path(), &["spend", "p.toml", "calls", "--bogus"]);
+    let out = run(
+        dir.path(),
+        &["spend", "--pass", "p.toml", "calls", "--bogus"],
+    );
     assert_eq!(out.status.code(), Some(1));
     let stderr = String::from_utf8_lossy(&out.stderr).into_owned();
     assert!(
@@ -133,7 +139,7 @@ fn other_clap_errors_keep_clap_detail_after_hallpass_headline() {
 
     let out = run(
         dir.path(),
-        &["--json", "spend", "p.toml", "calls", "--bogus"],
+        &["--json", "spend", "--pass", "p.toml", "calls", "--bogus"],
     );
     let reply = json(&out);
     assert_eq!(
@@ -189,21 +195,34 @@ fn a_future_pass_warns_once_in_each_command() {
     let pass = pass.to_str().expect("utf-8 path");
     let needle = "which is in the future";
 
-    let status = json(&run(dir.path(), &["--json", "status", pass]));
+    let status = json(&run(dir.path(), &["--json", "status", "--pass", pass]));
     assert_eq!(count(&status["warnings"], needle), 1, "{status}");
 
     let permits = run(
         dir.path(),
-        &["--json", "permits", pass, "--to", "192.0.2.10:443/tcp"],
+        &[
+            "--json",
+            "permits",
+            "--pass",
+            pass,
+            "--to",
+            "192.0.2.10:443/tcp",
+        ],
     );
     let reply = json(&permits);
     assert_eq!(count(&reply["warnings"], needle), 1, "{reply}");
 
-    let permits_text = run(dir.path(), &["permits", pass, "--to", "192.0.2.10:443/tcp"]);
+    let permits_text = run(
+        dir.path(),
+        &["permits", "--pass", pass, "--to", "192.0.2.10:443/tcp"],
+    );
     let stderr = String::from_utf8_lossy(&permits_text.stderr);
     assert_eq!(stderr.matches(needle).count(), 1, "{stderr}");
 
-    let spend = json(&run(dir.path(), &["--json", "spend", pass, "calls"]));
+    let spend = json(&run(
+        dir.path(),
+        &["--json", "spend", "--pass", pass, "calls"],
+    ));
     assert_eq!(count(&spend["warnings"], needle), 1, "{spend}");
 }
 
@@ -213,12 +232,13 @@ fn a_repeated_warning_is_dropped_but_order_is_kept() {
     let ahead = SystemTime::now() + Duration::from_secs(3600);
     let pass = pass_dated(dir.path(), ahead);
     let pass = pass.to_str().expect("utf-8 path");
-    let out = json(&run(dir.path(), &["--json", "status", pass]));
+    let out = json(&run(dir.path(), &["--json", "status", "--pass", pass]));
     let warnings = out["warnings"].as_array().expect("warnings");
     let distinct: std::collections::BTreeSet<String> =
         warnings.iter().map(ToString::to_string).collect();
     assert_eq!(distinct.len(), warnings.len(), "{warnings:?}");
-    let stderr = String::from_utf8_lossy(&run(dir.path(), &["status", pass]).stderr).into_owned();
+    let stderr =
+        String::from_utf8_lossy(&run(dir.path(), &["status", "--pass", pass]).stderr).into_owned();
     assert_eq!(
         stderr.matches("which is in the future").count(),
         1,

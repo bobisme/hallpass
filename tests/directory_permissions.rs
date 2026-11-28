@@ -90,8 +90,15 @@ impl Case {
     /// Run `command` on the pass and return its stdout and stderr together.
     fn text(&self, args: &[&str]) -> (Option<i32>, String) {
         let pass = self.pass();
-        let mut all = vec![args[0], pass.as_str()];
-        all.extend_from_slice(&args[1..]);
+        // The command's words (a noun and its verb), then `--pass PASS`.
+        let words = if ["pass", "ledger", "audit", "archive"].contains(&args[0]) {
+            2
+        } else {
+            1
+        };
+        let mut all = args[..words].to_vec();
+        all.extend(["--pass", pass.as_str()]);
+        all.extend_from_slice(&args[words..]);
         let out = self.run(&all);
         let text = format!(
             "{}{}",
@@ -157,7 +164,7 @@ fn a_world_writable_directory_refuses_spend_and_records_nothing() {
     let case = Case::new(0o777);
     let dir = case.engagement();
     let pass = case.pass();
-    let out = case.run(&["--format", "json", "spend", &pass, "req"]);
+    let out = case.run(&["--format", "json", "spend", "--pass", &pass, "req"]);
     let json: serde_json::Value = serde_json::from_slice(&out.stdout).expect("json");
     assert_eq!(out.status.code(), Some(1), "{json}");
     assert_eq!(json["error"]["code"], "shared-directory", "{json}");
@@ -181,7 +188,7 @@ fn a_world_writable_directory_refuses_adopt_and_reconcile_but_not_the_preview() 
     let (code, text) = case.text(&["spend", "req"]);
     assert_eq!(code, Some(0), "{text}");
     forget_witness(&case);
-    let (code, text) = case.text(&["adopt", "--reason", "first"]);
+    let (code, text) = case.text(&["ledger", "adopt", "--reason", "first"]);
     assert_eq!(code, Some(0), "{text}");
     let dir = case.engagement();
     fs::set_permissions(&dir, fs::Permissions::from_mode(0o777)).expect("chmod");
@@ -193,7 +200,7 @@ fn a_world_writable_directory_refuses_adopt_and_reconcile_but_not_the_preview() 
     };
     let before = snapshot();
     assert!(!before.is_empty(), "the spend made a ledger");
-    let (code, text) = case.text(&["adopt", "--reason", "test"]);
+    let (code, text) = case.text(&["ledger", "adopt", "--reason", "test"]);
     assert_eq!(code, Some(1), "{text}");
     assert!(text.contains("chmod o-w"), "{text}");
     let list = case.dir.path().join("refs");
@@ -204,7 +211,8 @@ fn a_world_writable_directory_refuses_adopt_and_reconcile_but_not_the_preview() 
     .expect("refs");
     let list = list.to_str().expect("utf-8");
     let (code, text) = case.text(&[
-        "reconcile-references",
+        "ledger",
+        "references",
         "--adoption",
         "2",
         "--references",
@@ -225,7 +233,7 @@ fn an_adoption_preview_warns_in_a_world_writable_directory() {
     forget_witness(&case);
     let dir = case.engagement();
     fs::set_permissions(&dir, fs::Permissions::from_mode(0o777)).expect("chmod");
-    let (code, text) = case.text(&["adopt", "--preview"]);
+    let (code, text) = case.text(&["ledger", "adopt", "--preview"]);
     assert_eq!(code, Some(0), "{text}");
     assert!(warned(&text, &dir), "{text}");
 }
@@ -278,7 +286,7 @@ fn the_warning_is_in_the_json_warnings_of_check_and_status() {
     let case = Case::new(0o777);
     let pass = case.pass();
     for command in ["check", "status"] {
-        let out = case.run(&["--format", "json", command, &pass]);
+        let out = case.run(&["--format", "json", command, "--pass", &pass]);
         let text = String::from_utf8_lossy(&out.stdout).into_owned();
         let json: serde_json::Value = serde_json::from_str(&text).expect("json");
         let warnings = json["warnings"].as_array().expect("warnings");

@@ -22,7 +22,7 @@
 //!   the end, so the bytes before that length were never touched. The error
 //!   is [`Error::AppendRolledBack`]: nothing was recorded.
 //! - The rollback fails too: [`Error::AppendUncertain`]. A part of a line may
-//!   be left at the end; `hallpass repair --drop-torn-tail` can remove it.
+//!   be left at the end; `hallpass ledger repair --drop-torn-tail` can remove it.
 //! - The write succeeds but the sync fails: [`Error::AppendUncertain`], and
 //!   the line is left in place. After a failed sync the page cache no longer
 //!   tells what is on disk: the line may be there, partly there or not at

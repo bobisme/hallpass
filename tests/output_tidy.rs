@@ -1,7 +1,7 @@
 #![cfg(feature = "cli")]
 //! Output tidy-ups: over-ceiling flags, debit alignment, seconds left,
 //! the ignored relative state directory, the no-witness wording and the
-//! reasons `verify-approval` gives.
+//! reasons `pass verify` gives.
 
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
@@ -96,12 +96,12 @@ fn s(p: &Path) -> &str {
 fn over_ceiling_is_flagged_in_status_and_ledger() {
     let env = Env::new();
     let file = env.pass(PASS);
-    let (rc, out) = env.json(&["spend", s(&file), "calls", "--n", "5"], NOW);
+    let (rc, out) = env.json(&["spend", "--pass", s(&file), "calls", "--n", "5"], NOW);
     assert_eq!(rc, 0, "{out}");
-    let (_, before) = env.json(&["status", s(&file)], NOW);
+    let (_, before) = env.json(&["status", "--pass", s(&file)], NOW);
     assert_eq!(before["counters"][1]["over_ceiling"], false);
     fs::write(&file, PASS.replace("calls = 6", "calls = 3")).expect("lower");
-    let (_, st) = env.json(&["status", s(&file)], NOW);
+    let (_, st) = env.json(&["status", "--pass", s(&file)], NOW);
     let calls = st["counters"]
         .as_array()
         .expect("counters")
@@ -111,9 +111,9 @@ fn over_ceiling_is_flagged_in_status_and_ledger() {
     assert_eq!(calls["over_ceiling"], true);
     assert_eq!(calls["over_by"], 2);
     assert_eq!(calls["remaining"], 0);
-    let text = env.text(&["status", s(&file)], NOW);
+    let text = env.text(&["status", "--pass", s(&file)], NOW);
     assert!(text.contains("OVER by 2"), "{text}");
-    let (_, led) = env.json(&["ledger", s(&file)], NOW);
+    let (_, led) = env.json(&["ledger", "show", "--pass", s(&file)], NOW);
     let t = led["totals"]
         .as_array()
         .expect("totals")
@@ -124,7 +124,7 @@ fn over_ceiling_is_flagged_in_status_and_ledger() {
         (t["over_ceiling"].as_bool(), t["over_by"].as_u64()),
         (Some(true), Some(2))
     );
-    let text = env.text(&["ledger", s(&file)], NOW);
+    let text = env.text(&["ledger", "show", "--pass", s(&file)], NOW);
     assert!(text.contains("5 spent of 3: OVER by 2"), "{text}");
 }
 
@@ -132,11 +132,12 @@ fn over_ceiling_is_flagged_in_status_and_ledger() {
 fn multi_counter_debit_rows_align_with_the_columns() {
     let env = Env::new();
     let file = env.pass(PASS);
-    let (rc, out) = env.json(&["spend", s(&file), "calls", "--n", "1"], NOW);
+    let (rc, out) = env.json(&["spend", "--pass", s(&file), "calls", "--n", "1"], NOW);
     assert_eq!(rc, 0, "{out}");
     let (rc, out) = env.json(
         &[
             "spend",
+            "--pass",
             s(&file),
             "--charge",
             "calls=1",
@@ -148,7 +149,7 @@ fn multi_counter_debit_rows_align_with_the_columns() {
         NOW,
     );
     assert_eq!(rc, 0, "{out}");
-    let text = env.text(&["ledger", s(&file)], NOW);
+    let text = env.text(&["ledger", "show", "--pass", s(&file)], NOW);
     let header = text
         .lines()
         .find(|l| l.contains("counter"))
@@ -178,19 +179,20 @@ fn seconds_left_agree_with_the_decision() {
     let file = env.pass(PASS);
     // 0.5 s before the window closes: open, so never "0 s", but not "1 s"
     // either, since one second of work would be refused.
-    let (_, st) = env.json(&["status", s(&file)], "2026-11-20T16:59:59.5Z");
+    let (_, st) = env.json(&["status", "--pass", s(&file)], "2026-11-20T16:59:59.5Z");
     assert_eq!(st["window"]["state"], "valid", "{st}");
     assert_eq!(st["window"]["seconds_remaining"], 0);
-    let text = env.text(&["status", s(&file)], "2026-11-20T16:59:59.5Z");
+    let text = env.text(&["status", "--pass", s(&file)], "2026-11-20T16:59:59.5Z");
     assert!(text.contains("VALID, less than 1 s left"), "{text}");
     // 0.5 s before it opens: the wait rounds up.
-    let (_, st) = env.json(&["status", s(&file)], "2026-11-20T07:59:59.5Z");
+    let (_, st) = env.json(&["status", "--pass", s(&file)], "2026-11-20T07:59:59.5Z");
     assert_eq!(st["window"]["seconds_until_open"], 1, "{st}");
     // 1.5 s left, work of 2 s: refused, and the text says 1 s remain, not the
     // 2 s that was refused.
     let (rc, out) = env.json(
         &[
             "spend",
+            "--pass",
             s(&file),
             "calls",
             "--duration",
@@ -217,7 +219,7 @@ fn relative_state_home_is_warned_about() {
         c.env("XDG_STATE_HOME", "relstate");
         c.output().expect("run")
     };
-    let o = run(&["--format", "json", "status", s(&file)]);
+    let o = run(&["--format", "json", "status", "--pass", s(&file)]);
     let v: Value = serde_json::from_slice(&o.stdout).expect("json");
     let w = v["warnings"].as_array().expect("warnings");
     let w = w
@@ -226,14 +228,14 @@ fn relative_state_home_is_warned_about() {
         .find(|w| w.contains("relstate"))
         .expect("warning");
     assert!(w.contains(".local/state/hallpass"), "{w}");
-    let o = run(&["--format", "text", "status", s(&file)]);
+    let o = run(&["--format", "text", "status", "--pass", s(&file)]);
     let err = String::from_utf8_lossy(&o.stderr);
     assert!(
         err.contains("relstate") && err.contains(".local/state/hallpass"),
         "{err}"
     );
     // An absolute value draws no such warning.
-    let (_, v) = env.json(&["status", s(&file)], NOW);
+    let (_, v) = env.json(&["status", "--pass", s(&file)], NOW);
     assert!(!v["warnings"].to_string().contains("XDG_STATE_HOME"), "{v}");
 }
 
@@ -241,12 +243,13 @@ fn relative_state_home_is_warned_about() {
 fn no_witness_warning_holds_for_a_refused_spend() {
     let env = Env::new();
     let file = env.pass(PASS);
-    let (rc, _) = env.json(&["spend", s(&file), "calls"], NOW);
+    let (rc, _) = env.json(&["spend", "--pass", s(&file), "calls"], NOW);
     assert_eq!(rc, 0);
     fs::remove_dir_all(env.home().join("state")).expect("drop witness");
     let (_, out) = env.json(
         &[
             "spend",
+            "--pass",
             s(&file),
             "calls",
             "--caller-ref",
@@ -297,7 +300,9 @@ fn verify_approval_names_the_reason() {
     let verify = |file: &str, sig: &str, trust: &str, who: &str| {
         let (rc, v) = env.json(
             &[
-                "verify-approval",
+                "pass",
+                "verify",
+                "--pass",
                 file,
                 "--principal",
                 who,

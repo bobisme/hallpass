@@ -48,7 +48,7 @@ impl Case {
         let case = Self { dir, file };
         for i in 1..=6 {
             let counter = if i % 2 == 1 { "calls" } else { "requests" };
-            let (rc, out) = case.json(&["spend", s(&case.file), counter], true);
+            let (rc, out) = case.json(&["spend", "--pass", s(&case.file), counter], true);
             assert_eq!(rc, 0, "{out}");
         }
         case
@@ -81,7 +81,7 @@ impl Case {
     }
 
     fn ledger(&self, extra: &[&str]) -> (i32, Value) {
-        let mut args = vec!["ledger", s(&self.file)];
+        let mut args = vec!["ledger", "show", "--pass", s(&self.file)];
         args.extend_from_slice(extra);
         self.json(&args, false)
     }
@@ -89,7 +89,7 @@ impl Case {
     fn text(&self, extra: &[&str]) -> String {
         let out = self
             .command(false)
-            .arg("ledger")
+            .args(["ledger", "show", "--pass"])
             .arg(&self.file)
             .args(extra)
             .output()

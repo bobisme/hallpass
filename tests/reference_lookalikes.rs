@@ -86,9 +86,11 @@ impl Case {
 
     /// Adopt as the README does: preview, then record with its token.
     fn adopt_reviewed(&self, pass: &str, reason: &str) -> (i32, Value) {
-        let (_, preview) = self.json(&["adopt", pass, "--preview"]);
+        let (_, preview) = self.json(&["ledger", "adopt", "--pass", pass, "--preview"]);
         let token = preview["token"].as_str().expect("token").to_owned();
-        self.json(&["adopt", pass, "--reason", reason, "--token", &token])
+        self.json(&[
+            "ledger", "adopt", "--pass", pass, "--reason", reason, "--token", &token,
+        ])
     }
 
     fn json(&self, args: &[&str]) -> (i32, Value) {
@@ -105,6 +107,7 @@ fn a_new_reference_with_a_non_ascii_character_is_refused() {
     for (class, text) in LOOKALIKES {
         let (code, value) = case.json(&[
             "spend",
+            "--pass",
             &pass,
             "calls",
             "--caller-ref",
@@ -124,7 +127,7 @@ fn a_new_reference_with_a_non_ascii_character_is_refused() {
         );
     }
     assert!(!PathBuf::from(format!("{pass}.ledger")).exists());
-    let (code, value) = case.json(&["spend", &pass, "calls", "--caller-ref", "unit-e"]);
+    let (code, value) = case.json(&["spend", "--pass", &pass, "calls", "--caller-ref", "unit-e"]);
     assert_eq!(code, 0, "{value}");
 }
 
@@ -132,7 +135,7 @@ fn a_new_reference_with_a_non_ascii_character_is_refused() {
 fn a_reference_list_with_a_look_alike_is_refused() {
     let case = Case::new();
     let pass = case.file("p.toml", PASS);
-    assert_eq!(case.json(&["spend", &pass, "calls"]).0, 0);
+    assert_eq!(case.json(&["spend", "--pass", &pass, "calls"]).0, 0);
     fs::rename(format!("{pass}.ledger"), case.path("lost.ledger")).expect("lose");
     assert_eq!(case.adopt_reviewed(&pass, "lost").0, 0);
     for (class, text) in LOOKALIKES {
@@ -141,7 +144,9 @@ fn a_reference_list_with_a_look_alike_is_refused() {
             &json!({"version": 1, "pass_id": "look-1", "references": ["unit-e", text]}).to_string(),
         );
         let (code, value) = case.json(&[
-            "reconcile-references",
+            "ledger",
+            "references",
+            "--pass",
             &pass,
             "--adoption",
             "1",
@@ -190,6 +195,7 @@ fn a_ledger_that_holds_look_alike_references_still_reads_finds_and_reconciles() 
         let reference = format!("unit-{i}");
         let (code, value) = case.json(&[
             "spend",
+            "--pass",
             &pass,
             "calls",
             "--to",
@@ -202,14 +208,18 @@ fn a_ledger_that_holds_look_alike_references_still_reads_finds_and_reconciles() 
     }
     rewrite_ledger(&pass);
 
-    let (code, out) = case.run("other", "json", &["ledger", &pass]);
+    let (code, out) = case.run("other", "json", &["ledger", "show", "--pass", &pass]);
     assert_eq!(code, 0, "{out}");
     let ledger: Value = serde_json::from_str(&out).expect("json");
     let mut units = Vec::new();
     for (i, (class, text)) in LOOKALIKES.iter().enumerate() {
         let entry = &ledger["entries"][i];
         assert_eq!(entry["receipt"]["caller_ref"], *text, "{class}");
-        let (code, out) = case.run("other", "json", &["receipt", &pass, "--caller-ref", text]);
+        let (code, out) = case.run(
+            "other",
+            "json",
+            &["ledger", "receipt", "--pass", &pass, "--caller-ref", text],
+        );
         assert_eq!(code, 0, "{class}: {out}");
         units.push(json!({
             "caller_ref": text,
@@ -221,7 +231,7 @@ fn a_ledger_that_holds_look_alike_references_still_reads_finds_and_reconciles() 
         let (code, _) = case.run(
             "other",
             "json",
-            &["spend", &pass, "calls", "--caller-ref", text],
+            &["spend", "--pass", &pass, "calls", "--caller-ref", text],
         );
         assert_eq!(code, 1, "{class}");
     }
@@ -229,7 +239,11 @@ fn a_ledger_that_holds_look_alike_references_still_reads_finds_and_reconciles() 
         "manifest.json",
         &json!({"version": 1, "pass_id": "look-1", "units": units}).to_string(),
     );
-    let (_, out) = case.run("other", "json", &["reconcile", &pass, &manifest]);
+    let (_, out) = case.run(
+        "other",
+        "json",
+        &["audit", "manifest", "--pass", &pass, &manifest],
+    );
     for (class, text) in LOOKALIKES {
         assert!(out.contains(text), "{class}: {out}");
     }

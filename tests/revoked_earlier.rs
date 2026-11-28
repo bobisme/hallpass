@@ -72,7 +72,9 @@ impl Fixture {
 
     fn run(&self, command: &str, args: &[&str]) -> (i32, Value) {
         let out = Command::new(env!("CARGO_BIN_EXE_hallpass"))
-            .args(["--format", "json", command])
+            .args(["--format", "json"])
+            .args(command.split(' '))
+            .arg("--pass")
             .arg(&self.pass)
             .args(args)
             .env("HALLPASS_UNSAFE_TEST_CLOCK", NOW)
@@ -130,7 +132,7 @@ fn old_bytes_put_back_are_refused_everywhere() {
 
     let (exit, v) = f.run("permits", &["--to", TARGET]);
     assert_eq!((exit, code(&v)), (2, "revoked-earlier"), "{v}");
-    let (exit, v) = f.run("capacity", &["--to", TARGET, "--charge", "calls=1"]);
+    let (exit, v) = f.run("pass capacity", &["--to", TARGET, "--charge", "calls=1"]);
     assert_eq!((exit, code(&v)), (2, "revoked-earlier"), "{v}");
     let (exit, v) = f.run("spend", &["calls", "--to", TARGET, "--dry-run"]);
     assert_eq!((exit, code(&v)), (2, "revoked-earlier"), "{v}");

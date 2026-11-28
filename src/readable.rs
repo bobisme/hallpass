@@ -374,8 +374,8 @@ mod tests {
     #[test]
     fn a_relative_path_still_pastes() {
         assert_eq!(
-            rel("`hallpass doctor /w/run/-x.toml`"),
-            "`hallpass doctor ./-x.toml`"
+            rel("`hallpass doctor --pass /w/run/-x.toml`"),
+            "`hallpass doctor --pass ./-x.toml`"
         );
         assert_eq!(rel("/w/run/~a"), "./~a");
     }
@@ -459,10 +459,10 @@ mod tests {
 
     #[test]
     fn wrapping_keeps_commands_whole() {
-        let text = "aaaa bbbb cccc. Run `hallpass adopt some/long/path --preview` then dddd eeee";
+        let text = "aaaa bbbb cccc. Run `hallpass ledger adopt --pass some/long/path --preview` then dddd eeee";
         assert_eq!(
             lines(text, "", "", Some(20)),
-            "aaaa bbbb cccc.\n- Run\n  `hallpass adopt some/long/path --preview`\n  then dddd eeee\n"
+            "aaaa bbbb cccc.\n- Run\n  `hallpass ledger adopt --pass some/long/path --preview`\n  then dddd eeee\n"
         );
     }
 }

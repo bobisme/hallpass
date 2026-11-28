@@ -70,7 +70,9 @@ impl Fixture {
 
     fn run(&self, command: &str, args: &[&str]) -> (i32, Value) {
         let out = Command::new(env!("CARGO_BIN_EXE_hallpass"))
-            .args(["--format", "json", command])
+            .args(["--format", "json"])
+            .args(command.split(' '))
+            .arg("--pass")
             .arg(&self.pass)
             .args(args)
             .env("HALLPASS_UNSAFE_TEST_CLOCK", NOW)
@@ -125,11 +127,11 @@ fn each_command_that_reads_a_pass_remembers_the_revocation() {
     for command in [
         "doctor",
         "check",
-        "lint",
-        "ledger",
-        "digest",
+        "pass lint",
+        "ledger show",
+        "pass digest",
         "status",
-        "checkpoint",
+        "ledger checkpoint",
     ] {
         assert_eq!(
             restored_after(command, &none),
@@ -141,10 +143,10 @@ fn each_command_that_reads_a_pass_remembers_the_revocation() {
         let dir = f.dir.path().join("archive");
         fs::create_dir_all(&dir).expect("archive");
         fs::set_permissions(&dir, fs::Permissions::from_mode(0o700)).expect("mode");
-        vec![dir.display().to_string()]
+        vec!["--archive".to_owned(), dir.display().to_string()]
     };
     assert_eq!(
-        restored_after("archive", &archive),
+        restored_after("pass archive", &archive),
         (2, "revoked-earlier".to_owned())
     );
     let scenario = |f: &Fixture| {
@@ -153,7 +155,7 @@ fn each_command_that_reads_a_pass_remembers_the_revocation() {
         vec![path.display().to_string()]
     };
     assert_eq!(
-        restored_after("rehearse", &scenario),
+        restored_after("pass rehearse", &scenario),
         (2, "revoked-earlier".to_owned())
     );
     let cases = |f: &Fixture| {
@@ -162,7 +164,7 @@ fn each_command_that_reads_a_pass_remembers_the_revocation() {
         vec![path.display().to_string()]
     };
     assert_eq!(
-        restored_after("test-pass", &cases),
+        restored_after("pass test", &cases),
         (2, "revoked-earlier".to_owned())
     );
 }
@@ -238,7 +240,7 @@ fn a_declared_change_approves_again() {
 fn an_old_revoked_note_without_declared_digests_still_refuses_its_digests() {
     let f = Fixture::new();
     assert_eq!(f.spend().0, 0);
-    let (_, v) = f.run("digest", &[]);
+    let (_, v) = f.run("pass digest", &[]);
     let digest = v["digest"].as_str().expect("digest").to_owned();
     f.put(&revoked());
     assert_eq!(code(&f.spend().1), "revoked");

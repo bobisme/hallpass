@@ -11,7 +11,7 @@
 //!   headline leaves out, then the alternatives to `Next:` that name a
 //!   command (and the stop conditions that go with them). Built from the
 //!   fields, it cannot cut a sentence at the wrong place, and it never
-//!   advises `hallpass adopt` in a command that only reads.
+//!   advises `hallpass ledger adopt` in a command that only reads.
 //! - Any other message is cut by one rule ([`select`]): a message that is
 //!   already short is shown whole; a longer one keeps its first sentence
 //!   (the fact) and the later sentences that are alternatives: they name a
@@ -66,9 +66,9 @@ pub fn error(
             if !read_only {
                 let pass = shell_word(&m.pass.display().to_string());
                 b.push(if m.rehearsal {
-                    format!("If it is really lost: `hallpass adopt {pass} --preview --carry-rehearsal`.")
+                    format!("If it is really lost: `hallpass ledger adopt --pass {pass} --preview --carry-rehearsal`.")
                 } else {
-                    format!("If it is really lost: `hallpass adopt {pass} --preview`, then adopt with its token.")
+                    format!("If it is really lost: `hallpass ledger adopt --pass {pass} --preview`, then adopt with its token.")
                 });
             }
             Some(b)
@@ -90,7 +90,7 @@ pub fn error(
                 |lp| format!("The pass file beside it is {}, so this is a second pass file with the same id.", lp.display()),
             ));
             if !read_only {
-                b.push("Do not run `hallpass adopt` on this pass file: the ledger is not lost.".to_owned());
+                b.push("Do not run `hallpass ledger adopt` on this pass file: the ledger is not lost.".to_owned());
             }
             Some(b)
         }
@@ -134,9 +134,8 @@ pub fn error(
             ];
             if !read_only {
                 b.push(format!(
-                    "Last resort: `hallpass adopt {} --preview` adopts it in place; {}",
+                    "Last resort: `hallpass ledger adopt --pass {} --preview` adopts it in place, keeping its verified entries as receipts.",
                     shell_word(&pass.display().to_string()),
-                    lower_first(&LastResort::AdoptInPlace.receipts(None))
                 ));
             }
             Some(b)
@@ -183,18 +182,18 @@ fn corrupt(
         b.push("The witness counted it, so plain `--drop-torn-tail` refuses; restore a backup if one holds it.".to_owned());
         if !read_only {
             b.push(format!(
-                "Last resort, with no backup: `hallpass repair {pass} --drop-torn-tail --counted --preview`, then adopt in place; {}",
+                "Last resort, with no backup: `hallpass ledger repair --pass {pass} --drop-torn-tail --counted --preview`, then adopt in place; {}",
                 lower_first(&LastResort::DropCountedTail.receipts(None))
             ));
         }
         return b;
     }
     if what == BLANK_LINE && line > 1 {
-        b.push(format!("If only blank lines follow the line the witness recorded: `hallpass repair {pass} --drop-blank-tail --preview`."));
+        b.push(format!("If only blank lines follow the line the witness recorded: `hallpass ledger repair --pass {pass} --drop-blank-tail --preview`."));
     } else if open_end && line > 1 && what == NUL_LINE {
-        b.push(format!("If the witness proves it was never counted: `hallpass repair {pass} --drop-torn-tail --preview`."));
+        b.push(format!("If the witness proves it was never counted: `hallpass ledger repair --pass {pass} --drop-torn-tail --preview`."));
     } else if open_end && line > 1 && what == CUT_SHORT {
-        b.push(format!("If the witness proves it was never counted: `hallpass repair {pass} --drop-torn-tail --preview` (or `--restore-final-newline`)."));
+        b.push(format!("If the witness proves it was never counted: `hallpass ledger repair --pass {pass} --drop-torn-tail --preview` (or `--restore-final-newline`)."));
     } else {
         // `Next:` restores a backup already.
         b.push("Do not edit lines by hand.".to_owned());
@@ -207,10 +206,10 @@ fn corrupt(
         return b;
     }
     b.push(if read_only {
-        "Else restore the ledger from a backup (`hallpass compare-backups` finds the good copy).".to_owned()
+        "Else restore the ledger from a backup (`hallpass ledger backups` finds the good copy).".to_owned()
     } else {
         format!(
-            "Else restore a backup (`hallpass compare-backups`); last resort: move it aside and adopt; {}",
+            "Else restore a backup (`hallpass ledger backups`); last resort: move it aside and adopt; {}",
             lower_first(&LastResort::MoveAside.receipts(None))
         )
     });
@@ -465,8 +464,8 @@ fn first_command(text: &str) -> Option<String> {
 }
 
 /// What a step advises, as one key per command in backticks: the program,
-/// its subcommand and its flags, without paths or values (`hallpass adopt
-/// --preview`). Two steps with the same key give the same advice.
+/// its subcommand (with a noun's verb) and its flags, without `--pass`,
+/// paths or values (`hallpass ledger adopt --preview`). Two steps with the same key give the same advice.
 pub fn command_keys(text: &str) -> Vec<String> {
     text.split('`')
         .skip(1)
@@ -483,8 +482,15 @@ pub fn command_keys(text: &str) -> Vec<String> {
             {
                 key.push(' ');
                 key.push_str(sub);
+                // A noun's verb is part of the command: `hallpass ledger adopt`.
+                if ["pass", "ledger", "audit", "archive"].contains(&sub)
+                    && let Some(verb) = words.next()
+                {
+                    key.push(' ');
+                    key.push_str(verb);
+                }
             }
-            for flag in words.filter(|w| w.starts_with("--")) {
+            for flag in words.filter(|w| w.starts_with("--") && *w != "--pass") {
                 key.push(' ');
                 key.push_str(flag);
             }
@@ -614,8 +620,10 @@ mod tests {
     #[test]
     fn keys_ignore_paths_and_values() {
         assert_eq!(
-            command_keys("run `hallpass adopt a.toml --reason \"x\" --token T` or `mv a b`"),
-            ["hallpass adopt --reason --token", "mv"]
+            command_keys(
+                "run `hallpass ledger adopt --pass a.toml --reason \"x\" --token T` or `mv a b`"
+            ),
+            ["hallpass ledger adopt --reason --token", "mv"]
         );
         assert_eq!(
             command_keys("`--drop-torn-tail` removes"),
@@ -634,15 +642,15 @@ mod tests {
     fn a_long_message_keeps_the_fact_and_other_commands() {
         let long = "x ".repeat(200);
         let text = format!(
-            "the fact. {long}. Run `hallpass doctor p`. Or `hallpass repair p --preview`. Or `hallpass adopt p`."
+            "the fact. {long}. Run `hallpass doctor --pass p`. Or `hallpass ledger repair --pass p --preview`. Or `hallpass ledger adopt --pass p`."
         );
-        let s = select(&[text], Some("run `hallpass doctor p`"));
+        let s = select(&[text], Some("run `hallpass doctor --pass p`"));
         assert_eq!(
             s.bullets,
             [
                 "the fact.",
-                "Or `hallpass repair p --preview`.",
-                "Or `hallpass adopt p`."
+                "Or `hallpass ledger repair --pass p --preview`.",
+                "Or `hallpass ledger adopt --pass p`."
             ]
         );
         assert!(s.dropped);
@@ -651,15 +659,18 @@ mod tests {
     #[test]
     fn repeats_are_dropped() {
         let lines = [
-            "fact. Restore from a backup: `hallpass compare-backups` shows it. Do not edit."
+            "fact. Restore from a backup: `hallpass ledger backups` shows it. Do not edit."
                 .to_owned(),
-            "Other fact. Use `hallpass repair p --x`. Again `hallpass repair q --x`. The end."
+            "Other fact. Use `hallpass ledger repair --pass p --x`. Again `hallpass ledger repair --pass q --x`. The end."
                 .to_owned(),
         ];
-        let given = "Add each copy: `hallpass compare-backups p l`. Do not edit.";
+        let given = "Add each copy: `hallpass ledger backups --pass p l`. Do not edit.";
         assert_eq!(
             without_repeats(&lines, given),
-            ["fact.", "Other fact. Use `hallpass repair p --x`. The end."]
+            [
+                "fact.",
+                "Other fact. Use `hallpass ledger repair --pass p --x`. The end."
+            ]
         );
     }
 
@@ -669,7 +680,7 @@ mod tests {
         let text = format!(
             "the fact. {long}. Or `hallpass a p`. Or `hallpass b p`. Or `hallpass c p`. If it was moved on purpose, do not adopt here."
         );
-        let s = select(&[text], Some("run `hallpass doctor p`"));
+        let s = select(&[text], Some("run `hallpass doctor --pass p`"));
         assert_eq!(s.bullets.len(), BULLETS, "{:?}", s.bullets);
         assert!(s.bullets.iter().any(|b| b.contains("do not adopt")));
     }
@@ -678,10 +689,10 @@ mod tests {
     fn a_dependent_sentence_is_dropped_with_its_head() {
         let long = "x ".repeat(200);
         let text = format!("the fact. {long}. Run `hallpass a p`: {long}. If it refuses, use b.");
-        let s = select(&[text], Some("run `hallpass doctor p`"));
+        let s = select(&[text], Some("run `hallpass doctor --pass p`"));
         assert_eq!(s.bullets, ["the fact."]);
         let text = "the fact. Run `hallpass a p`. If it refuses, use b. Then c. Or `hallpass d p`.";
-        let s = select(&[text.to_owned()], Some("run `hallpass doctor p`"));
+        let s = select(&[text.to_owned()], Some("run `hallpass doctor --pass p`"));
         // The group of three does not fit beside the fact: it goes whole.
         assert_eq!(s.bullets, ["the fact.", "Or `hallpass d p`."]);
     }

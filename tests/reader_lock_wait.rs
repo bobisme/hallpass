@@ -56,9 +56,9 @@ impl Case {
         fs::create_dir(case.path("archive")).expect("archive");
         fs::set_permissions(case.path("archive"), fs::Permissions::from_mode(0o700))
             .expect("chmod archive");
-        let spent = case.run(&["spend", "p.toml", "calls", "--to", TARGET]);
+        let spent = case.run(&["spend", "--pass", "p.toml", "calls", "--to", TARGET]);
         assert_eq!(spent.status.code(), Some(0), "{}", text(&spent));
-        let checkpoint = case.run(&["checkpoint", "p.toml"]);
+        let checkpoint = case.run(&["ledger", "checkpoint", "--pass", "p.toml"]);
         assert_eq!(checkpoint.status.code(), Some(0), "{}", text(&checkpoint));
         fs::write(case.path("checkpoint.json"), &checkpoint.stdout).expect("checkpoint");
         let manifest = serde_json::json!({
@@ -152,25 +152,69 @@ fn json(out: &Output) -> Value {
 /// One command of each kind that takes the ledger lock, with valid inputs.
 fn locking_commands() -> Vec<Vec<&'static str>> {
     vec![
-        vec!["permits", "p.toml", "--to", TARGET],
-        vec!["status", "p.toml"],
-        vec!["ledger", "p.toml"],
-        vec!["capacity", "p.toml", "calls"],
-        vec!["rehearse", "p.toml", "scenario.toml"],
-        vec!["spend", "p.toml", "calls"],
-        vec!["spend", "p.toml", "calls", "--dry-run"],
-        vec!["spend", "p.toml", "--charge", "calls=1", "--dry-run"],
-        vec!["receipt", "p.toml", "--caller-ref", "run-1"],
-        vec!["audit-receipts", "p.toml", "archive"],
-        vec!["audit-charges", "p.toml", "archive"],
-        vec!["reconcile", "p.toml", "manifest.json"],
-        vec!["compare-backups", "p.toml", "p.toml.ledger"],
-        vec!["checkpoint", "p.toml"],
-        vec!["verify-checkpoint", "p.toml.ledger", "checkpoint.json"],
-        vec!["adopt", "p.toml", "--preview"],
-        vec!["adopt", "p.toml", "--reason", "restored from backup"],
+        vec!["permits", "--pass", "p.toml", "--to", TARGET],
+        vec!["status", "--pass", "p.toml"],
+        vec!["ledger", "show", "--pass", "p.toml"],
+        vec!["pass", "capacity", "--pass", "p.toml", "calls"],
+        vec!["pass", "rehearse", "--pass", "p.toml", "scenario.toml"],
+        vec!["spend", "--pass", "p.toml", "calls"],
+        vec!["spend", "--pass", "p.toml", "calls", "--dry-run"],
         vec![
-            "reconcile-references",
+            "spend",
+            "--pass",
+            "p.toml",
+            "--charge",
+            "calls=1",
+            "--dry-run",
+        ],
+        vec![
+            "ledger",
+            "receipt",
+            "--pass",
+            "p.toml",
+            "--caller-ref",
+            "run-1",
+        ],
+        vec![
+            "audit",
+            "receipts",
+            "--pass",
+            "p.toml",
+            "--archive",
+            "archive",
+        ],
+        vec![
+            "audit",
+            "charges",
+            "--pass",
+            "p.toml",
+            "--archive",
+            "archive",
+        ],
+        vec!["audit", "manifest", "--pass", "p.toml", "manifest.json"],
+        vec!["ledger", "backups", "--pass", "p.toml", "p.toml.ledger"],
+        vec!["ledger", "checkpoint", "--pass", "p.toml"],
+        vec![
+            "ledger",
+            "verify",
+            "--pass",
+            "p.toml",
+            "--checkpoint",
+            "checkpoint.json",
+        ],
+        vec!["ledger", "adopt", "--pass", "p.toml", "--preview"],
+        vec![
+            "ledger",
+            "adopt",
+            "--pass",
+            "p.toml",
+            "--reason",
+            "restored from backup",
+        ],
+        vec![
+            "ledger",
+            "references",
+            "--pass",
             "p.toml",
             "--adoption",
             "1",
@@ -179,7 +223,15 @@ fn locking_commands() -> Vec<Vec<&'static str>> {
             "--reason",
             "every reference in the run journal",
         ],
-        vec!["diff", "p.toml", "q.toml", "--budget-impact"],
+        vec![
+            "pass",
+            "diff",
+            "--pass",
+            "q.toml",
+            "--against",
+            "p.toml",
+            "--budget-impact",
+        ],
     ]
 }
 
@@ -264,7 +316,7 @@ fn waits_notices_and_times_out(case: &Case, command: &[&str]) {
 fn a_preflight_waits_then_times_out() {
     let case = Case::new();
     let _held = case.hold();
-    waits_notices_and_times_out(&case, &["permits", "p.toml", "--to", TARGET]);
+    waits_notices_and_times_out(&case, &["permits", "--pass", "p.toml", "--to", TARGET]);
 }
 
 #[test]
@@ -272,8 +324,8 @@ fn status_and_ledger_wait_then_time_out() {
     let case = Case::new();
     let _held = case.hold();
     std::thread::scope(|scope| {
-        scope.spawn(|| waits_notices_and_times_out(&case, &["status", "p.toml"]));
-        scope.spawn(|| waits_notices_and_times_out(&case, &["ledger", "p.toml"]));
+        scope.spawn(|| waits_notices_and_times_out(&case, &["status", "--pass", "p.toml"]));
+        scope.spawn(|| waits_notices_and_times_out(&case, &["ledger", "show", "--pass", "p.toml"]));
     });
 }
 
@@ -281,14 +333,34 @@ fn status_and_ledger_wait_then_time_out() {
 fn a_receipt_lookup_waits_then_times_out() {
     let case = Case::new();
     let _held = case.hold();
-    waits_notices_and_times_out(&case, &["receipt", "p.toml", "--caller-ref", "run-1"]);
+    waits_notices_and_times_out(
+        &case,
+        &[
+            "ledger",
+            "receipt",
+            "--pass",
+            "p.toml",
+            "--caller-ref",
+            "run-1",
+        ],
+    );
 }
 
 #[test]
 fn an_audit_waits_then_times_out() {
     let case = Case::new();
     let _held = case.hold();
-    waits_notices_and_times_out(&case, &["audit-charges", "p.toml", "archive"]);
+    waits_notices_and_times_out(
+        &case,
+        &[
+            "audit",
+            "charges",
+            "--pass",
+            "p.toml",
+            "--archive",
+            "archive",
+        ],
+    );
 }
 
 #[test]
@@ -296,7 +368,7 @@ fn a_reader_without_a_limit_says_it_is_waiting_and_then_reads() {
     let case = Case::new();
     let held = case.hold();
     let child = case
-        .command(&["--json", "status", "p.toml"])
+        .command(&["--json", "status", "--pass", "p.toml"])
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
@@ -318,12 +390,26 @@ fn a_reader_without_a_limit_says_it_is_waiting_and_then_reads() {
 fn without_a_holder_the_output_is_unchanged() {
     let case = Case::new();
     for command in [
-        vec!["permits", "p.toml", "--to", TARGET],
-        vec!["status", "p.toml"],
-        vec!["ledger", "p.toml"],
-        vec!["receipt", "p.toml", "--caller-ref", "run-1"],
-        vec!["audit-charges", "p.toml", "archive"],
-        vec!["checkpoint", "p.toml"],
+        vec!["permits", "--pass", "p.toml", "--to", TARGET],
+        vec!["status", "--pass", "p.toml"],
+        vec!["ledger", "show", "--pass", "p.toml"],
+        vec![
+            "ledger",
+            "receipt",
+            "--pass",
+            "p.toml",
+            "--caller-ref",
+            "run-1",
+        ],
+        vec![
+            "audit",
+            "charges",
+            "--pass",
+            "p.toml",
+            "--archive",
+            "archive",
+        ],
+        vec!["ledger", "checkpoint", "--pass", "p.toml"],
     ] {
         for format in ["text", "json"] {
             let mut plain = vec!["--format", format];
@@ -348,6 +434,7 @@ fn a_dry_run_accepts_a_lock_timeout() {
     let out = case.run(&[
         "--json",
         "spend",
+        "--pass",
         "p.toml",
         "calls",
         "--dry-run",
@@ -361,7 +448,16 @@ fn a_dry_run_accepts_a_lock_timeout() {
 #[test]
 fn only_a_budget_impact_diff_takes_a_lock_timeout() {
     let case = Case::new();
-    let out = case.run(&["diff", "p.toml", "q.toml", "--lock-timeout-ms", "10"]);
+    let out = case.run(&[
+        "pass",
+        "diff",
+        "--pass",
+        "q.toml",
+        "--against",
+        "p.toml",
+        "--lock-timeout-ms",
+        "10",
+    ]);
     assert_eq!(out.status.code(), Some(1), "{}", text(&out));
     assert!(text(&out).contains("--budget-impact"), "{}", text(&out));
 }

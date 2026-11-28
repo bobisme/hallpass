@@ -239,7 +239,7 @@ fn cli_result_is_distinct_from_a_live_spend_and_has_agent_help() {
             serde_json::from_slice::<serde_json::Value>(&out.stdout).expect("json"),
         )
     };
-    let (code, help) = run(&["help", "rehearse"]);
+    let (code, help) = run(&["help", "pass", "rehearse"]);
     assert_eq!(code, 0);
     assert!(
         help["examples"][0]
@@ -248,13 +248,15 @@ fn cli_result_is_distinct_from_a_live_spend_and_has_agent_help() {
             .contains("rehearse")
     );
     let args = [
+        "pass",
         "rehearse",
+        "--pass",
         f.pass.to_str().expect("pass path"),
         f.scenario.to_str().expect("scenario path"),
     ];
     let (code, report) = run(&args);
     assert_eq!(code, 2);
-    assert_eq!(report["command"], "rehearse");
+    assert_eq!(report["command"], "pass rehearse");
     assert_eq!(report["result"], "simulation-refused");
     assert_eq!(report["steps"][1]["balances"][1]["remaining"], 20);
     assert_eq!(report["stopped_at"], "third");

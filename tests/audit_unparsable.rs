@@ -135,7 +135,11 @@ impl Env {
     /// wrote it. Returns the digests of `old` and of the revision in use.
     fn spent_under(&self, old: &str) -> (Digest, Digest) {
         self.write("p.toml", pass().as_bytes());
-        let (code, out, err) = self.run("state", "json", &["archive", "p.toml", "arch"]);
+        let (code, out, err) = self.run(
+            "state",
+            "json",
+            &["pass", "archive", "--pass", "p.toml", "--archive", "arch"],
+        );
         assert_eq!(code, 0, "{out}{err}");
         let current = Digest::of(pass().as_bytes());
         self.spend();
@@ -176,7 +180,7 @@ fn an_archived_revision_that_breaks_a_newer_rule_is_a_gap_not_an_error() {
     let (old, current) = env.spent_under(&bidi());
     // This hallpass refuses those bytes as a pass.
     env.write("old.toml", bidi().as_bytes());
-    let (code, out, err) = env.run("state", "text", &["check", "old.toml"]);
+    let (code, out, err) = env.run("state", "text", &["check", "--pass", "old.toml"]);
     assert_eq!(code, 1, "{out}{err}");
     assert!(err.contains("U+202E"), "{err}");
 
@@ -194,8 +198,18 @@ fn an_archived_revision_that_breaks_a_newer_rule_is_a_gap_not_an_error() {
         }],
         "digests_truncated": false,
     });
-    for command in ["audit-receipts", "audit-charges"] {
-        let audit = env.json(&[command, "p.toml", "arch"], 2);
+    for command in ["audit receipts", "audit charges"] {
+        let audit = env.json(
+            &[
+                "audit",
+                &command["audit ".len()..],
+                "--pass",
+                "p.toml",
+                "--archive",
+                "arch",
+            ],
+            2,
+        );
         assert_eq!(audit["result"], "incomplete", "{command}: {audit}");
         assert_eq!(
             audit["gaps"]["revision-unparsable"], unparsable,
@@ -213,7 +227,17 @@ fn an_archived_revision_that_breaks_a_newer_rule_is_a_gap_not_an_error() {
         assert_eq!(rows[0]["provenance"], "unsigned", "{command}");
         assert_eq!(rows[1]["digest"], current.to_string(), "{command}");
 
-        let text = env.text(&[command, "p.toml", "arch"], 2);
+        let text = env.text(
+            &[
+                "audit",
+                &command["audit ".len()..],
+                "--pass",
+                "p.toml",
+                "--archive",
+                "arch",
+            ],
+            2,
+        );
         for expected in [
             "Gap revision-unparsable 1: decided under a revision that was archived before a pass rule it breaks, so this hallpass cannot replay it; never edit archived bytes, which record what the work was decided under: re-run the audit with the hallpass version that recorded the work, or accept the gap. Sequences [1]\n".to_owned(),
             format!("  {old} 1 line(s). Sequences [1]\n    This hallpass finds 1 problem(s) in it:\n    - (file): {FINDING}\n"),
@@ -222,11 +246,17 @@ fn an_archived_revision_that_breaks_a_newer_rule_is_a_gap_not_an_error() {
         }
         assert_no_edit_advice(&text);
     }
-    let receipts = env.json(&["audit-receipts", "p.toml", "arch"], 2);
+    let receipts = env.json(
+        &["audit", "receipts", "--pass", "p.toml", "--archive", "arch"],
+        2,
+    );
     assert_eq!(receipts["corroborated"]["count"], 1, "{receipts}");
     assert_eq!(receipts["corroborated"]["details"][0]["seq"], 2);
     assert_eq!(receipts["mismatches"]["count"], 0);
-    let charges = env.json(&["audit-charges", "p.toml", "arch"], 2);
+    let charges = env.json(
+        &["audit", "charges", "--pass", "p.toml", "--archive", "arch"],
+        2,
+    );
     assert_eq!(charges["checked_debits"], 1, "{charges}");
     assert_eq!(charges["mismatches"]["count"], 0);
 }
@@ -239,7 +269,10 @@ fn many_problems_show_the_first_four_and_count_the_rest() {
         let _ = writeln!(text, "# note {i} \u{202e}");
     }
     let (old, _) = env.spent_under(&text);
-    let audit = env.json(&["audit-charges", "p.toml", "arch"], 2);
+    let audit = env.json(
+        &["audit", "charges", "--pass", "p.toml", "--archive", "arch"],
+        2,
+    );
     let row = &audit["gaps"]["revision-unparsable"]["digests"][0];
     assert_eq!(row["digest"], old.to_string(), "{audit}");
     assert_eq!(row["problem_count"], 6, "{audit}");
@@ -252,7 +285,10 @@ fn many_problems_show_the_first_four_and_count_the_rest() {
             .starts_with("line 23, column 10 holds"),
         "{audit}"
     );
-    let text = env.text(&["audit-charges", "p.toml", "arch"], 2);
+    let text = env.text(
+        &["audit", "charges", "--pass", "p.toml", "--archive", "arch"],
+        2,
+    );
     assert!(
         text.contains("This hallpass finds 6 problem(s) in it:\n"),
         "{text}"
@@ -273,8 +309,18 @@ fn archived_bytes_that_do_not_match_their_digest_are_still_an_error() {
         &format!("arch/{old}"),
         bidi().replace("note", "nope").as_bytes(),
     );
-    for command in ["audit-receipts", "audit-charges"] {
-        let error = env.json(&[command, "p.toml", "arch"], 1);
+    for command in ["audit receipts", "audit charges"] {
+        let error = env.json(
+            &[
+                "audit",
+                &command["audit ".len()..],
+                "--pass",
+                "p.toml",
+                "--archive",
+                "arch",
+            ],
+            1,
+        );
         let message = error["error"]["message"].as_str().expect("message");
         assert!(message.contains("does not match its digest"), "{error}");
     }
@@ -285,14 +331,34 @@ fn an_unparsable_revision_of_another_pass_is_still_an_error() {
     let env = Env::new();
     let other = bidi().replace("id = \"review-example\"", "id = \"other\u{2066}\"");
     env.spent_under(&other);
-    for command in ["audit-receipts", "audit-charges"] {
-        let error = env.json(&[command, "p.toml", "arch"], 1);
+    for command in ["audit receipts", "audit charges"] {
+        let error = env.json(
+            &[
+                "audit",
+                &command["audit ".len()..],
+                "--pass",
+                "p.toml",
+                "--archive",
+                "arch",
+            ],
+            1,
+        );
         let message = error["error"]["message"].as_str().expect("message");
         assert!(
             message.contains("belongs to pass \"other\\u{2066}\", expected review-example"),
             "{error}"
         );
-        let text = env.text(&[command, "p.toml", "arch"], 1);
+        let text = env.text(
+            &[
+                "audit",
+                &command["audit ".len()..],
+                "--pass",
+                "p.toml",
+                "--archive",
+                "arch",
+            ],
+            1,
+        );
         assert!(!text.contains('\u{2066}'), "{text}");
     }
 }
@@ -387,6 +453,7 @@ fn the_signature_of_an_unparsable_revision_is_still_verified() {
 /// added. Without `--principal`, the revisions line says that no revision
 /// is verified for a principal named, instead of reading as fully verified.
 #[test]
+#[allow(clippy::too_many_lines)]
 fn a_signed_unparsable_revision_audits_with_ssh_keygen() {
     if !have_ssh_keygen() {
         return;
@@ -422,7 +489,7 @@ fn a_signed_unparsable_revision_audits_with_ssh_keygen() {
             file,
         ]);
         let signature = fs::read(env.path(&format!("{file}.sig"))).expect("signature");
-        // As an older verify-approval --archive recorded it.
+        // As an older pass verify --archive recorded it.
         archive_verified_signature(
             &env.path("arch"),
             digest,
@@ -435,8 +502,19 @@ fn a_signed_unparsable_revision_audits_with_ssh_keygen() {
 
     let unpinned = ["--allowed-signers", "trust"];
     let pinned = ["--allowed-signers", "trust", "--principal", OWNER];
-    for command in ["audit-receipts", "audit-charges"] {
-        let all = [&[command, "p.toml", "arch"][..], &pinned[..]].concat();
+    for command in ["audit receipts", "audit charges"] {
+        let all = [
+            &[
+                "audit",
+                &command["audit ".len()..],
+                "--pass",
+                "p.toml",
+                "--archive",
+                "arch",
+            ][..],
+            &pinned[..],
+        ]
+        .concat();
         let audit = env.json(&all, 2);
         assert_eq!(audit["result"], "incomplete", "{command}: {audit}");
         let gaps: Vec<&String> = audit["gaps"].as_object().expect("gaps").keys().collect();
@@ -451,7 +529,18 @@ fn a_signed_unparsable_revision_audits_with_ssh_keygen() {
         );
         assert_no_edit_advice(&text);
 
-        let all = [&[command, "p.toml", "arch"][..], &unpinned[..]].concat();
+        let all = [
+            &[
+                "audit",
+                &command["audit ".len()..],
+                "--pass",
+                "p.toml",
+                "--archive",
+                "arch",
+            ][..],
+            &unpinned[..],
+        ]
+        .concat();
         let audit = env.json(&all, 2);
         let gaps: Vec<&String> = audit["gaps"].as_object().expect("gaps").keys().collect();
         assert_eq!(
@@ -467,7 +556,10 @@ fn a_signed_unparsable_revision_audits_with_ssh_keygen() {
         );
     }
     // Without --allowed-signers nothing is verified, and the line is as it was.
-    let text = env.text(&["audit-charges", "p.toml", "arch"], 2);
+    let text = env.text(
+        &["audit", "charges", "--pass", "p.toml", "--archive", "arch"],
+        2,
+    );
     assert!(
         text.contains("Revisions used 2, 2 without a verified signature\n"),
         "{text}"

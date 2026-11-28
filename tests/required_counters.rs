@@ -154,8 +154,8 @@ fn cli_reports_missing_costs_and_reviews_the_rule() {
     };
     let path = file.to_str().expect("utf8 path");
     for args in [
-        vec!["spend", path, "requests", "--dry-run"],
-        vec!["spend", path, "--charge", "requests=1"],
+        vec!["spend", "--pass", path, "requests", "--dry-run"],
+        vec!["spend", "--pass", path, "--charge", "requests=1"],
     ] {
         let (code, response) = cli(&args);
         assert_eq!(code, 2);
@@ -165,11 +165,19 @@ fn cli_reports_missing_costs_and_reviews_the_rule() {
     fs::write(&old, METERED.replace(RULE, "")).expect("legacy");
     fs::set_permissions(&old, fs::Permissions::from_mode(0o600)).expect("mode");
     assert_eq!(
-        cli(&["status", path]).1["required_counters"],
+        cli(&["status", "--pass", path]).1["required_counters"],
         serde_json::json!(["bytes", "requests"])
     );
     assert!(
-        cli(&["diff", old.to_str().expect("path"), path]).1["changes"]
+        cli(&[
+            "pass",
+            "diff",
+            "--pass",
+            path,
+            "--against",
+            old.to_str().expect("path")
+        ])
+        .1["changes"]
             .as_array()
             .expect("changes")
             .iter()
@@ -196,7 +204,13 @@ fn check_shows_required_counters_in_text_and_json() {
 
     let check = |file: &std::path::Path, format: &str| {
         let output = std::process::Command::new(env!("CARGO_BIN_EXE_hallpass"))
-            .args(["--format", format, "check", file.to_str().expect("path")])
+            .args([
+                "--format",
+                format,
+                "check",
+                "--pass",
+                file.to_str().expect("path"),
+            ])
             .env("HALLPASS_UNSAFE_TEST_CLOCK", "2026-11-20T09:00:00Z")
             .env("HOME", dir.path())
             .env("XDG_STATE_HOME", dir.path().join("state"))

@@ -142,14 +142,14 @@ fn a_read_only_state_directory_is_not_a_chmod() {
     let case = Case::new();
     let script = format!(
         r#"{SETUP}
-$H spend p.toml calls $T >/dev/null || exit 1
+$H spend --pass p.toml calls $T >/dev/null || exit 1
 mount --bind st st || exit 77
 mount -o remount,ro,bind st || exit 77
-echo "== spend"; $H spend p.toml calls $T
-echo "== doctor"; $H doctor p.toml; echo "exit $?"
-echo "== json"; $H --json doctor p.toml
+echo "== spend"; $H spend --pass p.toml calls $T
+echo "== doctor"; $H doctor --pass p.toml; echo "exit $?"
+echo "== json"; $H --json doctor --pass p.toml
 umount st
-echo "== after"; $H doctor p.toml; echo "exit $?"
+echo "== after"; $H doctor --pass p.toml; echo "exit $?"
 "#
     );
     let Some(shown) = in_namespace(&case, &script) else {
@@ -186,8 +186,8 @@ fn a_read_only_ledger_directory_is_not_a_chmod() {
 mkdir -p ld; cp p.toml ld/p.toml; chmod 600 ld/p.toml; touch -d '1 hour ago' ld/p.toml
 mount --bind ld ld || exit 77
 mount -o remount,ro,bind ld || exit 77
-echo "== spend"; $H spend ld/p.toml calls $T
-echo "== doctor"; $H doctor ld/p.toml; echo "exit $?"
+echo "== spend"; $H spend --pass ld/p.toml calls $T
+echo "== doctor"; $H doctor --pass ld/p.toml; echo "exit $?"
 "#
     );
     let Some(shown) = in_namespace(&case, &script) else {
@@ -217,15 +217,15 @@ fn no_free_inodes_is_not_a_full_disk() {
     let script = format!(
         r#"{SETUP}
 mount -t tmpfs -o size=4m,nr_inodes=16 tmpfs st || exit 77
-$H spend p.toml calls $T >/dev/null || exit 1
+$H spend --pass p.toml calls $T >/dev/null || exit 1
 i=0; while touch st/f$i 2>/dev/null; do i=$((i+1)); done
-echo "== spend"; $H spend p.toml calls $T
-echo "== json spend"; $H --json spend p.toml calls $T
-echo "== doctor"; $H doctor p.toml; echo "exit $?"
-echo "== verbose"; $H --verbose doctor p.toml
+echo "== spend"; $H spend --pass p.toml calls $T
+echo "== json spend"; $H --json spend --pass p.toml calls $T
+echo "== doctor"; $H doctor --pass p.toml; echo "exit $?"
+echo "== verbose"; $H --verbose doctor --pass p.toml
 echo "== left"; ls -A st/hallpass
 rm -f st/f*
-echo "== after"; $H doctor p.toml; echo "exit $?"
+echo "== after"; $H doctor --pass p.toml; echo "exit $?"
 "#
     );
     let Some(shown) = in_namespace(&case, &script) else {
@@ -234,7 +234,7 @@ echo "== after"; $H doctor p.toml; echo "exit $?"
     let spend = section(&shown, "spend");
     assert!(spend.contains("witness-unavailable"), "{shown}");
     assert!(spend.contains("no free inodes"), "{shown}");
-    assert!(spend.contains("hallpass doctor p.toml"), "{shown}");
+    assert!(spend.contains("hallpass doctor --pass p.toml"), "{shown}");
     assert!(!spend.contains("the disk is full"), "{shown}");
     assert!(spend.len() <= 600, "{} chars: {spend}", spend.len());
     let json = section(&shown, "json spend");
@@ -269,10 +269,10 @@ fn no_free_inodes_beside_a_ledger_needs_action() {
 mkdir -p lf
 mount -t tmpfs -o size=4m,nr_inodes=16 tmpfs lf || exit 77
 cp p.toml lf/p.toml; chmod 600 lf/p.toml; touch -d '1 hour ago' lf/p.toml
-$H spend lf/p.toml calls $T >/dev/null || exit 1
+$H spend --pass lf/p.toml calls $T >/dev/null || exit 1
 i=0; while touch lf/f$i 2>/dev/null; do i=$((i+1)); done
-echo "== doctor"; $H doctor lf/p.toml; echo "exit $?"
-echo "== spend"; $H spend lf/p.toml calls $T; echo "exit $?"
+echo "== doctor"; $H doctor --pass lf/p.toml; echo "exit $?"
+echo "== spend"; $H spend --pass lf/p.toml calls $T; echo "exit $?"
 "#
     );
     let Some(shown) = in_namespace(&case, &script) else {
@@ -293,7 +293,7 @@ fn the_doctor_probe_leaves_no_file() {
         .expect("list")
         .map(|e| e.expect("entry").file_name())
         .collect();
-    let out = case.run(&["doctor", "p.toml"]);
+    let out = case.run(&["doctor", "--pass", "p.toml"]);
     assert_eq!(out.status.code(), Some(0), "{}", both(&out));
     let after: Vec<_> = fs::read_dir(case.dir.path())
         .expect("list")

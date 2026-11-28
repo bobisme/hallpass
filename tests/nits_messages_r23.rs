@@ -124,12 +124,12 @@ fn a_clock_warning_keeps_the_fraction_of_a_second() {
     // before the window opens: the warning names the later time in full.
     let (code, text) = case.run(
         "2026-11-20T16:59:59Z",
-        &["spend", "p.toml", "calls", "--to", TARGET],
+        &["spend", "--pass", "p.toml", "calls", "--to", TARGET],
     );
     assert_eq!(code, 0, "{text}");
     let (_, text) = case.run(
         "2026-11-20T07:59:59.999Z",
-        &["permits", "p.toml", "--to", TARGET],
+        &["permits", "--pass", "p.toml", "--to", TARGET],
     );
     assert!(
         text.contains(
@@ -148,12 +148,12 @@ fn a_whole_second_clock_warning_keeps_plain_times() {
     let case = Case::new();
     let (code, text) = case.run(
         "2026-11-20T16:59:59Z",
-        &["spend", "p.toml", "calls", "--to", TARGET],
+        &["spend", "--pass", "p.toml", "calls", "--to", TARGET],
     );
     assert_eq!(code, 0, "{text}");
     let (_, text) = case.run(
         "2026-11-20T07:59:59Z",
-        &["permits", "p.toml", "--to", TARGET],
+        &["permits", "--pass", "p.toml", "--to", TARGET],
     );
     assert!(
         text.contains("the decision clock (2026-11-20T07:59:59Z) precedes 2026-11-20T16:59:59Z"),
@@ -181,7 +181,10 @@ fn a_directory_with_a_wrong_mode_is_called_a_directory() {
     let archive = case.path("arch");
     fs::create_dir(&archive).expect("archive dir");
     fs::set_permissions(&archive, fs::Permissions::from_mode(0o755)).expect("chmod");
-    let (code, text) = case.run(NOW, &["archive", "p.toml", "arch"]);
+    let (code, text) = case.run(
+        NOW,
+        &["pass", "archive", "--pass", "p.toml", "--archive", "arch"],
+    );
     assert_ne!(code, 0, "{text}");
     assert!(text.contains("the directory has mode 0755"), "{text}");
     assert!(!text.contains("the file has mode 0755"), "{text}");
@@ -192,7 +195,7 @@ fn a_file_with_a_wrong_mode_is_still_called_a_file() {
     let case = Case::new();
     fs::set_permissions(case.path("p.toml"), fs::Permissions::from_mode(0o666)).expect("chmod");
     Case::backdate(&case.path("p.toml"));
-    let (code, text) = case.run(NOW, &["permits", "p.toml", "--to", TARGET]);
+    let (code, text) = case.run(NOW, &["permits", "--pass", "p.toml", "--to", TARGET]);
     assert_ne!(code, 0, "{text}");
     assert!(text.contains("the file has mode 0666"), "{text}");
     assert!(!text.contains("the directory has mode"), "{text}");
@@ -240,7 +243,7 @@ fn a_fifo_pass_is_refused_with_pass_advice_on_the_command_line() {
     let fifo = case.path("fifo.toml");
     let made = Command::new("mkfifo").arg(&fifo).status().expect("mkfifo");
     assert!(made.success());
-    let (code, text) = case.run(NOW, &["--verbose", "check", "fifo.toml"]);
+    let (code, text) = case.run(NOW, &["--verbose", "check", "--pass", "fifo.toml"]);
     assert_ne!(code, 0, "{text}");
     assert!(text.contains("not-regular-file"), "{text}");
     assert!(
@@ -254,7 +257,7 @@ fn a_fifo_pass_is_refused_with_pass_advice_on_the_command_line() {
 fn a_counted_torn_tail_gives_the_same_steps_in_message_and_next_step() {
     let case = Case::new();
     for _ in 0..5 {
-        let (code, text) = case.run(NOW, &["spend", "p.toml", "calls", "--to", TARGET]);
+        let (code, text) = case.run(NOW, &["spend", "--pass", "p.toml", "calls", "--to", TARGET]);
         assert_eq!(code, 0, "{text}");
     }
     // Cut the last line short: the witness counted it, so no repair applies.
@@ -263,17 +266,22 @@ fn a_counted_torn_tail_gives_the_same_steps_in_message_and_next_step() {
     fs::write(&ledger, &bytes[..bytes.len() - 20]).expect("cut");
     Case::backdate(&ledger);
 
-    let report = case.json(&["--json", "doctor", "p.toml"]);
+    let report = case.json(&["--json", "doctor", "--pass", "p.toml"]);
     let message = report["message"].as_str().expect("message");
     let next = report["next_step"].as_str().expect("next_step");
     // The last resort keeps the complete lines (bn-r5m6): remove the
     // counted line with --counted, then adopt the ledger in place.
     for text in [message, next] {
         assert!(
-            text.contains("`hallpass repair p.toml --drop-torn-tail --counted --preview`"),
+            text.contains(
+                "`hallpass ledger repair --pass p.toml --drop-torn-tail --counted --preview`"
+            ),
             "{text}"
         );
-        assert!(text.contains("`hallpass adopt p.toml --preview`"), "{text}");
+        assert!(
+            text.contains("`hallpass ledger adopt --pass p.toml --preview`"),
+            "{text}"
+        );
     }
 }
 
@@ -281,7 +289,7 @@ fn a_counted_torn_tail_gives_the_same_steps_in_message_and_next_step() {
 fn a_copy_with_no_witness_states_the_two_budgets_caveat_and_the_stop() {
     let case = Case::new();
     for _ in 0..2 {
-        let (code, text) = case.run(NOW, &["spend", "p.toml", "calls", "--to", TARGET]);
+        let (code, text) = case.run(NOW, &["spend", "--pass", "p.toml", "calls", "--to", TARGET]);
         assert_eq!(code, 0, "{text}");
     }
     // Copy the pass and its ledger to a second state directory: no witness.
@@ -302,6 +310,7 @@ fn a_copy_with_no_witness_states_the_two_budgets_caveat_and_the_stop() {
         &[
             "--verbose",
             "spend",
+            "--pass",
             "copy/p.toml",
             "calls",
             "--to",
@@ -325,6 +334,8 @@ fn a_copy_with_no_witness_states_the_two_budgets_caveat_and_the_stop() {
         "{text}"
     );
     let stop = text.find("do not adopt or spend here").expect("stop");
-    let adopt = text.find("hallpass adopt copy/p.toml").expect("adopt");
+    let adopt = text
+        .find("hallpass ledger adopt --pass copy/p.toml")
+        .expect("adopt");
     assert!(adopt < stop, "the stop follows the adopt step: {text}");
 }

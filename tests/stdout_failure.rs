@@ -87,7 +87,7 @@ const SPEND: [&str; 9] = [
     "--caller-ref",
     "run-1",
     "--require-new-ref",
-    "--",
+    "--pass",
     "PASS",
 ];
 
@@ -113,7 +113,14 @@ fn a_recorded_spend_with_an_unwritable_reply_says_so_and_exits_1() {
             "{stderr}"
         );
         let found = Command::new(BIN)
-            .args(["receipt", &pass, "--caller-ref", "run-1"])
+            .args([
+                "ledger",
+                "receipt",
+                "--pass",
+                &pass,
+                "--caller-ref",
+                "run-1",
+            ])
             .env("XDG_STATE_HOME", dir.path().join("state"))
             .output()
             .expect("receipt");
@@ -126,8 +133,8 @@ fn read_only_commands_never_panic_on_a_closed_pipe_or_a_full_device() {
     let (dir, pass) = setup();
     for args in [
         vec!["help", "--json"],
-        vec!["--json", "status", pass.as_str()],
-        vec!["--json", "check", pass.as_str()],
+        vec!["--json", "status", "--pass", pass.as_str()],
+        vec!["--json", "check", "--pass", pass.as_str()],
     ] {
         let (code, stderr) = run(dir.path(), &args, true);
         assert!(!stderr.contains("panicked"), "{args:?}: {stderr}");

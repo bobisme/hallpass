@@ -86,6 +86,7 @@ fn name_error_shows_one_backslash_in_text() {
     let file = case.pass(BASE);
     let out = case.run(&[
         "permits",
+        "--pass",
         file.to_str().expect("utf8 path"),
         "--to",
         "192.0.2.10:443/tcp",
@@ -108,6 +109,7 @@ fn name_error_has_one_backslash_in_json_message() {
         "--format",
         "json",
         "permits",
+        "--pass",
         file.to_str().expect("utf8 path"),
         "--to",
         "192.0.2.10:443/tcp",
@@ -128,7 +130,7 @@ fn escape_refusal_shows_single_backslashes_in_text() {
     let bs = '\\';
     let escaped = format!("address = \"1{bs}u002e{bs}u002e{bs}u002e\"");
     let file = case.pass(&BASE.replace(r#"address = "192.0.2.10""#, &escaped));
-    let out = case.run(&["check", file.to_str().expect("utf8 path")]);
+    let out = case.run(&["check", "--pass", file.to_str().expect("utf8 path")]);
     let text = all_text(&out);
     assert!(
         text.contains(r#"Only \" and \\ are accepted"#),
@@ -143,6 +145,7 @@ fn query_host_name_gets_query_advice() {
     let file = case.pass(BASE);
     let out = case.run(&[
         "permits",
+        "--pass",
         file.to_str().expect("utf8 path"),
         "--to",
         "localhost:8080/tcp",
@@ -164,7 +167,7 @@ fn pass_host_name_gets_names_and_hostname_advice() {
         r#"address = "192.0.2.10""#,
         r#"address = "app.example.com""#,
     ));
-    let out = case.run(&["check", file.to_str().expect("utf8 path")]);
+    let out = case.run(&["check", "--pass", file.to_str().expect("utf8 path")]);
     let text = all_text(&out);
     assert!(text.contains("names = ["), "message: {text}");
     assert!(text.contains("`hostname`"), "message: {text}");
@@ -177,7 +180,7 @@ fn duplicate_label_is_reported_with_other_destination_problems() {
     let second = "[[destination]]\nlabel = \"a\"\nnetwork = \"10.0.0.0/7\"\nprotocol = \"tcp\"\nports = 443\n\n[ceilings]";
     let text = BASE.replace("[ceilings]", second);
     let file = case.pass(&text);
-    let out = case.run(&["check", file.to_str().expect("utf8 path")]);
+    let out = case.run(&["check", "--pass", file.to_str().expect("utf8 path")]);
     let shown = all_text(&out);
     assert!(
         shown.contains("destination[2].label") && shown.contains("labels must be unique"),

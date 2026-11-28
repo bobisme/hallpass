@@ -26,12 +26,22 @@ fn run(revision: &str) -> (i32, Value, String) {
         if json {
             cmd.arg("--json");
         }
-        cmd.args(["diff", "old", "new", "--containment", "--at", AT])
-            .current_dir(tmp.path())
-            .env("HOME", tmp.path())
-            .env("XDG_STATE_HOME", tmp.path().join("state"))
-            .output()
-            .expect("run")
+        cmd.args([
+            "pass",
+            "diff",
+            "--pass",
+            "new",
+            "--against",
+            "old",
+            "--containment",
+            "--at",
+            AT,
+        ])
+        .current_dir(tmp.path())
+        .env("HOME", tmp.path())
+        .env("XDG_STATE_HOME", tmp.path().join("state"))
+        .output()
+        .expect("run")
     };
     let j = go(true);
     let t = go(false);
@@ -94,7 +104,18 @@ fn a_removed_ceiling_narrows() {
     write(tmp.path(), "old", &old);
     write(tmp.path(), "new", BASE);
     let out = Command::new(env!("CARGO_BIN_EXE_hallpass"))
-        .args(["--json", "diff", "old", "new", "--containment", "--at", AT])
+        .args([
+            "--json",
+            "pass",
+            "diff",
+            "--pass",
+            "new",
+            "--against",
+            "old",
+            "--containment",
+            "--at",
+            AT,
+        ])
         .current_dir(tmp.path())
         .env("HOME", tmp.path())
         .env("XDG_STATE_HOME", tmp.path().join("state"))
@@ -126,7 +147,18 @@ fn a_dropped_require_target_is_widened() {
     write(tmp.path(), "old", &old);
     write(tmp.path(), "new", BASE);
     let out = Command::new(env!("CARGO_BIN_EXE_hallpass"))
-        .args(["--json", "diff", "old", "new", "--containment", "--at", AT])
+        .args([
+            "--json",
+            "pass",
+            "diff",
+            "--pass",
+            "new",
+            "--against",
+            "old",
+            "--containment",
+            "--at",
+            AT,
+        ])
         .current_dir(tmp.path())
         .env("HOME", tmp.path())
         .env("XDG_STATE_HOME", tmp.path().join("state"))
@@ -152,7 +184,18 @@ fn an_un_revoke_is_widened() {
     write(tmp.path(), "old", &old);
     write(tmp.path(), "new", BASE);
     let out = Command::new(env!("CARGO_BIN_EXE_hallpass"))
-        .args(["--json", "diff", "old", "new", "--containment", "--at", AT])
+        .args([
+            "--json",
+            "pass",
+            "diff",
+            "--pass",
+            "new",
+            "--against",
+            "old",
+            "--containment",
+            "--at",
+            AT,
+        ])
         .current_dir(tmp.path())
         .env("HOME", tmp.path())
         .env("XDG_STATE_HOME", tmp.path().join("state"))

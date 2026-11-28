@@ -1,5 +1,5 @@
 //! A failed ledger append is rolled back (`ledger-append-failed`, nothing
-//! recorded), and `hallpass repair --drop-torn-tail` removes a last line cut
+//! recorded), and `hallpass ledger repair --drop-torn-tail` removes a last line cut
 //! short, only when the witness proves it was never counted (bn-2pi).
 
 use std::fs;
@@ -87,15 +87,30 @@ impl Case {
     }
 
     fn spend(&self) -> (i32, Value) {
-        self.json(&["spend", "p.toml", "calls"])
+        self.json(&["spend", "--pass", "p.toml", "calls"])
     }
 
     fn preview(&self) -> (i32, Value) {
-        self.json(&["repair", "p.toml", "--drop-torn-tail", "--preview"])
+        self.json(&[
+            "ledger",
+            "repair",
+            "--pass",
+            "p.toml",
+            "--drop-torn-tail",
+            "--preview",
+        ])
     }
 
     fn repair(&self, token: &str) -> (i32, Value) {
-        self.json(&["repair", "p.toml", "--drop-torn-tail", "--token", token])
+        self.json(&[
+            "ledger",
+            "repair",
+            "--pass",
+            "p.toml",
+            "--drop-torn-tail",
+            "--token",
+            token,
+        ])
     }
 
     /// Three spends, so the ledger has a header and lines 1 to 3, and the
@@ -156,6 +171,7 @@ fn a_spend_that_hits_the_file_size_limit_leaves_the_ledger_as_it_was() {
             BIN,
             "--json",
             "spend",
+            "--pass",
             "p.toml",
             "calls",
             "--note",
@@ -183,13 +199,13 @@ fn a_torn_last_line_is_removed_and_kept_beside_the_ledger() {
     assert_eq!(rc, 1);
     assert_eq!(v["error"]["code"], "ledger-corrupt");
     assert!(
-        message(&v).contains("hallpass repair") && message(&v).contains("--drop-torn-tail"),
+        message(&v).contains("hallpass ledger repair") && message(&v).contains("--drop-torn-tail"),
         "{v}"
     );
 
     let (rc, preview) = case.preview();
     assert_eq!(rc, 0, "{preview}");
-    assert_eq!(preview["command"], "repair");
+    assert_eq!(preview["command"], "ledger repair");
     assert_eq!(preview["result"], "preview");
     assert_eq!(preview["seq"], 3);
     assert_eq!(preview["witness_seq"], 3);
@@ -240,7 +256,7 @@ fn a_torn_line_with_a_sequence_the_witness_saw_is_refused() {
     assert!(m.contains("has sequence 2"), "{m}");
     assert!(m.contains("must have sequence 4"), "{m}");
     assert!(m.contains("Nothing was changed"), "{m}");
-    assert!(m.contains("compare-backups"), "{m}");
+    assert!(m.contains("ledger backups"), "{m}");
     assert_eq!(fs::read(case.ledger()).expect("ledger"), torn);
 }
 
@@ -274,7 +290,7 @@ fn a_complete_but_invalid_last_line_is_refused() {
         m.contains("ends with a line end, so it is not cut short"),
         "{m}"
     );
-    assert!(m.contains("hallpass status p.toml"), "{m}");
+    assert!(m.contains("hallpass status --pass p.toml"), "{m}");
     assert_eq!(fs::read(case.ledger()).expect("ledger"), damaged);
     // Also with a well-formed token: the repair checks everything again.
     let (rc, v) = case.repair(&format!("tail1:sha256:{}", "0".repeat(64)));
@@ -296,7 +312,7 @@ fn damage_before_the_torn_line_is_refused() {
     assert_eq!(rc, 1, "{v}");
     let m = message(&v);
     assert!(m.contains("before its cut-short last line"), "{m}");
-    assert!(m.contains("compare-backups"), "{m}");
+    assert!(m.contains("ledger backups"), "{m}");
 }
 
 #[test]
@@ -330,8 +346,8 @@ fn no_witness_and_a_stale_or_malformed_token_are_refused() {
 fn repair_needs_the_flag_and_a_preview_or_token() {
     let case = Case::new();
     for args in [
-        &["repair", "p.toml", "--preview"][..],
-        &["repair", "p.toml", "--drop-torn-tail"][..],
+        &["ledger", "repair", "--pass", "p.toml", "--preview"][..],
+        &["ledger", "repair", "--pass", "p.toml", "--drop-torn-tail"][..],
     ] {
         let (rc, v) = case.json(args);
         assert_eq!(rc, 1, "{v}");

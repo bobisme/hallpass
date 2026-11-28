@@ -103,7 +103,7 @@ impl Fixture {
         self.path(&format!("arch/{digest}.sig"))
     }
 
-    /// `audit-charges` or `audit-receipts` as JSON, so that the two compare
+    /// `audit charges` or `audit receipts` as JSON, so that the two compare
     /// the same way.
     fn audit(&self, charges: bool, reverify: Reverify<'_>) -> Result<serde_json::Value, Error> {
         let loaded = hallpass::load(&self.path("p.toml")).expect("pass");
@@ -333,6 +333,7 @@ mod cli {
             let reply = self.json(
                 &[
                     "spend",
+                    "--pass",
                     "p.toml",
                     "--charge",
                     "requests=1",
@@ -365,7 +366,9 @@ mod cli {
             ]);
             let reply = self.json(
                 &[
-                    "verify-approval",
+                    "pass",
+                    "verify",
+                    "--pass",
                     "p.toml",
                     "--signature",
                     "p.toml.sig",
@@ -467,11 +470,14 @@ exit $status
 ",
             sig = sig.display()
         ));
-        for command in ["audit-receipts", "audit-charges"] {
+        for command in ["audit receipts", "audit charges"] {
             let audit = env.json(
                 &[
-                    command,
+                    "audit",
+                    &command["audit ".len()..],
+                    "--pass",
                     "p.toml",
+                    "--archive",
                     "arch",
                     "--allowed-signers",
                     "trust",
@@ -504,10 +510,12 @@ exit $status
             assert_eq!(fs::read(&sig).expect("signature"), signature);
         }
 
-        // verify-approval verifies copies too, and records what it verified.
+        // pass verify verifies copies too, and records what it verified.
         let reply = env.json(
             &[
-                "verify-approval",
+                "pass",
+                "verify",
+                "--pass",
                 "p.toml",
                 "--signature",
                 &format!("arch/{digest}.sig"),
@@ -535,16 +543,19 @@ exit $status
         env.signed(false);
         // The shim spends on the same pass while the audit waits for it.
         env.shim(&format!(
-            "{FIND_INPUTS}\"$SHIM_HALLPASS\" --format json spend p.toml --charge requests=1 --to '{WEB}' --record-target --lock-timeout-ms 2000 > \"$SHIM_LOG/spend\" 2>&1
+            "{FIND_INPUTS}\"$SHIM_HALLPASS\" --format json spend --pass p.toml --charge requests=1 --to '{WEB}' --record-target --lock-timeout-ms 2000 > \"$SHIM_LOG/spend\" 2>&1
 printf '%s\\n' $? >> \"$SHIM_LOG/spends\"
 exec \"$SHIM_REAL\" \"$@\"
 "
         ));
-        for (command, lines) in [("audit-receipts", 2), ("audit-charges", 3)] {
+        for (command, lines) in [("audit receipts", 2), ("audit charges", 3)] {
             let audit = env.json(
                 &[
-                    command,
+                    "audit",
+                    &command["audit ".len()..],
+                    "--pass",
                     "p.toml",
+                    "--archive",
                     "arch",
                     "--allowed-signers",
                     "trust",

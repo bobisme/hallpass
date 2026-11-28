@@ -1,7 +1,7 @@
 #![cfg(feature = "cli")]
-//! bn-3cie: the reference caller's `handoff` asks `hallpass reconcile` in
+//! bn-3cie: the reference caller's `handoff` asks `hallpass audit manifest` in
 //! manifests of at most 1,024 rows, so a journal with more units works; and
-//! `compare-backups --ancestry` groups the copies behind the witness too,
+//! `ledger backups --ancestry` groups the copies behind the witness too,
 //! so a fork and the newest backup do not look alike.
 
 use std::{
@@ -26,7 +26,7 @@ impl Run {
         let run = Self {
             root: tempfile::tempdir().expect("directory"),
         };
-        for dir in ["archive", "home"] {
+        for dir in ["pass", "archive", "--pass", "home"] {
             fs::create_dir(run.path(dir)).expect("directory");
             fs::set_permissions(run.path(dir), fs::Permissions::from_mode(0o700)).expect("mode");
         }
@@ -167,7 +167,7 @@ fn handoff_judges_more_units_than_one_manifest_holds() {
 fn ancestry_among_shorter_copies_shows_branches_and_the_newest() {
     let run = Run::new(20);
     let spend = |state: &str, dir: &str| {
-        let (code, out) = run.hallpass(state, &["spend", "--to", TO, "--", dir, "calls"]);
+        let (code, out) = run.hallpass(state, &["spend", "--to", TO, "--pass", dir, "--", "calls"]);
         assert_eq!(code, 0, "{out}");
     };
     let state = "home/state";
@@ -196,14 +196,16 @@ fn ancestry_among_shorter_copies_shows_branches_and_the_newest() {
             String::from_utf8_lossy(&out.stdout).into_owned(),
         )
     };
-    let (_, preview) = other(&["--json", "adopt", "p.toml", "--preview"]);
+    let (_, preview) = other(&["--json", "ledger", "adopt", "--pass", "p.toml", "--preview"]);
     let token = serde_json::from_str::<Value>(&preview).expect("JSON")["token"]
         .as_str()
         .expect("token")
         .to_owned();
-    let (code, out) = other(&["adopt", "p.toml", "--reason", "fork", "--token", &token]);
+    let (code, out) = other(&[
+        "ledger", "adopt", "--pass", "p.toml", "--reason", "fork", "--token", &token,
+    ]);
     assert_eq!(code, Some(0), "{out}");
-    let (code, out) = other(&["spend", "--to", TO, "--", "p.toml", "calls"]);
+    let (code, out) = other(&["spend", "--to", TO, "--pass", "p.toml", "--", "calls"]);
     assert_eq!(code, Some(0), "{out}");
     fs::copy(run.path("other/p.toml.ledger"), run.path("b-fork.ledger")).expect("fork");
     spend(state, "p.toml");
@@ -213,7 +215,9 @@ fn ancestry_among_shorter_copies_shows_branches_and_the_newest() {
     fs::remove_file(&ledger).expect("lose the ledger");
 
     let args = [
-        "compare-backups",
+        "ledger",
+        "backups",
+        "--pass",
         "p.toml",
         "b-old.ledger",
         "b-fork.ledger",

@@ -144,6 +144,7 @@ impl Env {
         let (code, value, _) = self.run(
             &[
                 "spend",
+                "--pass",
                 "p.toml",
                 "requests",
                 "--to",
@@ -252,12 +253,20 @@ fn a_test_clock_debit_is_refused_on_a_live_ledger() {
     }
     // A preview says the same, and so does every other writer.
     let (code, preview, _) = env.run(
-        &["spend", "p.toml", "requests", "--to", TARGET, "--dry-run"],
+        &[
+            "spend",
+            "--pass",
+            "p.toml",
+            "requests",
+            "--to",
+            TARGET,
+            "--dry-run",
+        ],
         Some(&clock),
     );
     assert_eq!(code, 1, "{preview}");
     assert_eq!(preview["error"]["code"], "ledger-clock-mix", "{preview}");
-    let (code, scalar, _) = env.run(&["spend", "p.toml", "requests"], Some(&clock));
+    let (code, scalar, _) = env.run(&["spend", "--pass", "p.toml", "requests"], Some(&clock));
     assert_eq!(
         (code, &scalar["error"]["code"]),
         (1, &"ledger-clock-mix".into())
@@ -270,10 +279,19 @@ fn a_test_clock_debit_is_refused_on_a_live_ledger() {
     .expect("reference list");
     fs::set_permissions(&list, fs::Permissions::from_mode(0o600)).expect("private");
     for args in [
-        &["adopt", "p.toml", "--preview"][..],
-        &["adopt", "p.toml", "--reason", "rehearsal"],
+        &["ledger", "adopt", "--pass", "p.toml", "--preview"][..],
         &[
-            "reconcile-references",
+            "ledger",
+            "adopt",
+            "--pass",
+            "p.toml",
+            "--reason",
+            "rehearsal",
+        ],
+        &[
+            "ledger",
+            "references",
+            "--pass",
             "p.toml",
             "--adoption",
             "1",
@@ -367,17 +385,27 @@ fn ledger_receipt_and_audits_show_the_marker() {
     let clock = ahead();
     assert_eq!(env.spend("rehearsal-1", Some(&clock)).0, 0);
 
-    let (code, ledger, _) = env.run(&["ledger", "p.toml"], None);
+    let (code, ledger, _) = env.run(&["ledger", "show", "--pass", "p.toml"], None);
     assert_eq!(code, 0, "{ledger}");
     assert_eq!(ledger["test_clock_from"], 1, "{ledger}");
     assert_eq!(ledger["entries"][0]["test_clock"], true, "{ledger}");
-    let text = env.text(&["ledger", "p.toml"]);
+    let text = env.text(&["ledger", "show", "--pass", "p.toml"]);
     assert!(
         text.contains("REHEARSAL: from entry 1, this ledger was recorded under a test clock"),
         "{text}"
     );
 
-    let (code, receipt, _) = env.run(&["receipt", "p.toml", "--caller-ref", "rehearsal-1"], None);
+    let (code, receipt, _) = env.run(
+        &[
+            "ledger",
+            "receipt",
+            "--pass",
+            "p.toml",
+            "--caller-ref",
+            "rehearsal-1",
+        ],
+        None,
+    );
     assert_eq!(code, 0, "{receipt}");
     assert_eq!(receipt["matches"][0]["test_clock"], true, "{receipt}");
     assert!(
@@ -390,7 +418,14 @@ fn ledger_receipt_and_audits_show_the_marker() {
                 .is_some_and(|w| w.contains("recorded under a test clock"))),
         "{receipt}"
     );
-    let text = env.text(&["receipt", "p.toml", "--caller-ref", "rehearsal-1"]);
+    let text = env.text(&[
+        "ledger",
+        "receipt",
+        "--pass",
+        "p.toml",
+        "--caller-ref",
+        "rehearsal-1",
+    ]);
     assert!(text.contains("  TEST CLOCK\n"), "{text}");
 
     // Every signature verifies for the owner and every target replays, but
@@ -399,14 +434,31 @@ fn ledger_receipt_and_audits_show_the_marker() {
         assert_eq!(result, "incomplete");
         assert_eq!(gaps, ["entry-in-future", "test-clock-entry"]);
     }
-    for command in ["audit-receipts", "audit-charges"] {
-        let (code, audit, _) = env.run(&[command, "p.toml", "arch"], None);
+    for command in ["audit receipts", "audit charges"] {
+        let (code, audit, _) = env.run(
+            &[
+                "audit",
+                &command["audit ".len()..],
+                "--pass",
+                "p.toml",
+                "--archive",
+                "arch",
+            ],
+            None,
+        );
         assert_eq!(code, 2, "{audit}");
         assert_eq!(
             audit["gaps"]["test-clock-entry"]["sequences"],
             serde_json::json!([1])
         );
-        let text = env.text(&[command, "p.toml", "arch"]);
+        let text = env.text(&[
+            "audit",
+            &command["audit ".len()..],
+            "--pass",
+            "p.toml",
+            "--archive",
+            "arch",
+        ]);
         assert!(
             text.contains("Gap test-clock-entry 1: the line was recorded under a test clock"),
             "{text}"
@@ -476,7 +528,7 @@ fn the_marker_is_true_or_absent() {
         format!("{}\n{edited}\n", lines[0]),
     )
     .expect("edit");
-    let (code, reply, _) = env.run(&["ledger", "p.toml"], None);
+    let (code, reply, _) = env.run(&["ledger", "show", "--pass", "p.toml"], None);
     assert_eq!(code, 1, "{reply}");
     assert_eq!(reply["error"]["code"], "ledger-corrupt", "{reply}");
     assert_eq!(reply["error"]["line"], 2, "{reply}");
@@ -499,6 +551,6 @@ fn a_release_build_never_writes_the_marker() {
     assert_eq!(code, 0, "{reply}");
     assert_eq!(reply["test_clock"], false);
     assert!(!env.ledger().contains("test_clock"));
-    let (_, ledger, _) = env.run(&["ledger", "p.toml"], None);
+    let (_, ledger, _) = env.run(&["ledger", "show", "--pass", "p.toml"], None);
     assert!(ledger["test_clock_from"].is_null(), "{ledger}");
 }

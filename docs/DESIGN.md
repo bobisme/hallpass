@@ -228,7 +228,7 @@ tool that pinned the old digest, which is the point.
   variation selectors, the Hangul fillers) or a space other than the
   ASCII space (the no-break, em and ideographic spaces, which look like a
   plain space). New caller references and reasons follow the same rule,
-  and so do pass text fields and `approval-id`. A pass file refuses them
+  and so do pass text fields and `pass id`. A pass file refuses them
   anywhere, comments included, with every control character but a tab
   and a line end: the owner approves every byte. The tables are written by
   hand from Unicode 16.0, with no dependency, and a test pins them to
@@ -321,7 +321,7 @@ witness catches them.
 - **A ledger without a witness** (a pass brought from another machine or
   user, or a ledger from 0.1) that has entries is refused as
   `ledger-unwitnessed` by every spend, `permits` and `capacity`, until
-  `hallpass adopt` records its arrival in the ledger. Until 0.2 a plain
+  `hallpass ledger adopt` records its arrival in the ledger. Until 0.2 a plain
   spend recorded a witness with only a warning; that let one unguarded
   spend on an old copy lift the reference guard, so the copy became a
   second budget with no trace of its arrival (bn-2t02). A legitimate move
@@ -334,7 +334,7 @@ witness catches them.
   and `adopt` checks the ledger against the copy and carries what it
   records beyond the ledger. The copy is not synced: it only adds a
   refusal, and a missing or damaged copy gives the arrival above.
-- **Adoption** (`hallpass adopt FILE --reason TEXT`, with `--token` from
+- **Adoption** (`hallpass ledger adopt --pass FILE --reason TEXT`, with `--token` from
   `--preview` when it carries totals or may lose lines) is the one way past
   `ledger-missing` and `ledger-changed`. It writes an `adopt` line into the
   chain with the reason, the pass digest and the witness's previous record,
@@ -419,7 +419,7 @@ witness catches them.
   so an unpinned spend would run under an older, wider approval. The same
   user can unlink the pass and ledger or take the lock file. So a directory
   that any user can write, without the sticky bit, fails closed: `spend`,
-  `adopt` and `reconcile-references` are refused (`shared-directory`, fix
+  `adopt` and `ledger references` are refused (`shared-directory`, fix
   `chmod o-w DIR` or `chmod +t DIR`) and the read-only commands warn. This
   is a compatibility change. A directory only the group can write is a
   warning, not a refusal: team directories under umask 002 are common, and
@@ -504,7 +504,7 @@ No locking crate: the standard library has file locks.
   across the two histories. This is an ordinary accident, not a cheat, but
   hallpass cannot see it from the files on this machine. Keep a periodic
   `checkpoint` outside the machine's backup and snapshot set, and run
-  `verify-checkpoint` after any restore (see "After a restore" in
+  `ledger verify` after any restore (see "After a restore" in
   EVIDENCE.md). A checkpoint inside the same snapshot rolls back with the
   rest and proves nothing.
 - **One witness per user and machine.** A pass used from two machines or
@@ -702,7 +702,7 @@ it, and with the same notice after about 2 seconds. Readers do not wait for
 one another, only for a writer. The library's reads have no request to
 carry the limit, so `with_lock_wait` keeps it in a thread-local scope for
 the duration of the call. Each wait takes the time it waited from that one
-budget, so a command that takes several locks (`compare-backups`) waits no
+budget, so a command that takes several locks (`ledger backups`) waits no
 longer in total than its limit.
 
 Latency of one CLI `spend`, with 8 writer processes each making 50 spends
@@ -734,7 +734,7 @@ fair path.
 
 **Batch with `--n`.** The cost depends on the number of lines, not on the
 amounts. A caller that counts every request at a high rate should spend once
-per group: `hallpass spend PASS requests --n 50` (or `--charge requests=50
+per group: `hallpass spend --pass PASS requests --n 50` (or `--charge requests=50
 --charge bytes=N`) immediately before the first send of the group records one
 line for the group. A recorded spend is final, so a group that stops early
 still counts its unsent part. Batching can count more than was sent, never

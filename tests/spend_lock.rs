@@ -41,7 +41,7 @@ impl Fixture {
 
     fn command(&self) -> Command {
         let mut cmd = Command::new(env!("CARGO_BIN_EXE_hallpass"));
-        cmd.args(["--json", "spend"])
+        cmd.args(["--json", "spend", "--pass"])
             .arg(&self.pass)
             .env("HOME", self.dir.path())
             .env("XDG_STATE_HOME", self.dir.path().join("state"))

@@ -7,7 +7,7 @@
 //! and, after a command it names, that command's `advice` entry of type
 //! `last-resort`. It supplies only what a caller holds: a reason, the token
 //! a preview prints, and, for the reconciliation, the caller references of
-//! its own run record and the adoption sequence `hallpass ledger` gives.
+//! its own run record and the adoption sequence `hallpass ledger show` gives.
 
 #![cfg(feature = "cli")]
 
@@ -71,6 +71,7 @@ impl Case {
         for reference in REFS {
             let (rc, out) = case.json(&[
                 "spend",
+                "--pass",
                 "c/p.toml",
                 "calls",
                 "--to",
@@ -162,11 +163,11 @@ fn run(case: &Case, argv: &[String], log: &mut Vec<String>) {
         assert!(status.success(), "{argv:?} failed; steps: {log:#?}");
         return;
     }
-    if strs.first() == Some(&"reconcile-references") {
+    if strs.starts_with(&["ledger", "references"]) {
         // The caller's part: doctor names the command with the adoption
         // filled in; the caller writes REFERENCES.json from its run record
         // and gives the reason.
-        let (_, ledger) = case.json(&["ledger", "c/p.toml"]);
+        let (_, ledger) = case.json(&["ledger", "show", "--pass", "c/p.toml"]);
         let adoption = ledger["unreconciled_adoption"].to_string();
         let at = |flag: &str| strs[strs.iter().position(|a| *a == flag).expect(flag) + 1];
         assert_eq!(at("--adoption"), adoption, "doctor names the adoption");
@@ -178,7 +179,7 @@ fn run(case: &Case, argv: &[String], log: &mut Vec<String>) {
         call[reason] = "every reference of the run record";
         let (rc, out) = case.json(&call);
         assert_eq!(rc, 0, "{out}; steps: {log:#?}");
-        log.push("reconcile-references (caller's list)".to_owned());
+        log.push("ledger references (caller's list)".to_owned());
         return;
     }
     if let Some(at) = strs.iter().position(|w| *w == "--preview") {
@@ -188,7 +189,7 @@ fn run(case: &Case, argv: &[String], log: &mut Vec<String>) {
         let mut apply: Vec<&str> = strs.clone();
         apply.remove(at);
         apply.extend(["--token", &token]);
-        if strs[0] == "adopt" {
+        if strs.starts_with(&["ledger", "adopt"]) {
             apply.extend(["--reason", "no backup copy exists"]);
         }
         let (rc, out) = case.json(&apply);
@@ -205,7 +206,7 @@ fn run(case: &Case, argv: &[String], log: &mut Vec<String>) {
 fn follow(case: &Case) -> Vec<String> {
     let mut log = Vec::new();
     for _ in 0..8 {
-        let (rc, reply) = case.json(&["doctor", "c/p.toml"]);
+        let (rc, reply) = case.json(&["doctor", "--pass", "c/p.toml"]);
         if reply["result"] == "healthy" {
             assert_eq!(rc, 0, "{reply}");
             return log;
@@ -224,11 +225,12 @@ fn follow(case: &Case) -> Vec<String> {
 /// of the run record is still refused as a duplicate, and a new one goes
 /// ahead under `--require-new-ref`.
 fn assert_recovered(case: &Case) {
-    let (_, status) = case.json(&["status", "c/p.toml"]);
+    let (_, status) = case.json(&["status", "--pass", "c/p.toml"]);
     assert_eq!(status["counters"][0]["spent"], 3, "{status}");
     let guarded = |reference: &str| {
         case.json(&[
             "spend",
+            "--pass",
             "c/p.toml",
             "calls",
             "--to",
@@ -266,24 +268,31 @@ fn edit(path: &Path, from: &str, to: &str, nth_line: Option<usize>) {
     fs::write(path, edited).expect("write");
 }
 
-/// The step doctor names first, and that compare-backups ends the loop
+/// The step doctor names first, and that ledger backups ends the loop
 /// with the last resort for the ledger beside the pass: the adoption in
 /// place for a changed ledger, which verifies as a chain (bn-aao7), and the
 /// move aside for a damaged one.
 fn assert_loop_through_last_resort(case: &Case, problem: &str) {
-    let (_, reply) = case.json(&["doctor", "c/p.toml"]);
+    let (_, reply) = case.json(&["doctor", "--pass", "c/p.toml"]);
     assert_eq!(reply["problem"], problem, "{reply}");
     assert_eq!(
         words(&reply["next"]),
-        ["hallpass", "compare-backups", "c/p.toml", "c/p.toml.ledger"]
+        [
+            "hallpass",
+            "ledger",
+            "backups",
+            "--pass",
+            "c/p.toml",
+            "c/p.toml.ledger"
+        ]
     );
     let steps = follow(case);
     if problem == "ledger-changed" {
         assert_eq!(
             steps[..2],
             [
-                "hallpass compare-backups c/p.toml c/p.toml.ledger",
-                "hallpass adopt c/p.toml --preview",
+                "hallpass ledger backups --pass c/p.toml c/p.toml.ledger",
+                "hallpass ledger adopt --pass c/p.toml --preview",
             ],
             "{steps:#?}"
         );
@@ -292,9 +301,9 @@ fn assert_loop_through_last_resort(case: &Case, problem: &str) {
         assert_eq!(
             steps[..3],
             [
-                "hallpass compare-backups c/p.toml c/p.toml.ledger",
+                "hallpass ledger backups --pass c/p.toml c/p.toml.ledger",
                 "mv -n c/p.toml.ledger c/p.toml.ledger.damaged",
-                "hallpass adopt c/p.toml --preview",
+                "hallpass ledger adopt --pass c/p.toml --preview",
             ],
             "{steps:#?}"
         );
@@ -332,7 +341,7 @@ fn an_edited_entry_with_no_backup_reaches_healthy() {
 }
 
 /// The advice ends the loop only when no copy given holds the witnessed
-/// line: with a backup that does, compare-backups gives no last resort.
+/// line: with a backup that does, ledger backups gives no last resort.
 #[test]
 fn a_backup_that_holds_the_witnessed_line_gets_no_last_resort() {
     let case = Case::spent();
@@ -341,7 +350,9 @@ fn a_backup_that_holds_the_witnessed_line_gets_no_last_resort() {
     let kept: String = text.split_inclusive('\n').take(3).collect();
     fs::write(case.ledger(), kept).expect("truncate");
     let (rc, reply) = case.json(&[
-        "compare-backups",
+        "ledger",
+        "backups",
+        "--pass",
         "c/p.toml",
         "c/p.toml.ledger",
         "backup.ledger",
@@ -350,7 +361,9 @@ fn a_backup_that_holds_the_witnessed_line_gets_no_last_resort() {
     assert_eq!(last_resort(&reply), None, "{reply}");
     // An unreadable candidate may be the good copy: no last resort either.
     let (_, reply) = case.json(&[
-        "compare-backups",
+        "ledger",
+        "backups",
+        "--pass",
         "c/p.toml",
         "c/p.toml.ledger",
         "missing.ledger",
@@ -360,17 +373,17 @@ fn a_backup_that_holds_the_witnessed_line_gets_no_last_resort() {
 }
 
 /// With another ledger for the pass id where the witness last saw it,
-/// compare-backups never names the move that leads to an adoption.
+/// ledger backups never names the move that leads to an adoption.
 #[test]
 fn another_ledger_in_sight_gets_no_last_resort() {
     let case = Case::spent();
     fs::create_dir(case.path("d")).expect("d");
     fs::copy(case.ledger(), case.path("d/p.toml.ledger")).expect("copy ledger");
     fs::copy(case.path("c/p.toml"), case.path("d/p.toml")).expect("copy pass");
-    let (rc, out) = case.json(&["spend", "d/p.toml", "calls", "--to", TO]);
+    let (rc, out) = case.json(&["spend", "--pass", "d/p.toml", "calls", "--to", TO]);
     assert_eq!(rc, 0, "{out}");
     edit(&case.ledger(), "\"n\":1", "\"n\":0", Some(3));
-    let (_, reply) = case.json(&["compare-backups", "c/p.toml", "c/p.toml.ledger"]);
+    let (_, reply) = case.json(&["ledger", "backups", "--pass", "c/p.toml", "c/p.toml.ledger"]);
     assert_eq!(last_resort(&reply), None, "{reply}");
 }
 
@@ -382,7 +395,7 @@ fn another_ledger_in_sight_gets_no_last_resort() {
 fn an_edited_witness_sequence_blames_the_witness() {
     let case = Case::spent();
     edit(&case.witness(), "\"seq\":3", "\"seq\":2", None);
-    let (rc, out) = case.json(&["spend", "c/p.toml", "calls", "--to", TO]);
+    let (rc, out) = case.json(&["spend", "--pass", "c/p.toml", "calls", "--to", TO]);
     assert_eq!(rc, 1, "{out}");
     assert_eq!(out["error"]["code"], "witness-unavailable", "{out}");
     let message = out["error"]["message"].as_str().expect("message");
@@ -393,19 +406,22 @@ fn an_edited_witness_sequence_blames_the_witness() {
         "{message}"
     );
     assert!(!message.contains("was edited"), "{message}");
-    let backups = case.text(&["compare-backups", "c/p.toml", "c/p.toml.ledger"]);
+    let backups = case.text(&["ledger", "backups", "--pass", "c/p.toml", "c/p.toml.ledger"]);
     assert!(
         backups.contains("holds the line it names at sequence 3"),
         "{backups}"
     );
-    let (_, reply) = case.json(&["compare-backups", "c/p.toml", "c/p.toml.ledger"]);
+    let (_, reply) = case.json(&["ledger", "backups", "--pass", "c/p.toml", "c/p.toml.ledger"]);
     assert_eq!(last_resort(&reply), None, "{reply}");
     let steps = follow(&case);
     assert!(
         steps[0].starts_with("mv ") && steps[0].ends_with(".witness.damaged"),
         "{steps:#?}"
     );
-    assert_eq!(steps[1], "hallpass adopt c/p.toml --preview", "{steps:#?}");
+    assert_eq!(
+        steps[1], "hallpass ledger adopt --pass c/p.toml --preview",
+        "{steps:#?}"
+    );
     assert_eq!(steps.len(), 2, "{steps:#?}");
     assert_recovered(&case);
 }
@@ -420,6 +436,6 @@ fn a_witness_naming_no_line_of_the_ledger_is_not_blamed() {
     let kept: String = text.split_inclusive('\n').take(3).collect();
     fs::write(case.ledger(), kept).expect("truncate");
     edit(&case.witness(), "\"seq\":3", "\"seq\":2", None);
-    let (_, out) = case.json(&["spend", "c/p.toml", "calls", "--to", TO]);
+    let (_, out) = case.json(&["spend", "--pass", "c/p.toml", "calls", "--to", TO]);
     assert_eq!(out["error"]["code"], "ledger-changed", "{out}");
 }

@@ -1,4 +1,4 @@
-//! `hallpass doctor FILE` (bn-21u): one read-only command that diagnoses a
+//! `hallpass doctor --pass FILE` (bn-21u): one read-only command that diagnoses a
 //! pass, its ledger and its witness, and names the one next step.
 //!
 //! Each case builds a real state with the binary, runs doctor, and checks
@@ -63,7 +63,7 @@ impl Case {
     fn spent(spends: u64) -> Self {
         let case = Self::new();
         for n in 1..=spends {
-            let (rc, out) = case.json(&["spend", "c/p.toml", "calls", "--to", TO]);
+            let (rc, out) = case.json(&["spend", "--pass", "c/p.toml", "calls", "--to", TO]);
             assert_eq!((rc, &out["seq"]), (0, &Value::from(n)), "{out}");
         }
         case
@@ -128,7 +128,7 @@ impl Case {
 
     fn doctor_at(&self, pass: &str, now: &str) -> (i32, Value) {
         let before = tree(self.dir.path());
-        let (rc, reply) = self.json_at(&["doctor", pass], now);
+        let (rc, reply) = self.json_at(&["doctor", "--pass", pass], now);
         assert_eq!(
             tree(self.dir.path()),
             before,
@@ -231,6 +231,7 @@ fn assert_next_spends_succeed(case: &Case, pass: &str, now: &str) {
     );
     let guarded = [
         "spend",
+        "--pass",
         pass,
         "calls",
         "--to",
@@ -245,7 +246,7 @@ fn assert_next_spends_succeed(case: &Case, pass: &str, now: &str) {
         (0, &Value::from("allowed")),
         "guarded: {out}"
     );
-    let (rc, out) = case.json_at(&["spend", pass, "calls", "--to", TO], now);
+    let (rc, out) = case.json_at(&["spend", "--pass", pass, "calls", "--to", TO], now);
     assert_eq!(
         (rc, &out["result"]),
         (0, &Value::from("allowed")),
@@ -257,7 +258,7 @@ fn assert_next_spends_succeed(case: &Case, pass: &str, now: &str) {
 /// append and the witness update does.
 fn spend_with_lost_witness_update(case: &Case, pass: &str) {
     let saved = fs::read(case.witness()).expect("witness");
-    let (rc, out) = case.json(&["spend", pass, "calls", "--to", TO]);
+    let (rc, out) = case.json(&["spend", "--pass", pass, "calls", "--to", TO]);
     assert_eq!(rc, 0, "{out}");
     fs::write(case.witness(), saved).expect("restore witness");
 }
@@ -287,7 +288,7 @@ fn a_healthy_pass_has_nothing_to_do_and_doctor_creates_no_state_directory() {
     assert!(codes(&reply).is_empty(), "{reply}");
 
     let text = case
-        .command(&["doctor", "c/p.toml"], NOW)
+        .command(&["doctor", "--pass", "c/p.toml"], NOW)
         .output()
         .expect("run");
     let stdout = String::from_utf8_lossy(&text.stdout);
@@ -312,14 +313,23 @@ fn a_torn_tail_names_the_repair_preview() {
         next(&reply),
         [
             "hallpass",
+            "ledger",
             "repair",
+            "--pass",
             "c/p.toml",
             "--drop-torn-tail",
-            "--preview"
+            "--preview",
         ]
     );
     // The named step works: the preview accepts the tail.
-    let (rc, preview) = case.json(&["repair", "c/p.toml", "--drop-torn-tail", "--preview"]);
+    let (rc, preview) = case.json(&[
+        "ledger",
+        "repair",
+        "--pass",
+        "c/p.toml",
+        "--drop-torn-tail",
+        "--preview",
+    ]);
     assert_eq!(
         (rc, &preview["result"]),
         (0, &Value::from("preview")),
@@ -341,7 +351,14 @@ fn damage_before_the_last_line_names_compare_backups() {
     );
     assert_eq!(
         next(&reply),
-        ["hallpass", "compare-backups", "c/p.toml", "c/p.toml.ledger"]
+        [
+            "hallpass",
+            "ledger",
+            "backups",
+            "--pass",
+            "c/p.toml",
+            "c/p.toml.ledger"
+        ]
     );
 }
 
@@ -352,7 +369,17 @@ fn a_missing_ledger_names_the_adoption_preview() {
     let (rc, reply) = case.doctor("c/p.toml");
     assert_eq!(rc, 2, "{reply}");
     assert_eq!(reply["problem"], "ledger-missing", "{reply}");
-    assert_eq!(next(&reply), ["hallpass", "adopt", "c/p.toml", "--preview"]);
+    assert_eq!(
+        next(&reply),
+        [
+            "hallpass",
+            "ledger",
+            "adopt",
+            "--pass",
+            "c/p.toml",
+            "--preview"
+        ]
+    );
 }
 
 #[test]
@@ -379,7 +406,15 @@ fn a_second_pass_file_with_the_id_names_a_diff_with_the_live_one() {
     assert_eq!(reply["problem"], "ledger-elsewhere", "{reply}");
     assert_eq!(
         next(&reply),
-        ["hallpass", "diff", &case.real("c/p.toml"), "d/p.toml"]
+        [
+            "hallpass",
+            "pass",
+            "diff",
+            "--pass",
+            "d/p.toml",
+            "--against",
+            &case.real("c/p.toml")
+        ]
     );
 }
 
@@ -387,7 +422,7 @@ fn a_second_pass_file_with_the_id_names_a_diff_with_the_live_one() {
 /// elsewhere: the live ledger is intact, so doctor must not name adopt
 /// (checked in `Case::doctor` for every case). It holds before bn-37e too,
 /// because doctor sends a ledger-missing pass whose last-seen ledger still
-/// exists to compare-backups.
+/// exists to ledger backups.
 #[test]
 fn a_copy_with_a_lagging_witness_is_never_sent_to_adopt() {
     let case = Case::spent(1);
@@ -413,7 +448,15 @@ fn a_copy_with_a_lagging_witness_is_ledger_elsewhere() {
     assert_eq!(reply["problem"], "ledger-elsewhere", "{reply}");
     assert_eq!(
         next(&reply),
-        ["hallpass", "diff", &case.real("c/p.toml"), "d/p.toml"]
+        [
+            "hallpass",
+            "pass",
+            "diff",
+            "--pass",
+            "d/p.toml",
+            "--against",
+            &case.real("c/p.toml")
+        ]
     );
 }
 
@@ -498,7 +541,7 @@ fn an_insecure_pass_and_an_invalid_pass_name_their_fix() {
         (2, &Value::from("invalid-pass")),
         "{reply}"
     );
-    assert_eq!(next(&reply), ["hallpass", "check", "c/p.toml"]);
+    assert_eq!(next(&reply), ["hallpass", "check", "--pass", "c/p.toml"]);
 }
 
 #[test]
@@ -508,15 +551,33 @@ fn an_archive_without_this_revision_needs_action() {
     fs::create_dir(&archive).expect("archive");
     fs::set_permissions(&archive, fs::Permissions::from_mode(0o700)).expect("chmod");
     let before = tree(case.dir.path());
-    let (rc, reply) = case.json(&["doctor", "c/p.toml", "--archive", "archive"]);
+    let (rc, reply) = case.json(&["doctor", "--pass", "c/p.toml", "--archive", "archive"]);
     assert_eq!(tree(case.dir.path()), before);
     assert_eq!(rc, 2, "{reply}");
     assert_eq!(reply["result"], "needs-action", "{reply}");
     assert_eq!(reply["problem"], Value::Null);
-    assert_eq!(next(&reply), ["hallpass", "archive", "c/p.toml", "archive"]);
-    let (rc, _) = case.json(&["archive", "c/p.toml", "archive"]);
+    assert_eq!(
+        next(&reply),
+        [
+            "hallpass",
+            "pass",
+            "archive",
+            "--pass",
+            "c/p.toml",
+            "--archive",
+            "archive"
+        ]
+    );
+    let (rc, _) = case.json(&[
+        "pass",
+        "archive",
+        "--pass",
+        "c/p.toml",
+        "--archive",
+        "archive",
+    ]);
     assert_eq!(rc, 0);
-    let (rc, reply) = case.json(&["doctor", "c/p.toml", "--archive", "archive"]);
+    let (rc, reply) = case.json(&["doctor", "--pass", "c/p.toml", "--archive", "archive"]);
     assert_eq!(
         (rc, &reply["result"]),
         (0, &Value::from("healthy")),
@@ -528,7 +589,7 @@ fn an_archive_without_this_revision_needs_action() {
 #[test]
 fn a_pass_path_that_cannot_be_read_is_doctors_own_error() {
     let case = Case::new();
-    let (rc, reply) = case.json(&["doctor", "c/missing.toml"]);
+    let (rc, reply) = case.json(&["doctor", "--pass", "c/missing.toml"]);
     assert_eq!(rc, 1, "{reply}");
     assert_eq!(reply["result"], "error");
     assert_eq!(reply["error"]["code"], "io");
@@ -556,11 +617,13 @@ fn a_pass_modified_in_the_future_is_a_finding() {
 
 /// The adoption preview's token, then the adoption with it.
 fn adopt(case: &Case, pass: &str) {
-    let (rc, preview) = case.json(&["adopt", pass, "--preview"]);
+    let (rc, preview) = case.json(&["ledger", "adopt", "--pass", pass, "--preview"]);
     assert_eq!(rc, 0, "{preview}");
     let token = preview["token"].as_str().expect("token").to_owned();
     let (rc, out) = case.json(&[
+        "ledger",
         "adopt",
+        "--pass",
         pass,
         "--reason",
         "complete history",
@@ -592,7 +655,17 @@ fn a_ledger_without_a_witness_needs_the_adoption_a_guarded_spend_names() {
     assert_eq!(rc, 2, "{reply}");
     assert_eq!(reply["result"], "blocked", "{reply}");
     assert_eq!(reply["problem"], "ledger-unwitnessed", "{reply}");
-    assert_eq!(next(&reply), ["hallpass", "adopt", "c/p.toml", "--preview"]);
+    assert_eq!(
+        next(&reply),
+        [
+            "hallpass",
+            "ledger",
+            "adopt",
+            "--pass",
+            "c/p.toml",
+            "--preview"
+        ]
+    );
     assert!(
         reply["next_step"]
             .as_str()
@@ -601,6 +674,7 @@ fn a_ledger_without_a_witness_needs_the_adoption_a_guarded_spend_names() {
     );
     let (rc, out) = case.json(&[
         "spend",
+        "--pass",
         "c/p.toml",
         "calls",
         "--to",
@@ -614,7 +688,7 @@ fn a_ledger_without_a_witness_needs_the_adoption_a_guarded_spend_names() {
     assert!(
         out["error"]["message"]
             .as_str()
-            .is_some_and(|m| m.contains("hallpass adopt c/p.toml --preview")),
+            .is_some_and(|m| m.contains("hallpass ledger adopt --pass c/p.toml --preview")),
         "{out}"
     );
     adopt(&case, "c/p.toml");
@@ -635,7 +709,7 @@ fn moving_a_damaged_witness_aside_leads_to_the_adoption() {
     );
     let step = reply["next_step"].as_str().expect("step");
     assert!(
-        step.contains("hallpass adopt c/p.toml --preview"),
+        step.contains("hallpass ledger adopt --pass c/p.toml --preview"),
         "{reply}"
     );
     assert!(!step.contains("next spend records"), "{reply}");
@@ -650,7 +724,11 @@ fn moving_a_damaged_witness_aside_leads_to_the_adoption() {
         (2, &Value::from("witness-unavailable")),
         "{reply}"
     );
-    assert_eq!(next(&reply)[..2], ["hallpass", "adopt"], "{reply}");
+    assert_eq!(
+        next(&reply)[..3],
+        ["hallpass", "ledger", "adopt"],
+        "{reply}"
+    );
     adopt(&case, "c/p.toml");
     assert_healthy(&case, "c/p.toml");
 }
@@ -701,7 +779,7 @@ fn unwritable_state_ledger_and_directory_block_with_the_chmod() {
         let case = Case::spent(spends);
         let path = target(&case);
         chmod(&path, mode);
-        let (rc, out) = case.json(&["spend", "c/p.toml", "calls", "--to", TO]);
+        let (rc, out) = case.json(&["spend", "--pass", "c/p.toml", "calls", "--to", TO]);
         assert_eq!(
             (rc, &out["error"]["code"]),
             (1, &Value::from(problem)),
@@ -731,7 +809,7 @@ fn unwritable_state_ledger_and_directory_block_with_the_chmod() {
 fn a_reached_ceiling_is_never_called_nothing_blocks() {
     let case = Case::new();
     case.pass("c/p.toml", &PASS.replace("calls = 100", "calls = 1"));
-    let (rc, out) = case.json(&["spend", "c/p.toml", "calls", "--to", TO]);
+    let (rc, out) = case.json(&["spend", "--pass", "c/p.toml", "calls", "--to", TO]);
     assert_eq!(rc, 0, "{out}");
     let (rc, reply) = case.doctor("c/p.toml");
     assert_eq!(
@@ -746,7 +824,7 @@ fn a_reached_ceiling_is_never_called_nothing_blocks() {
         "c/p.toml",
         &PASS.replace("calls = 100", "calls = 100\nminutes = 1"),
     );
-    let (rc, out) = case.json(&["spend", "c/p.toml", "minutes", "--to", TO]);
+    let (rc, out) = case.json(&["spend", "--pass", "c/p.toml", "minutes", "--to", TO]);
     assert_eq!(rc, 0, "{out}");
     let (rc, reply) = case.doctor("c/p.toml");
     assert_eq!(
@@ -773,9 +851,9 @@ fn a_copy_spent_from_too_is_ledger_elsewhere_and_names_the_live_pass() {
     fs::create_dir(case.path("d")).expect("d");
     fs::copy(case.path("c/p.toml.ledger"), case.path("d/p.toml.ledger")).expect("copy");
     case.pass("d/p.toml", PASS);
-    let (rc, out) = case.json(&["spend", "d/p.toml", "calls", "--to", TO]);
+    let (rc, out) = case.json(&["spend", "--pass", "d/p.toml", "calls", "--to", TO]);
     assert_eq!(rc, 0, "{out}");
-    let (rc, out) = case.json(&["spend", "c/p.toml", "calls", "--to", TO]);
+    let (rc, out) = case.json(&["spend", "--pass", "c/p.toml", "calls", "--to", TO]);
     assert_eq!(
         (rc, &out["error"]["code"]),
         (1, &Value::from("ledger-elsewhere")),
@@ -789,7 +867,15 @@ fn a_copy_spent_from_too_is_ledger_elsewhere_and_names_the_live_pass() {
     );
     assert_eq!(
         next(&reply),
-        ["hallpass", "diff", &case.real("d/p.toml"), "c/p.toml"]
+        [
+            "hallpass",
+            "pass",
+            "diff",
+            "--pass",
+            "c/p.toml",
+            "--against",
+            &case.real("d/p.toml")
+        ]
     );
 }
 
@@ -812,10 +898,12 @@ fn a_last_line_missing_only_its_newline_names_the_newline_repair() {
         next(&reply),
         [
             "hallpass",
+            "ledger",
             "repair",
+            "--pass",
             "c/p.toml",
             "--restore-final-newline",
-            "--preview"
+            "--preview",
         ]
     );
     let (rc, preview) = case.json(
@@ -827,7 +915,9 @@ fn a_last_line_missing_only_its_newline_names_the_newline_repair() {
     assert_eq!(rc, 0, "{preview}");
     let token = preview["token"].as_str().expect("token").to_owned();
     let (rc, out) = case.json(&[
+        "ledger",
         "repair",
+        "--pass",
         "c/p.toml",
         "--restore-final-newline",
         "--token",
@@ -850,7 +940,7 @@ fn a_state_directory_under_another_users_directory_names_xdg_state_home() {
     let case = Case::new();
     let state = "/hallpass-doctor-test-absent";
     let out = case
-        .command(&["--format", "json", "doctor", "c/p.toml"], NOW)
+        .command(&["--format", "json", "doctor", "--pass", "c/p.toml"], NOW)
         .env("XDG_STATE_HOME", state)
         .output()
         .expect("run");
@@ -883,13 +973,20 @@ fn a_damaged_ledger_with_no_backup_finishes_through_the_last_resort() {
     );
     assert_eq!(
         next(&reply),
-        ["hallpass", "compare-backups", "c/p.toml", "c/p.toml.ledger"]
+        [
+            "hallpass",
+            "ledger",
+            "backups",
+            "--pass",
+            "c/p.toml",
+            "c/p.toml.ledger"
+        ]
     );
     let step = reply["next_step"].as_str().expect("step");
     assert!(step.contains("If no backup copy exists"), "{reply}");
     assert!(step.contains("not in the new chain"), "{reply}");
     assert!(
-        step.contains("`hallpass adopt c/p.toml --reason"),
+        step.contains("`hallpass ledger adopt --pass c/p.toml --reason"),
         "{reply}"
     );
     let mv = step
@@ -907,7 +1004,14 @@ fn a_damaged_ledger_with_no_backup_finishes_through_the_last_resort() {
     );
     assert_eq!(
         next(&reply),
-        ["hallpass", "adopt", "c/p.toml", "--preview"],
+        [
+            "hallpass",
+            "ledger",
+            "adopt",
+            "--pass",
+            "c/p.toml",
+            "--preview"
+        ],
         "{reply}"
     );
     adopt(&case, "c/p.toml");
@@ -918,12 +1022,12 @@ fn a_damaged_ledger_with_no_backup_finishes_through_the_last_resort() {
         (
             rc,
             &reply["result"],
-            next(&reply).get(1).map(String::as_str)
+            next(&reply).get(1..3).map(|w| w.join(" "))
         ),
         (
             2,
             &Value::from("needs-action"),
-            Some("reconcile-references")
+            Some("ledger references".to_owned())
         ),
         "{reply}"
     );
@@ -933,7 +1037,9 @@ fn a_damaged_ledger_with_no_backup_finishes_through_the_last_resort() {
     )
     .expect("references");
     let (rc, out) = case.json(&[
-        "reconcile-references",
+        "ledger",
+        "references",
+        "--pass",
         "c/p.toml",
         "--adoption",
         "1",
@@ -954,7 +1060,7 @@ fn a_damaged_ledger_with_another_ledger_in_sight_never_names_the_adoption() {
     fs::create_dir(case.path("d")).expect("d");
     fs::copy(case.path("c/p.toml.ledger"), case.path("d/p.toml.ledger")).expect("copy");
     case.pass("d/p.toml", PASS);
-    let (rc, out) = case.json(&["spend", "d/p.toml", "calls", "--to", TO]);
+    let (rc, out) = case.json(&["spend", "--pass", "d/p.toml", "calls", "--to", TO]);
     assert_eq!(rc, 0, "{out}");
     let ledger = case.path("c/p.toml.ledger");
     let text = fs::read_to_string(&ledger).expect("ledger");
@@ -962,7 +1068,7 @@ fn a_damaged_ledger_with_another_ledger_in_sight_never_names_the_adoption() {
     let (_, reply) = case.doctor("c/p.toml");
     assert_eq!(reply["problem"], "ledger-corrupt", "{reply}");
     let step = reply["next_step"].as_str().expect("step");
-    assert!(!step.contains("hallpass adopt"), "{reply}");
+    assert!(!step.contains("hallpass ledger adopt"), "{reply}");
 }
 
 /// A writer stopped while it holds the ledger lock does not hold doctor up:
@@ -981,7 +1087,7 @@ fn doctor_bounds_its_own_wait_for_a_held_lock() {
         .expect("hold the lock");
     std::thread::sleep(Duration::from_millis(500));
     let began = std::time::Instant::now();
-    let (rc, reply) = case.json(&["doctor", "c/p.toml"]);
+    let (rc, reply) = case.json(&["doctor", "--pass", "c/p.toml"]);
     let waited = began.elapsed();
     holder.kill().expect("stop holder");
     holder.wait().expect("reap holder");

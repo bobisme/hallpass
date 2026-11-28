@@ -862,7 +862,7 @@ pub fn name_overlap_warnings(pass: &Pass) -> Vec<NameOverlapWarning> {
         }
         let acknowledged = f.acknowledged;
         let mut message = format!(
-            "destination `{}` restricts names, but destination `{}` allows the same addresses and ports without names, so the names list may have no effect there; run `hallpass lint` for details",
+            "destination `{}` restricts names, but destination `{}` allows the same addresses and ports without names, so the names list may have no effect there; run `hallpass pass lint` for details",
             f.named_label, f.unnamed_label
         );
         if acknowledged {

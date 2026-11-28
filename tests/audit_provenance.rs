@@ -25,10 +25,13 @@ const EXTRA: &str = "192.0.2.99:443/tcp";
 const TRUST: &str = "--allowed-signers";
 
 /// An audit with the auditor's trusted signers file, naming the owner.
-fn audited(command: &str) -> [&str; 7] {
+fn audited(command: &str) -> [&str; 10] {
     [
-        command,
+        "audit",
+        &command["audit ".len()..],
+        "--pass",
         "p.toml",
+        "--archive",
         "arch",
         TRUST,
         "trust",
@@ -157,7 +160,9 @@ impl Env {
         let signature = format!("{file}.sig");
         self.json(
             &[
-                "verify-approval",
+                "pass",
+                "verify",
+                "--pass",
                 file,
                 "--signature",
                 &signature,
@@ -184,6 +189,7 @@ impl Env {
         self.json(
             &[
                 "spend",
+                "--pass",
                 "p.toml",
                 "--charge",
                 &format!("requests={n}"),
@@ -217,7 +223,10 @@ fn evaluator_scenario(env: &Env) -> (String, String) {
     assert_eq!(env.spend(1, WEB), 1);
 
     env.write("p.toml", &widened());
-    let archived = env.json(&["archive", "p.toml", "arch"], 0);
+    let archived = env.json(
+        &["pass", "archive", "--pass", "p.toml", "--archive", "arch"],
+        0,
+    );
     assert_eq!(archived["provenance"], "unsigned", "{archived}");
     assert!(archived["approval"].is_null());
     let unsigned = text_of(&archived["digest"]).to_owned();
@@ -225,7 +234,10 @@ fn evaluator_scenario(env: &Env) -> (String, String) {
 
     env.write("p.toml", &pass());
     // Archiving signed bytes again keeps their signature record.
-    let again = env.json(&["archive", "p.toml", "arch"], 0);
+    let again = env.json(
+        &["pass", "archive", "--pass", "p.toml", "--archive", "arch"],
+        0,
+    );
     assert_eq!(again["digest"], signed.as_str());
     assert_eq!(again["provenance"], "signature-recorded", "{again}");
     assert_eq!(again["approval"]["principal"], OWNER);
@@ -242,7 +254,7 @@ fn the_evaluator_scenario_names_the_unapproved_revision_and_is_not_complete() {
 
     // The auditor verifies the recorded signatures again with their own
     // trusted signers file (bn-2ld).
-    let receipts = env.json(&audited("audit-receipts"), 2);
+    let receipts = env.json(&audited("audit receipts"), 2);
     assert_eq!(receipts["result"], "incomplete", "{receipts}");
     assert_eq!(receipts["mismatches"]["count"], 0);
     let gap = &receipts["gaps"]["approval-unverified"];
@@ -282,7 +294,7 @@ fn the_evaluator_scenario_names_the_unapproved_revision_and_is_not_complete() {
     );
     assert!(rows[1]["approval"].is_null());
 
-    let text = env.text(&audited("audit-receipts"), 2);
+    let text = env.text(&audited("audit receipts"), 2);
     assert!(text.starts_with("Receipt audit incomplete."), "{text}");
     assert!(!text.contains("audit complete"), "{text}");
     let line = |prefix: &str| {
@@ -313,7 +325,7 @@ fn the_evaluator_scenario_names_the_unapproved_revision_and_is_not_complete() {
         "{text}"
     );
 
-    let charges = env.json(&audited("audit-charges"), 2);
+    let charges = env.json(&audited("audit charges"), 2);
     assert_eq!(charges["result"], "incomplete", "{charges}");
     assert_eq!(charges["checked_debits"], 2);
     assert_eq!(
@@ -321,7 +333,7 @@ fn the_evaluator_scenario_names_the_unapproved_revision_and_is_not_complete() {
         unsigned.as_str()
     );
     assert_eq!(charges["revisions"], receipts["revisions"]);
-    let text = env.text(&audited("audit-charges"), 2);
+    let text = env.text(&audited("audit charges"), 2);
     assert!(text.starts_with("Charge audit incomplete."), "{text}");
     assert!(!text.contains("audit complete"), "{text}");
 }
@@ -341,20 +353,20 @@ fn signing_the_revision_later_upgrades_it_and_a_signed_engagement_audits_clean()
         unsigned.as_str()
     );
 
-    let receipts = env.json(&audited("audit-receipts"), 0);
+    let receipts = env.json(&audited("audit receipts"), 0);
     assert_eq!(receipts["result"], "complete", "{receipts}");
     assert_eq!(receipts["gaps"], json!({}));
     assert_eq!(receipts["revisions"]["unverified"], 0);
-    let text = env.text(&audited("audit-receipts"), 0);
+    let text = env.text(&audited("audit receipts"), 0);
     assert!(text.starts_with("Receipt audit complete."), "{text}");
     assert_eq!(text.matches(" confirmed\n").count(), 2, "{text}");
     assert!(
         text.contains("Revisions used 2, 0 without a verified signature"),
         "{text}"
     );
-    let charges = env.json(&audited("audit-charges"), 0);
+    let charges = env.json(&audited("audit charges"), 0);
     assert_eq!(charges["result"], "complete", "{charges}");
-    let text = env.text(&audited("audit-charges"), 0);
+    let text = env.text(&audited("audit charges"), 0);
     assert!(text.starts_with("Charge audit complete."), "{text}");
     assert!(text.contains("Gaps none"), "{text}");
 
@@ -395,9 +407,15 @@ fn a_signature_record_is_never_replaced_or_downgraded() {
     );
     assert_eq!(kept.1, fs::read(env.path("p.toml.sig")).expect("sig"));
 
-    let archived = env.json(&["archive", "p.toml", "arch"], 0);
+    let archived = env.json(
+        &["pass", "archive", "--pass", "p.toml", "--archive", "arch"],
+        0,
+    );
     assert_eq!(archived["provenance"], "signature-recorded");
-    let text = env.text(&["archive", "p.toml", "arch"], 0);
+    let text = env.text(
+        &["pass", "archive", "--pass", "p.toml", "--archive", "arch"],
+        0,
+    );
     assert!(
         text.contains("its signature record for principal \"owner@example.org\" is kept"),
         "{text}"
@@ -458,7 +476,9 @@ fn verify_approval_records_the_inputs_it_verified_when_they_change_during_verifi
         .env("HALLPASS_TEST_REAL", real.trim())
         .args([
             "--json",
-            "verify-approval",
+            "pass",
+            "verify",
+            "--pass",
             "p.toml",
             "--signature",
             "p.toml.sig",
@@ -491,15 +511,24 @@ fn an_archive_without_records_reads_as_unsigned() {
     // Older versions wrote only the bytes, as `archive` still does.
     let env = Env::new();
     env.write("p.toml", &pass());
-    let archived = env.json(&["archive", "p.toml", "arch"], 0);
+    let archived = env.json(
+        &["pass", "archive", "--pass", "p.toml", "--archive", "arch"],
+        0,
+    );
     assert_eq!(archived["provenance"], "unsigned");
-    let text = env.text(&["archive", "p.toml", "arch"], 0);
+    let text = env.text(
+        &["pass", "archive", "--pass", "p.toml", "--archive", "arch"],
+        0,
+    );
     assert!(
-        text.contains("without a signature record (verify-approval --archive records one)"),
+        text.contains("without a signature record (pass verify --archive records one)"),
         "{text}"
     );
     env.spend(1, WEB);
-    let audit = env.json(&["audit-receipts", "p.toml", "arch"], 2);
+    let audit = env.json(
+        &["audit", "receipts", "--pass", "p.toml", "--archive", "arch"],
+        2,
+    );
     assert_eq!(audit["result"], "incomplete");
     assert_eq!(audit["corroborated"]["count"], 1);
     assert_eq!(
@@ -508,7 +537,10 @@ fn an_archive_without_records_reads_as_unsigned() {
     );
     assert_eq!(audit["revisions"]["details"][0]["provenance"], "unsigned");
     assert_eq!(
-        env.json(&["audit-charges", "p.toml", "arch"], 2)["result"],
+        env.json(
+            &["audit", "charges", "--pass", "p.toml", "--archive", "arch"],
+            2
+        )["result"],
         "incomplete"
     );
 }
@@ -564,7 +596,10 @@ fn signature_records_are_kept_once_and_checked_like_the_bytes() {
     // --allowed-signers the audit is incomplete.
     let audit = |code| {
         env.write("p.toml", &bytes);
-        env.json(&["audit-charges", "p.toml", "arch"], code)
+        env.json(
+            &["audit", "charges", "--pass", "p.toml", "--archive", "arch"],
+            code,
+        )
     };
     env.write("p.toml", &bytes);
     env.spend(1, WEB);
@@ -615,7 +650,10 @@ fn signature_records_are_kept_once_and_checked_like_the_bytes() {
 fn a_plain_spend_keeps_no_target_and_the_gap_says_how_to_keep_one() {
     let env = Env::new();
     env.write("p.toml", &pass());
-    let archived = env.json(&["archive", "p.toml", "arch"], 0);
+    let archived = env.json(
+        &["pass", "archive", "--pass", "p.toml", "--archive", "arch"],
+        0,
+    );
     let digest = text_of(&archived["digest"]).parse().expect("digest");
     archive_verified_signature(
         &env.path("arch"),
@@ -626,14 +664,20 @@ fn a_plain_spend_keeps_no_target_and_the_gap_says_how_to_keep_one() {
     )
     .expect("record");
     // The default is unchanged: a plain spend --to keeps no target.
-    let plain = env.json(&["spend", "p.toml", "requests", "--to", WEB], 0);
+    let plain = env.json(&["spend", "--pass", "p.toml", "requests", "--to", WEB], 0);
     assert!(plain["receipt"].is_null(), "{plain}");
-    let audit = env.json(&["audit-receipts", "p.toml", "arch"], 2);
+    let audit = env.json(
+        &["audit", "receipts", "--pass", "p.toml", "--archive", "arch"],
+        2,
+    );
     assert_eq!(audit["result"], "incomplete");
     assert_eq!(audit["gaps"]["targets-unrecorded"]["sequences"], json!([1]));
     assert!(audit["gaps"].get("legacy-spend").is_none(), "{audit}");
     assert_eq!(audit["gaps"]["targets-unrecorded"]["digests"], json!([]));
-    let text = env.text(&["audit-receipts", "p.toml", "arch"], 2);
+    let text = env.text(
+        &["audit", "receipts", "--pass", "p.toml", "--archive", "arch"],
+        2,
+    );
     assert!(
         text.contains(
             "Gap targets-unrecorded 1: the line keeps no target; spend with --to and --record-target to keep endpoint evidence. Sequences [1]"
@@ -643,7 +687,10 @@ fn a_plain_spend_keeps_no_target_and_the_gap_says_how_to_keep_one() {
     // With --record-target the same spend is evidence the audit replays.
     let kept = env.cli_spend("1", WEB);
     assert_eq!(kept["receipt"]["targets"][0]["label"], "web");
-    let audit = env.json(&["audit-receipts", "p.toml", "arch"], 2);
+    let audit = env.json(
+        &["audit", "receipts", "--pass", "p.toml", "--archive", "arch"],
+        2,
+    );
     assert_eq!(audit["corroborated"]["count"], 1);
     assert_eq!(audit["gaps"]["targets-unrecorded"]["sequences"], json!([1]));
 }
@@ -666,8 +713,18 @@ fn archive_missing_gaps_name_each_digest_with_its_sequences() {
         {"digest": a, "count": 3, "sequences": [1, 2, 4], "truncated": false},
         {"digest": b, "count": 1, "sequences": [3], "truncated": false},
     ]);
-    for command in ["audit-receipts", "audit-charges"] {
-        let audit = env.json(&[command, "p.toml", "arch"], 2);
+    for command in ["audit receipts", "audit charges"] {
+        let audit = env.json(
+            &[
+                "audit",
+                &command["audit ".len()..],
+                "--pass",
+                "p.toml",
+                "--archive",
+                "arch",
+            ],
+            2,
+        );
         let gap = &audit["gaps"]["archive-missing"];
         assert_eq!(gap["count"], 4, "{command}: {audit}");
         assert_eq!(gap["digests"], expected, "{command}");
@@ -680,7 +737,17 @@ fn archive_missing_gaps_name_each_digest_with_its_sequences() {
             "{command}"
         );
         assert_eq!(rows[1]["provenance"], "missing");
-        let text = env.text(&[command, "p.toml", "arch"], 2);
+        let text = env.text(
+            &[
+                "audit",
+                &command["audit ".len()..],
+                "--pass",
+                "p.toml",
+                "--archive",
+                "arch",
+            ],
+            2,
+        );
         assert!(
             text.contains("Gap archive-missing 4: the revision is not in the archive"),
             "{text}"

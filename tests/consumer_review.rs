@@ -39,7 +39,17 @@ fn command(dir: &Path, args: &[&str], exit: i32) -> Value {
 fn diff(dir: &Path, old: &str, new: &str, at: &str) -> Value {
     write_pass(dir, "old", old);
     write_pass(dir, "new", new);
-    let args = ["diff", "old", "new", "--examples", "--at", at];
+    let args = [
+        "pass",
+        "diff",
+        "--pass",
+        "new",
+        "--against",
+        "old",
+        "--examples",
+        "--at",
+        at,
+    ];
     let result = command(dir, &args, 0);
     let old = Pass::parse(old).expect("old pass");
     let new = Pass::parse(new).expect("new pass");
@@ -127,9 +137,36 @@ fn decision_changes_replay_with_exact_instant_and_both_address_families() {
     assert_eq!(inactive["examples"]["rows"], json!([]));
     assert_eq!(inactive["review_required"], true);
     for args in [
-        &["diff", "old", "new", "--examples"][..],
-        &["diff", "old", "new", "--at", AT],
-        &["diff", "old", "new", "--examples", "--at", "noon"],
+        &[
+            "pass",
+            "diff",
+            "--pass",
+            "new",
+            "--against",
+            "old",
+            "--examples",
+        ][..],
+        &[
+            "pass",
+            "diff",
+            "--pass",
+            "new",
+            "--against",
+            "old",
+            "--at",
+            AT,
+        ],
+        &[
+            "pass",
+            "diff",
+            "--pass",
+            "new",
+            "--against",
+            "old",
+            "--examples",
+            "--at",
+            "noon",
+        ],
     ] {
         assert_eq!(command(dir, args, 1)["error"]["code"], "usage");
     }
@@ -167,7 +204,9 @@ fn coverage_compares_each_enforced_requirement_and_rejects_bad_declarations() {
     let gaps = command(
         dir,
         &[
-            "consumer-coverage",
+            "pass",
+            "coverage",
+            "--pass",
             "pass",
             "--can",
             "endpoints",
@@ -188,7 +227,9 @@ fn coverage_compares_each_enforced_requirement_and_rejects_bad_declarations() {
     let all = command(
         dir,
         &[
-            "consumer-coverage",
+            "pass",
+            "coverage",
+            "--pass",
             "pass",
             "--can",
             "endpoints",
@@ -216,19 +257,25 @@ fn coverage_compares_each_enforced_requirement_and_rejects_bad_declarations() {
         command(
             dir,
             &[
-                "consumer-coverage",
+                "pass",
+                "coverage",
+                "--pass",
                 "pass",
                 "--can",
                 "endpoints",
                 "--can",
-                "live-window"
+                "live-window",
             ],
             0
         )["result"],
         "covered"
     );
     assert_eq!(
-        command(dir, &["consumer-coverage", "pass", "--can", "none"], 2)["findings"],
+        command(
+            dir,
+            &["pass", "coverage", "--pass", "pass", "--can", "none"],
+            2
+        )["findings"],
         json!([{"code":"missing-live-window"},{"code":"missing-endpoints","label":"web"}])
     );
     for args in [
@@ -239,7 +286,7 @@ fn coverage_compares_each_enforced_requirement_and_rejects_bad_declarations() {
         &["--can", "none", "--can", "names"],
         &["--can", "names", "--can", "names"],
     ] {
-        let mut argv = vec!["consumer-coverage", "pass"];
+        let mut argv = vec!["pass", "coverage", "--pass", "pass"];
         argv.extend(args);
         assert_eq!(command(dir, &argv, 1)["error"]["code"], "usage");
     }
@@ -253,7 +300,15 @@ fn amendment_projects_only_current_history_including_adoption() {
     let tmp = tempfile::tempdir().expect("dir");
     let dir = tmp.path();
     let old = format!("{BASE}\n[ceilings]\ncalls = 10\n");
-    let args = ["diff", "old", "new", "--budget-impact"];
+    let args = [
+        "pass",
+        "diff",
+        "--pass",
+        "new",
+        "--against",
+        "old",
+        "--budget-impact",
+    ];
     write_pass(dir, "old", &old);
     write_pass(
         dir,
@@ -315,14 +370,31 @@ fn amendment_projects_only_current_history_including_adoption() {
     write_pass(dir, "new", &old);
     write_pass(dir, "old.ledger", "broken");
     assert_eq!(command(dir, &args, 1)["error"]["code"], "ledger-corrupt");
-    assert_eq!(command(dir, &["diff", "old", "new"], 0)["result"], "ok");
+    assert_eq!(
+        command(
+            dir,
+            &["pass", "diff", "--pass", "new", "--against", "old"],
+            0
+        )["result"],
+        "ok"
+    );
 }
 
 #[test]
 fn containment_cli_requires_open_windows_and_replays_expanded_edges() {
     let tmp = tempfile::tempdir().expect("dir");
     let dir = tmp.path();
-    let args = ["diff", "old", "new", "--containment", "--at", AT];
+    let args = [
+        "pass",
+        "diff",
+        "--pass",
+        "new",
+        "--against",
+        "old",
+        "--containment",
+        "--at",
+        AT,
+    ];
     let old = BASE.replace("address = \"192.0.2.10\"", "network = \"192.0.2.8/30\"");
     write_pass(dir, "old", &old);
     write_pass(dir, "new", BASE);

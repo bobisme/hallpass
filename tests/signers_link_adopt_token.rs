@@ -136,7 +136,9 @@ impl Env {
 
     fn verify(&self, trust: &str) -> (i32, Value) {
         self.json(&[
-            "verify-approval",
+            "pass",
+            "verify",
+            "--pass",
             "p.toml",
             "--signature",
             "p.toml.sig",
@@ -156,7 +158,7 @@ impl Env {
     }
 
     fn spend(&self, state: &str) {
-        let (code, reply) = self.run(state, &["spend", "p.toml", "calls", "--to", TO]);
+        let (code, reply) = self.run(state, &["spend", "--pass", "p.toml", "calls", "--to", TO]);
         assert_eq!(code, 0, "{reply}");
     }
 
@@ -286,18 +288,30 @@ fn an_adoption_of_a_lost_ledger_is_refused_without_the_token() {
     env.spend("state");
     env.spend("state");
     env.lose_the_ledger();
-    let (code, reply) = env.json(&["adopt", "p.toml", "--reason", "ledger lost"]);
+    let (code, reply) = env.json(&[
+        "ledger",
+        "adopt",
+        "--pass",
+        "p.toml",
+        "--reason",
+        "ledger lost",
+    ]);
     assert_eq!((code, code_of(&reply)), (1, "usage"), "{reply}");
     let text = message(&reply);
-    assert!(text.contains("hallpass adopt p.toml --preview"), "{text}");
+    assert!(
+        text.contains("hallpass ledger adopt --pass p.toml --preview"),
+        "{text}"
+    );
     assert!(text.contains("--token"), "{text}");
     assert!(text.contains("nothing was recorded"), "{text}");
     assert!(!env.path("p.toml.ledger").exists(), "no ledger was started");
 
-    let (_, preview) = env.json(&["adopt", "p.toml", "--preview"]);
+    let (_, preview) = env.json(&["ledger", "adopt", "--pass", "p.toml", "--preview"]);
     let token = preview["token"].as_str().expect("token");
     let (code, reply) = env.json(&[
+        "ledger",
         "adopt",
+        "--pass",
         "p.toml",
         "--reason",
         "ledger lost",
@@ -314,7 +328,9 @@ fn the_refusal_names_the_flags_the_preview_needs() {
     env.spend("state");
     env.lose_the_ledger();
     let (code, reply) = env.json(&[
+        "ledger",
         "adopt",
+        "--pass",
         "p.toml",
         "--reason",
         "ledger lost",
@@ -322,7 +338,7 @@ fn the_refusal_names_the_flags_the_preview_needs() {
     ]);
     assert_eq!((code, code_of(&reply)), (1, "usage"), "{reply}");
     assert!(
-        message(&reply).contains("hallpass adopt p.toml --preview --carry-rehearsal"),
+        message(&reply).contains("hallpass ledger adopt --pass p.toml --preview --carry-rehearsal"),
         "{}",
         message(&reply)
     );
@@ -335,7 +351,9 @@ fn an_adoption_of_a_changed_ledger_is_refused_without_the_token() {
     let older = fs::read(env.path("p.toml.ledger")).expect("ledger");
     env.spend("state");
     fs::write(env.path("p.toml.ledger"), older).expect("rewind");
-    let (code, reply) = env.json(&["adopt", "p.toml", "--reason", "restored"]);
+    let (code, reply) = env.json(&[
+        "ledger", "adopt", "--pass", "p.toml", "--reason", "restored",
+    ]);
     assert_eq!((code, code_of(&reply)), (1, "usage"), "{reply}");
     assert!(message(&reply).contains("--preview"), "{}", message(&reply));
 }
@@ -347,7 +365,17 @@ fn a_plain_adoption_needs_no_token() {
     let env = Env::engagement();
     env.spend("state");
     fs::create_dir(env.path("other")).expect("other state");
-    let (code, reply) = env.run("other", &["adopt", "p.toml", "--reason", "moved here"]);
+    let (code, reply) = env.run(
+        "other",
+        &[
+            "ledger",
+            "adopt",
+            "--pass",
+            "p.toml",
+            "--reason",
+            "moved here",
+        ],
+    );
     assert_eq!(code, 0, "{reply}");
     assert_eq!(reply["case"], "no-witness", "{reply}");
     assert_eq!(reply["carried"], serde_json::json!({}), "{reply}");
@@ -358,7 +386,7 @@ fn a_bad_reason_is_still_named_first() {
     let env = Env::engagement();
     env.spend("state");
     env.lose_the_ledger();
-    let (code, reply) = env.json(&["adopt", "p.toml", "--reason", " "]);
+    let (code, reply) = env.json(&["ledger", "adopt", "--pass", "p.toml", "--reason", " "]);
     assert_eq!((code, code_of(&reply)), (1, "usage"), "{reply}");
     assert!(
         message(&reply).contains("the reason"),
@@ -372,10 +400,12 @@ fn a_stale_token_is_still_refused() {
     let env = Env::engagement();
     env.spend("state");
     env.lose_the_ledger();
-    let (_, preview) = env.json(&["adopt", "p.toml", "--preview"]);
+    let (_, preview) = env.json(&["ledger", "adopt", "--pass", "p.toml", "--preview"]);
     let token = preview["token"].as_str().expect("token").to_owned();
     env.write("p.toml", &pass().replace("calls = 100", "calls = 99"));
-    let (code, reply) = env.json(&["adopt", "p.toml", "--reason", "x", "--token", &token]);
+    let (code, reply) = env.json(&[
+        "ledger", "adopt", "--pass", "p.toml", "--reason", "x", "--token", &token,
+    ]);
     assert_eq!(code, 1, "{reply}");
     assert!(message(&reply).contains("stale"), "{}", message(&reply));
 }

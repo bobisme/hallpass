@@ -114,25 +114,27 @@ impl Case {
     }
 
     fn spend(&self, extra: &[&str]) -> (i32, Value) {
-        let mut args = vec!["spend", "p.toml", "calls", "--to", TO];
+        let mut args = vec!["spend", "--pass", "p.toml", "calls", "--to", TO];
         args.extend_from_slice(extra);
         self.json(&args)
     }
 
     fn spent(&self) -> u64 {
-        let (rc, v) = self.json(&["status", "p.toml"]);
+        let (rc, v) = self.json(&["status", "--pass", "p.toml"]);
         assert_eq!(rc, 0, "{v}");
         v["counters"][0]["spent"].as_u64().expect("spent")
     }
 
     /// Preview the adoption, check its case, and adopt with its token.
     fn adopt(&self, case: &str) -> Value {
-        let (rc, preview) = self.json(&["adopt", "p.toml", "--preview"]);
+        let (rc, preview) = self.json(&["ledger", "adopt", "--pass", "p.toml", "--preview"]);
         assert_eq!(rc, 0, "{preview}");
         assert_eq!(preview["case"], case, "{preview}");
         let token = preview["token"].as_str().expect("token").to_owned();
         let (rc, adopted) = self.json(&[
+            "ledger",
             "adopt",
+            "--pass",
             "p.toml",
             "--reason",
             "the witness was lost",
@@ -157,7 +159,7 @@ fn assert_lost(v: &Value) {
         message.contains("is missing, but")
             && message.contains(&format!("{ID}.recorded"))
             && message.contains("so the witness was lost")
-            && message.contains("hallpass adopt"),
+            && message.contains("hallpass ledger adopt"),
         "{message}"
     );
     assert!(!message.contains("Make that directory exist"), "{message}");
@@ -198,17 +200,24 @@ fn a_lost_witness_and_an_older_ledger_are_refused_and_adoption_keeps_the_count()
     assert!(!case.witness().exists(), "no witness recorded");
 
     // A read answers, with the witness not checked.
-    let (rc, v) = case.json(&["status", "p.toml"]);
+    let (rc, v) = case.json(&["status", "--pass", "p.toml"]);
     assert_eq!(rc, 0, "{v}");
     assert_eq!(v["ledger"]["witness"], "not-checked", "{v}");
 
     // Doctor blocks and names the adoption preview.
-    let (rc, v) = case.json(&["doctor", "p.toml"]);
+    let (rc, v) = case.json(&["doctor", "--pass", "p.toml"]);
     assert_eq!(rc, 2, "{v}");
     assert_eq!(v["problem"], "witness-unavailable", "{v}");
     assert_eq!(
         v["next"],
-        serde_json::json!(["hallpass", "adopt", "p.toml", "--preview"]),
+        serde_json::json!([
+            "hallpass",
+            "ledger",
+            "adopt",
+            "--pass",
+            "p.toml",
+            "--preview"
+        ]),
         "{v}"
     );
     let step = v["next_step"].as_str().expect("step");
@@ -227,7 +236,7 @@ fn a_lost_witness_and_an_older_ledger_are_refused_and_adoption_keeps_the_count()
     assert_eq!(rc, 2, "{v}");
     assert_eq!(v["refusal"]["code"], "ceiling-reached", "{v}");
     // Lines were lost, so a guarded spend cannot show that a reference is new.
-    let (_, doctor) = case.json(&["doctor", "p.toml"]);
+    let (_, doctor) = case.json(&["doctor", "--pass", "p.toml"]);
     assert!(
         doctor.to_string().contains("reference-inconclusive"),
         "{doctor}"
@@ -298,13 +307,13 @@ fn a_state_directory_that_only_checked_the_pass_still_takes_an_arrival() {
     fs::rename(&state, case.path("home/elsewhere")).expect("move the state aside");
     // An arrival: refused as ledger-unwitnessed (not witness-unavailable)
     // until it is adopted (bn-2t02).
-    let (rc, v) = case.json(&["permits", "p.toml", "--to", TO]);
+    let (rc, v) = case.json(&["permits", "--pass", "p.toml", "--to", TO]);
     assert_eq!(
         (rc, &v["error"]["code"]),
         (1, &"ledger-unwitnessed".into()),
         "{v}"
     );
-    let (rc, v) = case.json(&["status", "p.toml"]);
+    let (rc, v) = case.json(&["status", "--pass", "p.toml"]);
     assert_eq!(rc, 0, "{v}");
     for args in [&["--caller-ref", "r1", "--require-new-ref"][..], &[]] {
         let (rc, v) = case.spend(args);
@@ -317,7 +326,14 @@ fn a_state_directory_that_only_checked_the_pass_still_takes_an_arrival() {
     assert!(case.state().join(format!("{ID}.pass-file")).is_file());
     assert!(case.state().join(format!("{ID}.lock")).is_file());
     assert!(!case.copy().exists());
-    let (rc, v) = case.json(&["adopt", "p.toml", "--reason", "another account"]);
+    let (rc, v) = case.json(&[
+        "ledger",
+        "adopt",
+        "--pass",
+        "p.toml",
+        "--reason",
+        "another account",
+    ]);
     assert_eq!((rc, &v["case"]), (0, &"no-witness".into()), "{v}");
     let (rc, v) = case.spend(&[]);
     assert_eq!(rc, 0, "{v}");

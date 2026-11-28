@@ -184,7 +184,7 @@ impl Shift {
     fn debits(&self) -> Vec<(u64, String)> {
         let home = self.dir.path().join("home");
         let output = Command::new(BIN)
-            .args(["--format", "json", "ledger", PASSFILE])
+            .args(["--format", "json", "ledger", "show", "--pass", PASSFILE])
             .current_dir(self.dir.path())
             .env("HOME", &home)
             .env("XDG_STATE_HOME", home.join("state"))
@@ -459,7 +459,7 @@ fn an_interrupted_unit_is_reconciled_by_reference_and_never_repeated() {
     let by_hand = Command::new(BIN)
         .args(["--format", "json", "spend", "--charge", "requests=1"])
         .args(["--charge", "bytes=1", "--to", TO, "--caller-ref", "by-hand"])
-        .args(["--", PASSFILE])
+        .args(["--pass", PASSFILE])
         .current_dir(shift.dir.path())
         .env("HOME", &home)
         .env("XDG_STATE_HOME", home.join("state"))
@@ -506,7 +506,7 @@ impl Shift {
                 "requests=1",
                 "--charge",
                 "bytes=1",
-                "--",
+                "--pass",
                 PASSFILE,
             ])
             .current_dir(self.dir.path())

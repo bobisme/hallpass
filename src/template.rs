@@ -11,7 +11,7 @@ use crate::error::Error;
 /// empty names), so it can never be used by mistake.
 pub const TEMPLATE: &str = r#"# hallpass pass: the written permission slip for one authorized test.
 # Fill it in from the owner's WRITTEN approval only. See docs/PASS-FORMAT.md.
-# Then run `hallpass check FILE` until it reports no problems.
+# Then run `hallpass check --pass FILE` until it reports no problems.
 #
 # Nothing here is approved yet: there are no destinations, so this pass
 # permits nothing.
@@ -75,7 +75,7 @@ revoked = false
 
 [ceilings]
 # Named counters with the total the owner approved. Each tool defines its
-# own units. `hallpass spend FILE COUNTER` records spends in the ledger
+# own units. `hallpass spend --pass FILE COUNTER` records spends in the ledger
 # beside this file, across every process.
 # calls = 6
 # requests = 500

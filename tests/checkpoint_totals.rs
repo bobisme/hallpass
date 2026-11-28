@@ -1,6 +1,6 @@
 //! A retained checkpoint whose totals, line hashes or latest time
 //! contradict the ledger's own lines at the checkpointed sequence (bn-2nj5).
-//! The hash covers none of those parts, so `verify-checkpoint`, `doctor
+//! The hash covers none of those parts, so `ledger verify`, `doctor
 //! --checkpoint` and `adopt --checkpoint` compare them with the ledger's
 //! lines and refuse a checkpoint that disagrees. A checkpoint that agrees
 //! still verifies, and so does one from a hallpass that did not record the
@@ -99,14 +99,14 @@ requests = 10
 
     /// One spend of one request.
     fn spend(&self) {
-        let (rc, reply) = self.run(&["spend", "--to", TO, "--", PASS_FILE, "requests"]);
+        let (rc, reply) = self.run(&["spend", "--to", TO, "--pass", PASS_FILE, "--", "requests"]);
         assert_eq!(rc, 0, "{reply}");
         assert_eq!(reply["result"], "allowed", "{reply}");
     }
 
     /// Export the checkpoint of the ledger as it is now, retained in a file.
     fn export(&self) -> Value {
-        let (rc, out) = self.run(&["checkpoint", PASS_FILE]);
+        let (rc, out) = self.run(&["ledger", "checkpoint", "--pass", PASS_FILE]);
         assert_eq!(rc, 0, "{out}");
         write_private(&self.path(CHECKPOINT), &format!("{out}\n"));
         out
@@ -121,7 +121,14 @@ requests = 10
     }
 
     fn verify(&self) -> (i32, Value) {
-        self.run(&["verify-checkpoint", "p.toml.ledger", CHECKPOINT])
+        self.run(&[
+            "ledger",
+            "verify",
+            "--pass",
+            "p.toml",
+            "--checkpoint",
+            CHECKPOINT,
+        ])
     }
 }
 
@@ -235,7 +242,7 @@ fn doctor_blocks_a_checkpoint_whose_totals_contradict_the_ledger() {
     case.edit_checkpoint(|cp| {
         cp.insert("totals".to_owned(), serde_json::json!({"requests": 1}));
     });
-    let (rc, reply) = case.run(&["doctor", PASS_FILE, "--checkpoint", CHECKPOINT]);
+    let (rc, reply) = case.run(&["doctor", "--pass", PASS_FILE, "--checkpoint", CHECKPOINT]);
     assert_eq!(rc, 2, "{reply}");
     assert!(
         reply.to_string().contains("checkpoint-contradicted"),
@@ -249,7 +256,15 @@ fn adopt_refuses_a_checkpoint_whose_totals_contradict_the_ledger() {
     case.edit_checkpoint(|cp| {
         cp.insert("totals".to_owned(), serde_json::json!({"requests": 1}));
     });
-    let (rc, reply) = case.run(&["adopt", PASS_FILE, "--checkpoint", CHECKPOINT, "--preview"]);
+    let (rc, reply) = case.run(&[
+        "ledger",
+        "adopt",
+        "--pass",
+        PASS_FILE,
+        "--checkpoint",
+        CHECKPOINT,
+        "--preview",
+    ]);
     assert_ne!(rc, 0, "{reply}");
     let message = reply["error"]["message"].as_str().unwrap_or_default();
     assert!(message.contains("contradicts"), "{reply}");
@@ -259,10 +274,11 @@ fn adopt_refuses_a_checkpoint_whose_totals_contradict_the_ledger() {
 #[test]
 fn spend_with_file_and_counter_swapped_says_the_order() {
     let case = Case::new();
-    let (rc, reply) = case.run(&["spend", "--to", TO, "--", "requests", PASS_FILE]);
+    let (rc, reply) = case.run(&["spend", "--to", TO, "--pass", "requests", "--", PASS_FILE]);
     assert_eq!(rc, 1, "{reply}");
     assert_eq!(
-        reply["error"]["next"], "arguments are FILE COUNTER: try `hallpass spend p.toml requests`",
+        reply["error"]["next"],
+        "--pass names the pass file and COUNTER the counter: try `hallpass spend --pass p.toml requests`",
         "{reply}"
     );
 }
@@ -270,11 +286,13 @@ fn spend_with_file_and_counter_swapped_says_the_order() {
 #[test]
 fn capacity_with_file_and_counter_swapped_says_the_order() {
     let case = Case::new();
-    let (rc, reply) = case.run(&["capacity", "--to", TO, "--", "requests", PASS_FILE]);
+    let (rc, reply) = case.run(&[
+        "pass", "capacity", "--to", TO, "--pass", "requests", "--", PASS_FILE,
+    ]);
     assert_eq!(rc, 1, "{reply}");
     assert_eq!(
         reply["error"]["next"],
-        "arguments are FILE COUNTER: try `hallpass capacity p.toml requests`",
+        "--pass names the pass file and COUNTER the counter: try `hallpass pass capacity --pass p.toml requests`",
         "{reply}"
     );
 }
@@ -282,8 +300,16 @@ fn capacity_with_file_and_counter_swapped_says_the_order() {
 #[test]
 fn no_order_hint_when_the_file_is_not_a_counter_name() {
     let case = Case::new();
-    let (rc, reply) = case.run(&["spend", "--to", TO, "--", "missing.toml", PASS_FILE]);
+    let (rc, reply) = case.run(&[
+        "spend",
+        "--to",
+        TO,
+        "--pass",
+        "missing.toml",
+        "--",
+        PASS_FILE,
+    ]);
     assert_eq!(rc, 1, "{reply}");
     let next = reply["error"]["next"].as_str().unwrap_or_default();
-    assert!(!next.contains("arguments are FILE COUNTER"), "{reply}");
+    assert!(!next.contains("--pass names the pass file"), "{reply}");
 }

@@ -1,4 +1,4 @@
-//! `hallpass repair --drop-torn-tail`: the preview and the guarded repair.
+//! `hallpass ledger repair --drop-torn-tail`: the preview and the guarded repair.
 
 use std::path::Path;
 
@@ -30,7 +30,7 @@ pub fn repair(
     };
     let torn = match result {
         Ok(torn) => torn,
-        Err(e) => return error_output("repair", Some(file), &e),
+        Err(e) => return error_output("ledger repair", Some(file), &e),
     };
     if torn.counted {
         return Output {
@@ -43,7 +43,7 @@ pub fn repair(
     let text = torn.copy.as_ref().map_or_else(
         || {
             super::readable::prose(&format!(
-                "TORN LINE PREVIEW: the ledger {ledger} ends with {} bytes of {} after sequence {}. The witness recorded sequence {}, so that line was never counted. To remove those bytes and keep a copy of them beside the ledger, run `hallpass repair {} --drop-torn-tail --token TOKEN` with this token. Token: {}",
+                "TORN LINE PREVIEW: the ledger {ledger} ends with {} bytes of {} after sequence {}. The witness recorded sequence {}, so that line was never counted. To remove those bytes and keep a copy of them beside the ledger, run `hallpass ledger repair --pass {} --drop-torn-tail --token TOKEN` with this token. Token: {}",
                 torn.removed_bytes,
                 if torn.nul_only { "NUL bytes" } else { "a line cut short" },
                 torn.seq,
@@ -83,12 +83,12 @@ fn counted_text(file: &Path, torn: &TornTail) -> String {
     };
     let receipts = hallpass::LastResort::DropCountedTail.receipts(Some(torn.seq));
     let adopt = format!(
-        "an adoption in place (`hallpass adopt {pass} --preview`, then its token) carries the counted line from the witness. {receipts}"
+        "an adoption in place (`hallpass ledger adopt --pass {pass} --preview`, then its token) carries the counted line from the witness. {receipts}"
     );
     let text = torn.copy.as_ref().map_or_else(
         || {
             format!(
-                "COUNTED TORN LINE PREVIEW: the ledger {ledger} ends with {} bytes of {what} after sequence {}; the witness counted it (sequence {}). To remove them and keep a copy, run `hallpass repair {pass} --drop-torn-tail --counted --token TOKEN`. Spends are then refused until {adopt} Token: {}",
+                "COUNTED TORN LINE PREVIEW: the ledger {ledger} ends with {} bytes of {what} after sequence {}; the witness counted it (sequence {}). To remove them and keep a copy, run `hallpass ledger repair --pass {pass} --drop-torn-tail --counted --token TOKEN`. Spends are then refused until {adopt} Token: {}",
                 torn.removed_bytes, torn.seq, torn.witness_seq, torn.token
             )
         },
@@ -106,7 +106,7 @@ fn counted_text(file: &Path, torn: &TornTail) -> String {
 
 fn reply(file: &Path, torn: &TornTail) -> Value {
     json!({
-        "command": "repair",
+        "command": "ledger repair",
         "result": if torn.copy.is_some() { "repaired" } else { "preview" },
         "file": file.display().to_string(),
         "ledger": torn.ledger.display().to_string(),
@@ -130,7 +130,7 @@ fn restore_newline(file: &Path, state: &StateDir, preview: bool, token: Option<&
     };
     let done = match result {
         Ok(done) => done,
-        Err(e) => return error_output("repair", Some(file), &e),
+        Err(e) => return error_output("ledger repair", Some(file), &e),
     };
     let ledger = safe(&done.ledger.display().to_string()).into_owned();
     let text = if done.restored {
@@ -145,7 +145,7 @@ fn restore_newline(file: &Path, state: &StateDir, preview: bool, token: Option<&
     } else {
         super::readable::prose(
             &format!(
-                "NEWLINE PREVIEW: the last line of the ledger {ledger} (sequence {}) is whole and is the line the witness recorded, but it has no line end. To add the line end, and nothing else, run `hallpass repair {} --restore-final-newline --token TOKEN` with this token. Token: {}",
+                "NEWLINE PREVIEW: the last line of the ledger {ledger} (sequence {}) is whole and is the line the witness recorded, but it has no line end. To add the line end, and nothing else, run `hallpass ledger repair --pass {} --restore-final-newline --token TOKEN` with this token. Token: {}",
                 done.seq,
                 safe(&file.display().to_string()),
                 done.token
@@ -157,7 +157,7 @@ fn restore_newline(file: &Path, state: &StateDir, preview: bool, token: Option<&
     Output {
         code: OK,
         json: json!({
-            "command": "repair",
+            "command": "ledger repair",
             "repair": "restore-final-newline",
             "result": if done.restored { "repaired" } else { "preview" },
             "file": file.display().to_string(),
@@ -180,13 +180,13 @@ fn drop_blank(file: &Path, state: &StateDir, preview: bool, token: Option<&str>)
     };
     let done = match result {
         Ok(done) => done,
-        Err(e) => return error_output("repair", Some(file), &e),
+        Err(e) => return error_output("ledger repair", Some(file), &e),
     };
     let ledger = safe(&done.ledger.display().to_string()).into_owned();
     // Without a witness here, the ledger stays unwitnessed: adopt is the next step.
     let unwitnessed = if done.witness_seq.is_none() {
         format!(
-            "The ledger has no witness here, so nothing is recorded until it is adopted: run `hallpass adopt {} --preview`, then adopt with a reason and its token.",
+            "The ledger has no witness here, so nothing is recorded until it is adopted: run `hallpass ledger adopt --pass {} --preview`, then adopt with a reason and its token.",
             safe(&file.display().to_string())
         )
     } else {
@@ -209,7 +209,7 @@ fn drop_blank(file: &Path, state: &StateDir, preview: bool, token: Option<&str>)
         };
         super::readable::prose(
             &format!(
-                "BLANK TAIL PREVIEW: the ledger {ledger} ends with {} bytes of empty lines or white space after sequence {}, {line}. To remove those bytes, and nothing else, run `hallpass repair {} --drop-blank-tail --token TOKEN` with this token. {unwitnessed} Token: {}",
+                "BLANK TAIL PREVIEW: the ledger {ledger} ends with {} bytes of empty lines or white space after sequence {}, {line}. To remove those bytes, and nothing else, run `hallpass ledger repair --pass {} --drop-blank-tail --token TOKEN` with this token. {unwitnessed} Token: {}",
                 done.removed_bytes,
                 done.seq,
                 safe(&file.display().to_string()),
@@ -222,7 +222,7 @@ fn drop_blank(file: &Path, state: &StateDir, preview: bool, token: Option<&str>)
     Output {
         code: OK,
         json: json!({
-            "command": "repair",
+            "command": "ledger repair",
             "repair": "drop-blank-tail",
             "result": if done.repaired { "repaired" } else { "preview" },
             "file": file.display().to_string(),

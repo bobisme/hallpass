@@ -205,29 +205,58 @@ fn offline_recovery_walkthrough_uses_reviewed_bytes_and_guard() {
     };
     let archived = json(
         &home,
-        &["--format", "json", "archive", "engagement.toml", "archive"],
+        &[
+            "--format",
+            "json",
+            "pass",
+            "archive",
+            "--pass",
+            "engagement.toml",
+            "--archive",
+            "archive",
+        ],
     );
     let digest = archived["digest"].as_str().expect("digest");
     json(
         &home,
-        &["--format", "json", "spend", "engagement.toml", "calls"],
+        &[
+            "--format",
+            "json",
+            "spend",
+            "--pass",
+            "engagement.toml",
+            "calls",
+        ],
     );
     let ledger = root.join("engagement.toml.ledger");
     let old = fs::read(&ledger).expect("ledger");
-    let checkpoint = run(&home, &["checkpoint", "engagement.toml"]);
+    let checkpoint = run(
+        &home,
+        &["ledger", "checkpoint", "--pass", "engagement.toml"],
+    );
     fs::write(root.join("checkpoint.json"), checkpoint).expect("checkpoint");
     fs::write(&pass, format!("{original}\n# revised\n")).expect("edit");
     json(
         &home,
-        &["--format", "json", "spend", "engagement.toml", "calls"],
+        &[
+            "--format",
+            "json",
+            "spend",
+            "--pass",
+            "engagement.toml",
+            "calls",
+        ],
     );
     let verification = json(
         &other_home,
         &[
             "--format",
             "json",
-            "verify-checkpoint",
-            "engagement.toml.ledger",
+            "ledger",
+            "verify",
+            "--pass",
+            "engagement.toml",
+            "--checkpoint",
             "checkpoint.json",
         ],
     );
@@ -235,13 +264,21 @@ fn offline_recovery_walkthrough_uses_reviewed_bytes_and_guard() {
     assert_eq!(verification["added"], 1);
     assert!(!other_home.join("state").exists());
     assert_eq!(
-        run(&home, &["retrieve", "archive", digest]),
+        run(&home, &["archive", "get", "--archive", "archive", digest]),
         original.as_bytes()
     );
     fs::write(&ledger, old).expect("restore");
     let preview = json(
         &home,
-        &["--format", "json", "adopt", "engagement.toml", "--preview"],
+        &[
+            "--format",
+            "json",
+            "ledger",
+            "adopt",
+            "--pass",
+            "engagement.toml",
+            "--preview",
+        ],
     );
     assert_eq!(preview["carried"]["calls"], 1);
     let token = preview["token"].as_str().expect("token");
@@ -250,7 +287,9 @@ fn offline_recovery_walkthrough_uses_reviewed_bytes_and_guard() {
         &[
             "--format",
             "json",
+            "ledger",
             "adopt",
+            "--pass",
             "engagement.toml",
             "--reason",
             "restore",
@@ -272,7 +311,15 @@ fn offline_recovery_walkthrough_uses_reviewed_bytes_and_guard() {
     .expect("restore again");
     let next = json(
         &home,
-        &["--format", "json", "adopt", "engagement.toml", "--preview"],
+        &[
+            "--format",
+            "json",
+            "ledger",
+            "adopt",
+            "--pass",
+            "engagement.toml",
+            "--preview",
+        ],
     );
     let next_token = next["token"].as_str().expect("token");
     let spawn = || {
@@ -280,7 +327,9 @@ fn offline_recovery_walkthrough_uses_reviewed_bytes_and_guard() {
             .args([
                 "--format",
                 "json",
+                "ledger",
                 "adopt",
+                "--pass",
                 "engagement.toml",
                 "--reason",
                 "raced",
@@ -314,7 +363,15 @@ fn offline_recovery_walkthrough_uses_reviewed_bytes_and_guard() {
     fs::remove_file(&ledger).expect("remove ledger");
     let missing = json(
         &home,
-        &["--format", "json", "adopt", "engagement.toml", "--preview"],
+        &[
+            "--format",
+            "json",
+            "ledger",
+            "adopt",
+            "--pass",
+            "engagement.toml",
+            "--preview",
+        ],
     );
     assert_eq!(missing["case"], "ledger-missing");
     let missing_token = missing["token"].as_str().expect("token");
@@ -323,7 +380,9 @@ fn offline_recovery_walkthrough_uses_reviewed_bytes_and_guard() {
             .args([
                 "--format",
                 "json",
+                "ledger",
                 "adopt",
+                "--pass",
                 "engagement.toml",
                 "--reason",
                 "missing",

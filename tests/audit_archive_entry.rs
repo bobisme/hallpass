@@ -151,13 +151,15 @@ impl Env {
         ]);
     }
 
-    /// Record the owner's signature of `name` with `verify-approval
+    /// Record the owner's signature of `name` with `pass verify
     /// --archive`. Returns the digest.
     fn record(&self, name: &str) -> String {
         let signature = format!("{name}.sig");
         let reply = self.json(
             &[
-                "verify-approval",
+                "pass",
+                "verify",
+                "--pass",
                 name,
                 "--signature",
                 &signature,
@@ -186,7 +188,16 @@ impl Env {
             .env("HALLPASS_UNSAFE_TEST_CLOCK", NOW)
             .env_remove("FORMAT")
             .env_remove("HALLPASS_FORMAT")
-            .args(["--format", "json", "archive", name, "arch"])
+            .args([
+                "--format",
+                "json",
+                "pass",
+                "archive",
+                "--pass",
+                name,
+                "--archive",
+                "arch",
+            ])
             .output()
             .expect("run hallpass");
         assert_eq!(out.status.code(), Some(0), "{out:?}");
@@ -250,11 +261,14 @@ impl Env {
     }
 
     fn audits(&self, code: i32) -> [Value; 2] {
-        ["audit-receipts", "audit-charges"].map(|command| {
+        ["audit receipts", "audit charges"].map(|command| {
             self.json(
                 &[
-                    command,
+                    "audit",
+                    &command["audit ".len()..],
+                    "--pass",
                     "p.toml",
+                    "--archive",
                     "arch",
                     "--allowed-signers",
                     "trust",
@@ -269,8 +283,11 @@ impl Env {
     fn audit_text(&self, command: &str, code: i32) -> String {
         let (actual, out) = self.run(
             &[
-                command,
+                "audit",
+                &command["audit ".len()..],
+                "--pass",
                 "p.toml",
+                "--archive",
                 "arch",
                 "--allowed-signers",
                 "trust",
@@ -389,7 +406,7 @@ fn work_under_a_revision_after_a_newer_signed_one_was_archived_is_a_gap() {
         assert_eq!(row["superseded_at"], "2026-11-20T09:06:00Z", "{gap}");
         assert_eq!(audit["revisions"]["unverified"], 0, "{audit}");
     }
-    let text = env.audit_text("audit-receipts", 2);
+    let text = env.audit_text("audit receipts", 2);
     assert!(
         text.contains(&format!(
             "{a} 2 line(s). Sequences [3, 4]. Superseded by {b}, archived at 2026-11-20T09:06:00Z"
@@ -427,7 +444,9 @@ fn a_newer_revision_whose_signature_does_not_verify_does_not_supersede() {
     ]);
     let reply = env.json(
         &[
-            "verify-approval",
+            "pass",
+            "verify",
+            "--pass",
             "B.toml",
             "--signature",
             "B.toml.sig",
@@ -449,7 +468,10 @@ fn a_newer_revision_whose_signature_does_not_verify_does_not_supersede() {
     }
     // Without --allowed-signers, the record counts, and the audit is not
     // complete anyway.
-    let unchecked = env.json(&["audit-receipts", "p.toml", "arch"], 2);
+    let unchecked = env.json(
+        &["audit", "receipts", "--pass", "p.toml", "--archive", "arch"],
+        2,
+    );
     assert!(
         unchecked["gaps"]["superseded-revision-archived"]["sequences"] == json!([2]),
         "{unchecked}"
@@ -536,11 +558,11 @@ fn an_unsigned_revocation_in_the_archive_is_named_in_a_warning() {
             )) && warning.contains("it has no signature record")
                 && warning
                     .contains("2 line(s) were recorded at or after that time, sequences [2, 3]")
-                && warning.ends_with("record it with verify-approval --archive"),
+                && warning.ends_with("record it with pass verify --archive"),
             "{warning}"
         );
     }
-    let text = env.audit_text("audit-charges", 0);
+    let text = env.audit_text("audit charges", 0);
     assert!(text.contains(&c), "{text}");
 }
 

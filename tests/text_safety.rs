@@ -99,9 +99,11 @@ impl Case {
 
     /// Adopt as the README does: preview, then record with its token.
     fn adopt_reviewed(&self, pass: &str, reason: &str) -> (i32, Value) {
-        let (_, preview) = self.json(&["adopt", pass, "--preview"]);
+        let (_, preview) = self.json(&["ledger", "adopt", "--pass", pass, "--preview"]);
         let token = preview["token"].as_str().expect("token").to_owned();
-        self.json(&["adopt", pass, "--reason", reason, "--token", &token])
+        self.json(&[
+            "ledger", "adopt", "--pass", pass, "--reason", reason, "--token", &token,
+        ])
     }
 
     fn json(&self, args: &[&str]) -> (i32, Value) {
@@ -166,6 +168,7 @@ fn spend_ledger_and_receipt_text_show_one_rendering_of_a_reference() {
     for (seq, (reference, shown)) in (1..).zip(cases) {
         let (code, spend) = case.text(&[
             "spend",
+            "--pass",
             &pass,
             "calls",
             "--to",
@@ -183,7 +186,7 @@ fn spend_ledger_and_receipt_text_show_one_rendering_of_a_reference() {
         assert_eq!(value, reference);
         assert!(rest.starts_with(&format!("{receipt_rest}\n")), "{rest}");
 
-        let (code, ledger) = case.text(&["ledger", &pass]);
+        let (code, ledger) = case.text(&["ledger", "show", "--pass", &pass]);
         assert_eq!(code, 0, "{ledger}");
         let row = ledger
             .lines()
@@ -197,7 +200,14 @@ fn spend_ledger_and_receipt_text_show_one_rendering_of_a_reference() {
         assert_eq!(value, reference);
         assert_eq!(rest, receipt_rest);
 
-        let (code, receipt) = case.text(&["receipt", &pass, "--caller-ref", reference]);
+        let (code, receipt) = case.text(&[
+            "ledger",
+            "receipt",
+            "--pass",
+            &pass,
+            "--caller-ref",
+            reference,
+        ]);
         assert_eq!(code, 0, "{receipt}");
         assert!(
             receipt.starts_with(&format!("Receipt found for {shown}. 1 match.")),
@@ -208,12 +218,12 @@ fn spend_ledger_and_receipt_text_show_one_rendering_of_a_reference() {
         assert!(rest.starts_with(". 1 match."), "{rest}");
     }
     // The crafted target appears only inside the quoted reference.
-    let (_, ledger) = case.text(&["ledger", &pass]);
+    let (_, ledger) = case.text(&["ledger", "show", "--pass", &pass]);
     assert!(!ledger.contains("targets \"203.0.113.66"), "{ledger}");
     // No quote is escaped twice.
     assert!(!ledger.contains(r#"\\""#), "{ledger}");
     // JSON carries the exact text.
-    let (_, value) = case.json(&["ledger", &pass]);
+    let (_, value) = case.json(&["ledger", "show", "--pass", &pass]);
     let refs: Vec<&str> = value["entries"]
         .as_array()
         .expect("entries")
@@ -229,6 +239,7 @@ fn reconcile_and_reference_reconciliation_text_quote_references_once() {
     let pass = case.pass();
     let (code, spent) = case.json(&[
         "spend",
+        "--pass",
         &pass,
         "calls",
         "--to",
@@ -249,7 +260,7 @@ fn reconcile_and_reference_reconciliation_text_quote_references_once() {
         }]})
         .to_string(),
     );
-    let (code, out) = case.text(&["reconcile", &pass, &manifest]);
+    let (code, out) = case.text(&["audit", "manifest", "--pass", &pass, &manifest]);
     assert_eq!(code, 0, "{out}");
     let (value, rest) = quoted_after(&out, "  match        ");
     assert_eq!(value, CRAFTED);
@@ -257,10 +268,12 @@ fn reconcile_and_reference_reconciliation_text_quote_references_once() {
 
     // Lose the ledger, adopt, and reconcile the references it may have held.
     fs::rename(format!("{pass}.ledger"), case.path("lost.ledger")).expect("lose the ledger");
-    let (_, preview) = case.json(&["adopt", &pass, "--preview"]);
+    let (_, preview) = case.json(&["ledger", "adopt", "--pass", &pass, "--preview"]);
     let token = preview["token"].as_str().expect("token").to_owned();
     let (code, out) = case.text(&[
+        "ledger",
         "adopt",
+        "--pass",
         &pass,
         "--reason",
         r#"lost "by" \ mistake"#,
@@ -277,7 +290,9 @@ fn reconcile_and_reference_reconciliation_text_quote_references_once() {
             .to_string(),
     );
     let reconcile = [
-        "reconcile-references",
+        "ledger",
+        "references",
+        "--pass",
         &pass,
         "--adoption",
         "1",
@@ -288,7 +303,7 @@ fn reconcile_and_reference_reconciliation_text_quote_references_once() {
     ];
     let (code, out) = case.text(&reconcile);
     assert_eq!(code, 0, "{out}");
-    let (_, ledger) = case.text(&["ledger", &pass]);
+    let (_, ledger) = case.text(&["ledger", "show", "--pass", &pass]);
     let (first, rest) = quoted_after(&ledger, "references: ");
     assert_eq!(first, CRAFTED);
     let (second, rest) = unquote(rest.strip_prefix(", ").expect("a second reference"))
@@ -322,14 +337,14 @@ fn new_references_notes_and_reasons_refuse_format_characters() {
     for (class, c) in FORMAT_SAMPLES {
         let text = format!("ref{c}1");
         for flag in ["--caller-ref", "--note"] {
-            let (code, value) = case.json(&["spend", &pass, "calls", flag, &text]);
+            let (code, value) = case.json(&["spend", "--pass", &pass, "calls", flag, &text]);
             assert_eq!(code, 1, "{class} in {flag}: {value}");
             assert_eq!(value["error"]["code"], "usage", "{class}: {value}");
             let message = value["error"]["message"].as_str().expect("message");
             assert!(message.contains(&code_point(c)), "{class}: {message}");
             assert!(message.contains("nothing was recorded"), "{message}");
         }
-        let (code, value) = case.json(&["adopt", &pass, "--reason", &text]);
+        let (code, value) = case.json(&["ledger", "adopt", "--pass", &pass, "--reason", &text]);
         assert_eq!(code, 1, "{class} in a reason: {value}");
         assert!(
             value["error"]["message"]
@@ -346,7 +361,7 @@ fn new_references_refuse_leading_and_trailing_spaces() {
     let case = Case::new();
     let pass = case.pass();
     for text in [" ref-1", "ref-1 ", "\u{a0}ref-1", "ref-1\u{3000}"] {
-        let (code, value) = case.json(&["spend", &pass, "calls", "--caller-ref", text]);
+        let (code, value) = case.json(&["spend", "--pass", &pass, "calls", "--caller-ref", text]);
         assert_eq!(code, 1, "{text:?}: {value}");
         let message = value["error"]["message"].as_str().expect("message");
         // Since bn-2gh a look-alike space is refused anywhere, and named.
@@ -364,6 +379,7 @@ fn new_references_refuse_leading_and_trailing_spaces() {
     // A space inside a reference, and a note's surrounding spaces, are fine.
     let (code, value) = case.json(&[
         "spend",
+        "--pass",
         &pass,
         "calls",
         "--caller-ref",
@@ -378,7 +394,7 @@ fn new_references_refuse_leading_and_trailing_spaces() {
 fn a_new_reference_list_refuses_what_a_new_reference_refuses() {
     let case = Case::new();
     let pass = case.pass();
-    let (code, _) = case.json(&["spend", &pass, "calls"]);
+    let (code, _) = case.json(&["spend", "--pass", &pass, "calls"]);
     assert_eq!(code, 0);
     fs::rename(format!("{pass}.ledger"), case.path("lost.ledger")).expect("lose the ledger");
     assert_eq!(case.adopt_reviewed(&pass, "lost").0, 0);
@@ -397,7 +413,9 @@ fn a_new_reference_list_refuses_what_a_new_reference_refuses() {
             &json!({"version": 1, "pass_id": "text-1", "references": ["ok", bad]}).to_string(),
         );
         let (code, value) = case.json(&[
-            "reconcile-references",
+            "ledger",
+            "references",
+            "--pass",
             &pass,
             "--adoption",
             "1",
@@ -449,7 +467,7 @@ fn every_pass_text_field_refuses_format_characters() {
             ),
         ] {
             let file = case.file("bad.toml", &PASS.replace(from, &to));
-            let (code, value) = case.json(&["check", &file]);
+            let (code, value) = case.json(&["check", "--pass", &file]);
             assert_eq!(code, 1, "{class} in {field}: {value}");
             let problems = value["problems"].as_array().expect("problems");
             assert!(
@@ -471,7 +489,11 @@ fn diff_names_an_invisible_change_instead_of_showing_two_equal_values() {
         "new.toml",
         &PASS.replace("owner = \"Owner\"", "owner = \"Own\u{200b}er\""),
     );
-    let (code, out, err) = case.run_in("state", "text", &["diff", &old, &new]);
+    let (code, out, err) = case.run_in(
+        "state",
+        "text",
+        &["pass", "diff", "--pass", &new, "--against", &old],
+    );
     assert_eq!(code, 1, "{out}{err}");
     let shown = format!("{out}{err}");
     assert!(
@@ -503,6 +525,7 @@ fn a_ledger_written_earlier_with_format_characters_still_reads_and_shows_them() 
     let pass = case.pass();
     let (code, _) = case.json(&[
         "spend",
+        "--pass",
         &pass,
         "calls",
         "--to",
@@ -515,7 +538,11 @@ fn a_ledger_written_earlier_with_format_characters_still_reads_and_shows_them() 
     ]);
     assert_eq!(code, 0);
     // An adoption in a second state directory, which had no witness.
-    let (code, _, err) = case.run_in("second", "json", &["adopt", &pass, "--reason", "REASON"]);
+    let (code, _, err) = case.run_in(
+        "second",
+        "json",
+        &["ledger", "adopt", "--pass", &pass, "--reason", "REASON"],
+    );
     assert_eq!(code, 0, "{err}");
     // An older hallpass accepted these, and serde_json writes them raw.
     let reference = "ref\u{200b}1\u{e0065} ";
@@ -535,7 +562,7 @@ fn a_ledger_written_earlier_with_format_characters_still_reads_and_shows_them() 
     );
 
     // Read with no witness, as a copy of the ledger would be: it reads.
-    let (code, out, err) = case.run_in("third", "text", &["ledger", &pass]);
+    let (code, out, err) = case.run_in("third", "text", &["ledger", "show", "--pass", &pass]);
     assert_eq!(code, 0, "{out}{err}");
     assert!(!out.contains("ledger-corrupt") && !err.contains("ledger-corrupt"));
     assert!(
@@ -551,7 +578,7 @@ fn a_ledger_written_earlier_with_format_characters_still_reads_and_shows_them() 
         assert!(!out.contains(c), "{c:?} shown raw: {out:?}");
     }
     // JSON carries the exact text.
-    let (code, out, _) = case.run_in("third", "json", &["ledger", &pass]);
+    let (code, out, _) = case.run_in("third", "json", &["ledger", "show", "--pass", &pass]);
     assert_eq!(code, 0, "{out}");
     let value: Value = serde_json::from_str(&out).expect("json");
     let debit = &value["entries"][0];
@@ -562,7 +589,14 @@ fn a_ledger_written_earlier_with_format_characters_still_reads_and_shows_them() 
     let (code, out, err) = case.run_in(
         "third",
         "text",
-        &["receipt", &pass, "--caller-ref", reference],
+        &[
+            "ledger",
+            "receipt",
+            "--pass",
+            &pass,
+            "--caller-ref",
+            reference,
+        ],
     );
     assert_eq!(code, 0, "{out}{err}");
     assert!(
@@ -581,13 +615,17 @@ fn a_ledger_written_earlier_with_format_characters_still_reads_and_shows_them() 
         }]})
         .to_string(),
     );
-    let (_, out, err) = case.run_in("third", "text", &["reconcile", &pass, &manifest]);
+    let (_, out, err) = case.run_in(
+        "third",
+        "text",
+        &["audit", "manifest", "--pass", &pass, &manifest],
+    );
     assert!(
         out.contains(r#"  match        "ref\u{200b}1\u{e0065} " (ledger sequence 1)"#),
         "{out}{err}"
     );
     // A new spend cannot record it again.
-    let (code, value) = case.json(&["spend", &pass, "calls", "--caller-ref", reference]);
+    let (code, value) = case.json(&["spend", "--pass", &pass, "calls", "--caller-ref", reference]);
     assert_eq!(code, 1, "{value}");
 }
 
@@ -595,7 +633,7 @@ fn a_ledger_written_earlier_with_format_characters_still_reads_and_shows_them() 
 fn a_reference_reconciliation_written_earlier_with_format_characters_still_reads() {
     let case = Case::new();
     let pass = case.pass();
-    assert_eq!(case.json(&["spend", &pass, "calls"]).0, 0);
+    assert_eq!(case.json(&["spend", "--pass", &pass, "calls"]).0, 0);
     fs::rename(format!("{pass}.ledger"), case.path("lost.ledger")).expect("lose the ledger");
     assert_eq!(case.adopt_reviewed(&pass, "lost").0, 0);
     let list = case.file(
@@ -603,7 +641,9 @@ fn a_reference_reconciliation_written_earlier_with_format_characters_still_reads
         &json!({"version": 1, "pass_id": "text-1", "references": ["REF"]}).to_string(),
     );
     let (code, value) = case.json(&[
-        "reconcile-references",
+        "ledger",
+        "references",
+        "--pass",
         &pass,
         "--adoption",
         "1",
@@ -619,13 +659,13 @@ fn a_reference_reconciliation_written_earlier_with_format_characters_still_reads
         line.replace("\"REF\"", &format!("\"{reference}\""))
             .replace("\"REASON\"", &format!("\"{reason}\""))
     });
-    let (code, out, err) = case.run_in("other", "text", &["ledger", &pass]);
+    let (code, out, err) = case.run_in("other", "text", &["ledger", "show", "--pass", &pass]);
     assert_eq!(code, 0, "{out}{err}");
     assert!(
         out.contains(r#"references: "\u{feff}ref\u{200b}1 "  reason: from the log\u{00ad}"#),
         "{out}"
     );
-    let (_, out, _) = case.run_in("other", "json", &["ledger", &pass]);
+    let (_, out, _) = case.run_in("other", "json", &["ledger", "show", "--pass", &pass]);
     let value: Value = serde_json::from_str(&out).expect("json");
     let recorded = &value["reference_reconciliations"][0];
     assert_eq!(recorded["references"][0], reference);

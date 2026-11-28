@@ -2,8 +2,8 @@
 //! (bn-tia9): `doctor --checkpoint` blocks a ledger behind the checkpoint
 //! and names `adopt --checkpoint --preview`; the adoption carries what the
 //! checkpoint's totals record beyond the ledger, so counts only rise; it is
-//! lossy, so guarded spends wait for `reconcile-references`; then doctor is
-//! healthy. Every other relation `verify-checkpoint` reports is explained,
+//! lossy, so guarded spends wait for `ledger references`; then doctor is
+//! healthy. Every other relation `ledger verify` reports is explained,
 //! not merged.
 
 #![cfg(feature = "cli")]
@@ -94,6 +94,7 @@ impl Case {
         let n = n.to_string();
         let (rc, out) = self.json(&[
             "spend",
+            "--pass",
             PASS_FILE,
             "calls",
             "--n",
@@ -129,18 +130,18 @@ impl Case {
 
     /// Export a checkpoint to the offsite file, as the docs say.
     fn export(&self) -> Value {
-        let (rc, out) = self.json(&["checkpoint", PASS_FILE]);
+        let (rc, out) = self.json(&["ledger", "checkpoint", "--pass", PASS_FILE]);
         assert_eq!(rc, 0, "{out}");
         write_private(&self.path(CHECKPOINT), &format!("{out}\n"));
         out
     }
 
     fn doctor(&self) -> (i32, Value) {
-        self.json(&["doctor", PASS_FILE, "--checkpoint", CHECKPOINT])
+        self.json(&["doctor", "--pass", PASS_FILE, "--checkpoint", CHECKPOINT])
     }
 
     fn spent(&self) -> u64 {
-        let (rc, status) = self.json(&["status", PASS_FILE]);
+        let (rc, status) = self.json(&["status", "--pass", PASS_FILE]);
         assert_eq!(rc, 0, "{status}");
         status["counters"]
             .as_array()
@@ -216,13 +217,20 @@ fn a_whole_machine_restore_goes_from_blocked_to_healthy_with_the_lost_spends_cou
     let case = Case::restored();
 
     // What the evaluation saw: everything agrees but the checkpoint.
-    let (rc, verified) = case.json(&["verify-checkpoint", "c/p.toml.ledger", CHECKPOINT]);
+    let (rc, verified) = case.json(&[
+        "ledger",
+        "verify",
+        "--pass",
+        "c/p.toml",
+        "--checkpoint",
+        CHECKPOINT,
+    ]);
     assert_eq!(
         (rc, &verified["result"], &verified["relation"]),
         (2, &Value::from("mismatch"), &Value::from("shorter")),
         "{verified}"
     );
-    let (rc, plain) = case.json(&["doctor", PASS_FILE]);
+    let (rc, plain) = case.json(&["doctor", "--pass", PASS_FILE]);
     assert_eq!(
         (rc, &plain["result"]),
         (0, &Value::from("healthy")),
@@ -240,11 +248,13 @@ fn a_whole_machine_restore_goes_from_blocked_to_healthy_with_the_lost_spends_cou
         next,
         [
             "hallpass",
+            "ledger",
             "adopt",
+            "--pass",
             PASS_FILE,
             "--checkpoint",
             CHECKPOINT,
-            "--preview"
+            "--preview",
         ],
         "{doctor}"
     );
@@ -256,7 +266,7 @@ fn a_whole_machine_restore_goes_from_blocked_to_healthy_with_the_lost_spends_cou
 
     // The adoption without the checkpoint still has nothing to adopt, and
     // says where to look.
-    let (rc, plain) = case.json(&["adopt", PASS_FILE, "--preview"]);
+    let (rc, plain) = case.json(&["ledger", "adopt", "--pass", PASS_FILE, "--preview"]);
     assert_eq!(rc, 1, "{plain}");
     assert!(
         message(&plain).contains("--checkpoint CHECKPOINT"),
@@ -284,7 +294,9 @@ fn a_whole_machine_restore_goes_from_blocked_to_healthy_with_the_lost_spends_cou
 
     let token = preview["token"].as_str().expect("token");
     let (rc, adopted) = case.json(&[
+        "ledger",
         "adopt",
+        "--pass",
         PASS_FILE,
         "--checkpoint",
         CHECKPOINT,
@@ -304,7 +316,7 @@ fn a_whole_machine_restore_goes_from_blocked_to_healthy_with_the_lost_spends_cou
     assert_eq!(case.spent(), 4);
 
     // The ledger shows the adoption and the checkpoint it acted on.
-    let (_, ledger) = case.json(&["ledger", PASS_FILE]);
+    let (_, ledger) = case.json(&["ledger", "show", "--pass", PASS_FILE]);
     let adoption = &ledger["adoptions"][0];
     assert_eq!(adoption["checkpoint"]["seq"], 4, "{ledger}");
     assert_eq!(adoption["may_have_lost_references"], true, "{ledger}");
@@ -313,6 +325,7 @@ fn a_whole_machine_restore_goes_from_blocked_to_healthy_with_the_lost_spends_cou
     // Lossy: a guarded spend waits for the references.
     let (rc, guarded) = case.json(&[
         "spend",
+        "--pass",
         PASS_FILE,
         "calls",
         "--to",
@@ -337,10 +350,18 @@ fn a_whole_machine_restore_goes_from_blocked_to_healthy_with_the_lost_spends_cou
         "{doctor}"
     );
     let next = words(&doctor["next"]);
-    assert_eq!(next[1], "reconcile-references", "{doctor}");
+    assert_eq!(next[1..3], ["ledger", "references"], "{doctor}");
 
     // A second adoption from the same checkpoint is refused.
-    let (rc, again) = case.json(&["adopt", PASS_FILE, "--checkpoint", CHECKPOINT, "--preview"]);
+    let (rc, again) = case.json(&[
+        "ledger",
+        "adopt",
+        "--pass",
+        PASS_FILE,
+        "--checkpoint",
+        CHECKPOINT,
+        "--preview",
+    ]);
     assert_eq!(rc, 1, "{again}");
     assert!(
         message(&again).contains("already acted on this checkpoint"),
@@ -352,7 +373,9 @@ fn a_whole_machine_restore_goes_from_blocked_to_healthy_with_the_lost_spends_cou
     write_private(&case.path("refs.json"), &format!("{list}\n"));
     let seq_text = seq.to_string();
     let (rc, reconciled) = case.json(&[
-        "reconcile-references",
+        "ledger",
+        "references",
+        "--pass",
         PASS_FILE,
         "--adoption",
         &seq_text,
@@ -378,6 +401,7 @@ fn a_whole_machine_restore_goes_from_blocked_to_healthy_with_the_lost_spends_cou
     // lost spends.
     let (rc, duplicate) = case.json(&[
         "spend",
+        "--pass",
         PASS_FILE,
         "calls",
         "--to",
@@ -393,6 +417,7 @@ fn a_whole_machine_restore_goes_from_blocked_to_healthy_with_the_lost_spends_cou
     );
     let (rc, fresh) = case.json(&[
         "spend",
+        "--pass",
         PASS_FILE,
         "calls",
         "--to",
@@ -441,7 +466,15 @@ fn a_ledger_that_holds_the_checkpointed_line_is_healthy_and_has_nothing_to_adopt
     let holds = doctor["findings"].to_string();
     assert!(holds.contains("followed by 1 later entries"), "{holds}");
 
-    let (rc, preview) = case.json(&["adopt", PASS_FILE, "--checkpoint", CHECKPOINT, "--preview"]);
+    let (rc, preview) = case.json(&[
+        "ledger",
+        "adopt",
+        "--pass",
+        PASS_FILE,
+        "--checkpoint",
+        CHECKPOINT,
+        "--preview",
+    ]);
     assert_eq!(rc, 1, "{preview}");
     assert!(
         message(&preview).contains("holds the line the checkpoint commits to"),
@@ -457,7 +490,14 @@ fn another_history_at_the_checkpointed_sequence_is_placed_and_adopted() {
     for reference in ["run-5", "run-6", "run-7"] {
         case.spend(reference, 1);
     }
-    let (rc, verified) = case.json(&["verify-checkpoint", "c/p.toml.ledger", CHECKPOINT]);
+    let (rc, verified) = case.json(&[
+        "ledger",
+        "verify",
+        "--pass",
+        "c/p.toml",
+        "--checkpoint",
+        CHECKPOINT,
+    ]);
     assert_eq!(
         (rc, &verified["relation"]),
         (2, &Value::from("mismatch")),
@@ -469,15 +509,25 @@ fn another_history_at_the_checkpointed_sequence_is_placed_and_adopted() {
     let (rc, doctor) = case.doctor();
     assert_eq!(rc, 2, "{doctor}");
     assert_eq!(doctor["problem"], "checkpoint-behind", "{doctor}");
-    assert_eq!(doctor["next"][1], "adopt", "{doctor}");
+    assert_eq!(doctor["next"][2], "adopt", "{doctor}");
 
     // A checkpoint adoption is lossy, so it needs the reviewed token. The
     // count ends at the checkpoint's 4 plus the 3 spends since the restore.
-    let (rc, preview) = case.json(&["adopt", PASS_FILE, "--checkpoint", CHECKPOINT, "--preview"]);
+    let (rc, preview) = case.json(&[
+        "ledger",
+        "adopt",
+        "--pass",
+        PASS_FILE,
+        "--checkpoint",
+        CHECKPOINT,
+        "--preview",
+    ]);
     assert_eq!(rc, 0, "{preview}");
     let token = preview["token"].as_str().expect("token").to_owned();
     let (rc, adopt) = case.json(&[
+        "ledger",
         "adopt",
+        "--pass",
         PASS_FILE,
         "--checkpoint",
         CHECKPOINT,
@@ -499,7 +549,14 @@ fn a_shorter_ledger_that_counts_more_than_the_checkpoint_has_new_spends_on_top()
     // checkpoint's line hashes prove entries 1 and 2 its own and entry 3
     // not, so entry 3 counts on top of the checkpoint's totals.
     case.spend("run-5", 5);
-    let (rc, verified) = case.json(&["verify-checkpoint", "c/p.toml.ledger", CHECKPOINT]);
+    let (rc, verified) = case.json(&[
+        "ledger",
+        "verify",
+        "--pass",
+        "c/p.toml",
+        "--checkpoint",
+        CHECKPOINT,
+    ]);
     assert_eq!(
         (rc, &verified["relation"]),
         (2, &Value::from("shorter")),
@@ -508,7 +565,15 @@ fn a_shorter_ledger_that_counts_more_than_the_checkpoint_has_new_spends_on_top()
     let (rc, doctor) = case.doctor();
     assert_eq!(rc, 2, "{doctor}");
     assert_eq!(doctor["problem"], "checkpoint-behind", "{doctor}");
-    let (rc, preview) = case.json(&["adopt", PASS_FILE, "--checkpoint", CHECKPOINT, "--preview"]);
+    let (rc, preview) = case.json(&[
+        "ledger",
+        "adopt",
+        "--pass",
+        PASS_FILE,
+        "--checkpoint",
+        CHECKPOINT,
+        "--preview",
+    ]);
     assert_eq!(rc, 0, "{preview}");
     assert_eq!(preview["carried"]["calls"], 2, "{preview}");
     assert_eq!(preview["totals"]["calls"], 9, "{preview}");
@@ -525,7 +590,14 @@ fn a_checkpoint_without_totals_shows_the_loss_but_carries_nothing() {
     let bare = exported["checkpoint"].to_string();
     write_private(&case.path(CHECKPOINT), &format!("{bare}\n"));
 
-    let (rc, verified) = case.json(&["verify-checkpoint", "c/p.toml.ledger", CHECKPOINT]);
+    let (rc, verified) = case.json(&[
+        "ledger",
+        "verify",
+        "--pass",
+        "c/p.toml",
+        "--checkpoint",
+        CHECKPOINT,
+    ]);
     assert_eq!(
         (rc, &verified["relation"]),
         (2, &Value::from("shorter")),
@@ -535,7 +607,15 @@ fn a_checkpoint_without_totals_shows_the_loss_but_carries_nothing() {
     assert_eq!(rc, 2, "{doctor}");
     assert_eq!(doctor["problem"], "checkpoint-behind", "{doctor}");
     assert_eq!(doctor["next"], Value::Null, "{doctor}");
-    let (rc, preview) = case.json(&["adopt", PASS_FILE, "--checkpoint", CHECKPOINT, "--preview"]);
+    let (rc, preview) = case.json(&[
+        "ledger",
+        "adopt",
+        "--pass",
+        PASS_FILE,
+        "--checkpoint",
+        CHECKPOINT,
+        "--preview",
+    ]);
     assert_eq!(rc, 1, "{preview}");
     assert!(message(&preview).contains("records no totals"), "{preview}");
 }
@@ -554,18 +634,40 @@ fn doctor_and_adopt_refuse_exactly_the_checkpoints_verify_checkpoint_refuses() {
     for (name, value) in [("bad", bad), ("unknown", unknown), ("version", version)] {
         let file = format!("offsite/{name}.json");
         write_private(&case.path(&file), &format!("{value}\n"));
-        let (rc, verified) = case.json(&["verify-checkpoint", "c/p.toml.ledger", &file]);
+        let (rc, verified) = case.json(&[
+            "ledger",
+            "verify",
+            "--pass",
+            "c/p.toml",
+            "--checkpoint",
+            &file,
+        ]);
         assert_eq!(rc, 1, "{verified}");
-        let (rc, doctor) = case.json(&["doctor", PASS_FILE, "--checkpoint", &file]);
+        let (rc, doctor) = case.json(&["doctor", "--pass", PASS_FILE, "--checkpoint", &file]);
         assert_eq!(rc, 1, "{doctor}");
         assert_eq!(message(&doctor), message(&verified), "{name}");
-        let (rc, adopt) = case.json(&["adopt", PASS_FILE, "--checkpoint", &file, "--preview"]);
+        let (rc, adopt) = case.json(&[
+            "ledger",
+            "adopt",
+            "--pass",
+            PASS_FILE,
+            "--checkpoint",
+            &file,
+            "--preview",
+        ]);
         assert_eq!(rc, 1, "{adopt}");
         assert_eq!(message(&adopt), message(&verified), "{name}");
     }
     let names = serde_json::json!({"version": 1, "pass_id": ID, "seq": 4, "hash": exported["checkpoint"]["hash"], "totals": {"not a counter": 1}});
     write_private(&case.path("offsite/names.json"), &format!("{names}\n"));
-    let (rc, verified) = case.json(&["verify-checkpoint", "c/p.toml.ledger", "offsite/names.json"]);
+    let (rc, verified) = case.json(&[
+        "ledger",
+        "verify",
+        "--pass",
+        "c/p.toml",
+        "--checkpoint",
+        "offsite/names.json",
+    ]);
     assert_eq!(rc, 1, "{verified}");
     assert!(
         message(&verified).contains("invalid checkpoint totals"),
@@ -583,7 +685,15 @@ fn a_checkpoint_of_another_pass_blocks_as_foreign() {
     let (rc, doctor) = case.doctor();
     assert_eq!(rc, 2, "{doctor}");
     assert_eq!(doctor["problem"], "checkpoint-foreign", "{doctor}");
-    let (rc, preview) = case.json(&["adopt", PASS_FILE, "--checkpoint", CHECKPOINT, "--preview"]);
+    let (rc, preview) = case.json(&[
+        "ledger",
+        "adopt",
+        "--pass",
+        PASS_FILE,
+        "--checkpoint",
+        CHECKPOINT,
+        "--preview",
+    ]);
     assert_eq!(rc, 1, "{preview}");
     assert!(
         message(&preview).contains("is for pass `other-pass`"),
@@ -594,13 +704,23 @@ fn a_checkpoint_of_another_pass_blocks_as_foreign() {
 #[test]
 fn a_token_goes_stale_when_the_ledger_changes_after_the_preview() {
     let case = Case::restored();
-    let (rc, preview) = case.json(&["adopt", PASS_FILE, "--checkpoint", CHECKPOINT, "--preview"]);
+    let (rc, preview) = case.json(&[
+        "ledger",
+        "adopt",
+        "--pass",
+        PASS_FILE,
+        "--checkpoint",
+        CHECKPOINT,
+        "--preview",
+    ]);
     assert_eq!(rc, 0, "{preview}");
     let token = preview["token"].as_str().expect("token").to_owned();
     // One spend changes the ledger after the preview.
     case.spend("run-5", 1);
     let (rc, adopt) = case.json(&[
+        "ledger",
         "adopt",
+        "--pass",
         PASS_FILE,
         "--checkpoint",
         CHECKPOINT,
@@ -626,19 +746,29 @@ fn with_a_witness_newer_than_the_ledger_the_higher_of_the_two_is_carried() {
     case.export();
     // The ledger from one copy, the state directory from a newer one.
     case.restore("ledger-at-2", "state-at-3");
-    let (rc, preview) = case.json(&["adopt", PASS_FILE, "--preview"]);
+    let (rc, preview) = case.json(&["ledger", "adopt", "--pass", PASS_FILE, "--preview"]);
     assert_eq!(rc, 0, "{preview}");
     assert_eq!(preview["case"], "ledger-changed", "{preview}");
     assert_eq!(preview["carried"]["calls"], 1, "{preview}");
 
-    let (rc, preview) = case.json(&["adopt", PASS_FILE, "--checkpoint", CHECKPOINT, "--preview"]);
+    let (rc, preview) = case.json(&[
+        "ledger",
+        "adopt",
+        "--pass",
+        PASS_FILE,
+        "--checkpoint",
+        CHECKPOINT,
+        "--preview",
+    ]);
     assert_eq!(rc, 0, "{preview}");
     assert_eq!(preview["case"], "ledger-changed", "{preview}");
     assert_eq!(preview["carried"]["calls"], 3, "{preview}");
     assert_eq!(preview["totals"]["calls"], 5, "{preview}");
     let token = preview["token"].as_str().expect("token");
     let (rc, adopted) = case.json(&[
+        "ledger",
         "adopt",
+        "--pass",
         PASS_FILE,
         "--checkpoint",
         CHECKPOINT,
@@ -659,7 +789,7 @@ fn a_restore_to_before_the_first_spend_is_caught_and_adopted() {
     // Nothing of the ledger or the state survives.
     fs::remove_file(case.path("c/p.toml.ledger")).expect("drop ledger");
     fs::remove_dir_all(case.state()).expect("drop state");
-    let (rc, plain) = case.json(&["doctor", PASS_FILE]);
+    let (rc, plain) = case.json(&["doctor", "--pass", PASS_FILE]);
     assert_eq!(
         (rc, &plain["result"]),
         (0, &Value::from("healthy")),
@@ -668,7 +798,15 @@ fn a_restore_to_before_the_first_spend_is_caught_and_adopted() {
     let (rc, doctor) = case.doctor();
     assert_eq!(rc, 2, "{doctor}");
     assert_eq!(doctor["problem"], "checkpoint-behind", "{doctor}");
-    let (rc, preview) = case.json(&["adopt", PASS_FILE, "--checkpoint", CHECKPOINT, "--preview"]);
+    let (rc, preview) = case.json(&[
+        "ledger",
+        "adopt",
+        "--pass",
+        PASS_FILE,
+        "--checkpoint",
+        CHECKPOINT,
+        "--preview",
+    ]);
     assert_eq!(rc, 0, "{preview}");
     assert_eq!(preview["case"], "checkpoint-behind", "{preview}");
     assert_eq!(preview["carried"]["calls"], 2, "{preview}");
@@ -678,7 +816,9 @@ fn a_restore_to_before_the_first_spend_is_caught_and_adopted() {
     );
     let token = preview["token"].as_str().expect("token");
     let (rc, adopted) = case.json(&[
+        "ledger",
         "adopt",
+        "--pass",
         PASS_FILE,
         "--checkpoint",
         CHECKPOINT,

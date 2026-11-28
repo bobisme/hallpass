@@ -5,7 +5,7 @@
 //! - `archive.seq` at `u64::MAX`: no entry can be numbered after it. The archive
 //!   refuses with `archive-corrupt` instead of wrapping to 0, and an entry
 //!   numbered `u64::MAX` gives no order, so the audit reports it ambiguous.
-//! - `test-pass` suites and `rehearse` scenarios name the line and column of
+//! - `pass test` suites and `rehearse` scenarios name the line and column of
 //!   a TOML syntax error, with no escaped newlines.
 //!
 //! Tests need OpenSSH `ssh-keygen` and return early without it.
@@ -142,13 +142,15 @@ impl Env {
         ]);
     }
 
-    /// Record the owner's signature of `name` with `verify-approval
+    /// Record the owner's signature of `name` with `pass verify
     /// --archive`. Returns the digest.
     fn record(&self, name: &str) -> String {
         let signature = format!("{name}.sig");
         let reply = self.json(
             &[
-                "verify-approval",
+                "pass",
+                "verify",
+                "--pass",
                 name,
                 "--signature",
                 &signature,
@@ -194,8 +196,11 @@ impl Env {
     fn audit(&self, command: &str, code: i32) -> Value {
         self.json(
             &[
-                command,
+                "audit",
+                &command["audit ".len()..],
+                "--pass",
                 "p.toml",
+                "--archive",
                 "arch",
                 "--allowed-signers",
                 "trust",
@@ -225,13 +230,19 @@ fn a_counter_at_the_largest_number_refuses_to_archive() {
     env.write("A.toml", &pass());
     env.write("B.toml", &narrowed());
     let a = {
-        let reply = env.json(&["archive", "A.toml", "arch"], 0);
+        let reply = env.json(
+            &["pass", "archive", "--pass", "A.toml", "--archive", "arch"],
+            0,
+        );
         reply["digest"].as_str().expect("digest").to_owned()
     };
     let counter = env.path("arch/archive.seq");
     fs::write(&counter, format!("{}\n", u64::MAX)).expect("damage");
 
-    let reply = env.json(&["archive", "B.toml", "arch"], 1);
+    let reply = env.json(
+        &["pass", "archive", "--pass", "B.toml", "--archive", "arch"],
+        1,
+    );
     assert_eq!(reply["error"]["code"], "archive-corrupt", "{reply}");
     let message = reply["error"]["message"].as_str().expect("message");
     assert!(message.contains("largest number"), "{reply}");
@@ -262,10 +273,16 @@ fn a_counter_at_the_largest_number_gets_a_readable_text_error() {
     }
     let env = Env::new();
     env.write("A.toml", &pass());
-    env.json(&["archive", "A.toml", "arch"], 0);
+    env.json(
+        &["pass", "archive", "--pass", "A.toml", "--archive", "arch"],
+        0,
+    );
     fs::write(env.path("arch/archive.seq"), format!("{}\n", u64::MAX)).expect("damage");
     env.write("C.toml", &format!("{}# c\n", pass()));
-    let (code, text) = env.run(&["archive", "C.toml", "arch"], "text");
+    let (code, text) = env.run(
+        &["pass", "archive", "--pass", "C.toml", "--archive", "arch"],
+        "text",
+    );
     assert_eq!(code, 1, "{text}");
     assert!(text.contains("archive-corrupt"), "{text}");
     assert!(text.contains("largest number"), "{text}");
@@ -288,7 +305,7 @@ fn an_entry_numbered_at_the_largest_number_is_order_ambiguous() {
     env.entered(&b, "2026-11-20T08:30:00.600000000Z", u64::MAX);
     env.write("p.toml", &pass());
     assert_eq!(env.spend("2026-11-20T08:30:00.900000000Z"), 1);
-    let audit = env.audit("audit-charges", 2);
+    let audit = env.audit("audit charges", 2);
     let gaps = gap_names(&audit);
     assert!(
         gaps.iter().any(|g| g == "revision-order-ambiguous"),
@@ -308,7 +325,7 @@ fn a_suite_syntax_error_names_its_line_and_column() {
         "suite.toml",
         "format = 1\n[[case]]\nto = \"192.0.2.10:443/tcp\"\nexpect = allowed\n",
     );
-    let (code, text) = env.run(&["test-pass", "p.toml", "suite.toml"], "text");
+    let (code, text) = env.run(&["pass", "test", "--pass", "p.toml", "suite.toml"], "text");
     assert_eq!(code, 1, "{text}");
     assert!(text.contains("TOML at line 4, column 10"), "{text}");
     assert!(text.contains("string values must be quoted"), "{text}");
@@ -321,7 +338,7 @@ fn a_scenario_syntax_error_names_its_line_and_column() {
     let env = Env::new();
     env.write("p.toml", &pass());
     env.write("sc.toml", "version = 1\n[[step]\nid = \"a\"\n");
-    let (code, text) = env.run(&["rehearse", "p.toml", "sc.toml"], "text");
+    let (code, text) = env.run(&["pass", "rehearse", "--pass", "p.toml", "sc.toml"], "text");
     assert_eq!(code, 1, "{text}");
     assert!(text.contains("at line 2, column 8"), "{text}");
     assert!(text.contains("unclosed array table"), "{text}");
@@ -336,7 +353,7 @@ fn a_scenario_shape_error_is_one_readable_line() {
         "sc.toml",
         "version = 1\n[[step]]\nat = \"2026-11-20T09:00:00Z\"\n",
     );
-    let (code, text) = env.run(&["rehearse", "p.toml", "sc.toml"], "text");
+    let (code, text) = env.run(&["pass", "rehearse", "--pass", "p.toml", "sc.toml"], "text");
     assert_eq!(code, 1, "{text}");
     assert!(text.contains("missing field `id`"), "{text}");
     assert!(!text.contains("\\u{000a}"), "{text}");

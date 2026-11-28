@@ -380,7 +380,7 @@ impl StateDir {
         self.unavailable(
             pass_id,
             format!(
-                "{} is missing, but {} shows that this state directory recorded a witness for this pass (its last logical ledger sequence was {} (spent: {}) on {}), so the witness was lost, not a pass arriving from another machine, user or state directory. Without the witness, an older copy of the ledger would count less than was spent. Put the witness back from a backup of the state directory; if it is really lost, run `hallpass adopt` with `--preview` first: the adoption checks the ledger against that record and carries what the record has beyond the ledger, so the count is not lowered",
+                "{} is missing, but {} shows that this state directory recorded a witness for this pass (its last logical ledger sequence was {} (spent: {}) on {}), so the witness was lost, not a pass arriving from another machine, user or state directory. Without the witness, an older copy of the ledger would count less than was spent. Put the witness back from a backup of the state directory; if it is really lost, run `hallpass ledger adopt` with `--preview` first: the adoption checks the ledger against that record and carries what the record has beyond the ledger, so the count is not lowered",
                 quote_path(path),
                 quote_path(&note),
                 copy.seq,
@@ -421,7 +421,7 @@ impl StateDir {
         self.unavailable(
             pass_id,
             format!(
-                "{} is damaged ({why}); move it aside and run `hallpass adopt` to record a new one",
+                "{} is damaged ({why}); move it aside and run `hallpass ledger adopt` to record a new one",
                 quote_path(&path)
             ),
         )

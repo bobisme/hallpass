@@ -43,7 +43,9 @@ impl Fixture {
 
     fn at(&self, command: &str, args: &[&str], code: i32, now: &str) -> Value {
         let out = Command::new(env!("CARGO_BIN_EXE_hallpass"))
-            .args(["--format", "json", command])
+            .args(["--format", "json"])
+            .args(command.split(' '))
+            .arg("--pass")
             .arg(&self.pass)
             .args(args)
             .env("HALLPASS_UNSAFE_TEST_CLOCK", now)
@@ -65,7 +67,7 @@ fn count_matches_rehearsal_and_keeps_a_fresh_pass_untouched() {
     let f = Fixture::new();
     let mut args = vec!["--to", WEB, "--duration", "30"];
     args.extend(COSTS);
-    let capacity = f.command("capacity", &args, 0);
+    let capacity = f.command("pass capacity", &args, 0);
     assert_eq!(capacity["result"], "capacity");
     assert_eq!(capacity["units"], 4);
     assert_eq!(capacity["limiting_counters"], json!(["bytes"]));
@@ -87,7 +89,7 @@ fn count_matches_rehearsal_and_keeps_a_fresh_pass_untouched() {
     }
     let path = f.dir.path().join("scenario");
     fs::write(&path, scenario).expect("scenario");
-    let replay = f.command("rehearse", &[path.to_str().expect("path")], 2);
+    let replay = f.command("pass rehearse", &[path.to_str().expect("path")], 2);
     assert_eq!(replay["stopped_at"], "unit-5");
     assert_eq!(replay["projected_spent"], json!({"requests":4,"bytes":96}));
     assert_eq!(replay["steps"][4]["refusal"]["code"], "ceiling-reached");
@@ -100,7 +102,7 @@ fn exact_integer_count_handles_ties_zero_and_revised_ceilings() {
     let f = Fixture::new();
     for (requests, bytes, units) in [(4, 100, 4), (1, 24, 1), (10, 23, 0)] {
         f.write_pass(requests, bytes, false);
-        let capacity = f.command("capacity", COSTS, 0);
+        let capacity = f.command("pass capacity", COSTS, 0);
         assert_eq!(capacity["units"], units);
         if units == 0 {
             assert_eq!(capacity["unit_refusal"]["code"], "ceiling-reached");
@@ -112,7 +114,7 @@ fn exact_integer_count_handles_ties_zero_and_revised_ceilings() {
     let max = hallpass::MAX_CEILING;
     f.write_pass(max, max, false);
     let capacity = f.command(
-        "capacity",
+        "pass capacity",
         &["--charge", "requests=1", "--charge", "bytes=1"],
         0,
     );
@@ -120,7 +122,7 @@ fn exact_integer_count_handles_ties_zero_and_revised_ceilings() {
     assert_eq!(capacity["limiting_counters"], json!(["requests", "bytes"]));
     let max_charge = format!("bytes={max}");
     let capacity = f.command(
-        "capacity",
+        "pass capacity",
         &["--charge", "requests=1", "--charge", &max_charge],
         0,
     );
@@ -133,7 +135,7 @@ fn exact_integer_count_handles_ties_zero_and_revised_ceilings() {
         0,
     );
     f.write_pass(10, 70, false);
-    let capacity = f.command("capacity", COSTS, 0);
+    let capacity = f.command("pass capacity", COSTS, 0);
     assert_eq!(capacity["units"], 0);
     assert_eq!(capacity["counters"][1]["spent"], 80);
     assert_eq!(capacity["counters"][1]["remaining"], 0);
@@ -166,7 +168,7 @@ fn policy_refusals_have_no_usable_count_even_if_a_known_charge_is_exhausted() {
         (changed.as_slice(), "pass-changed"),
         (too_long.as_slice(), "window-too-short"),
     ] {
-        let reply = f.command("capacity", args, 2);
+        let reply = f.command("pass capacity", args, 2);
         assert_eq!(reply["result"], "refused");
         assert_eq!(reply["refusal"]["code"], reason);
         assert!(reply["units"].is_null());
@@ -174,17 +176,17 @@ fn policy_refusals_have_no_usable_count_even_if_a_known_charge_is_exhausted() {
             assert_eq!(reply["refused_target"], 2);
         }
     }
-    let reply = f.at("capacity", &scoped, 2, "2026-11-20T17:00:00Z");
+    let reply = f.at("pass capacity", &scoped, 2, "2026-11-20T17:00:00Z");
     assert_eq!(reply["refusal"]["code"], "expired");
     assert!(reply["units"].is_null());
     assert_eq!(
-        f.command("capacity", &["--charge", "bytes=0"], 1)["result"],
+        f.command("pass capacity", &["--charge", "bytes=0"], 1)["result"],
         "error"
     );
 
     let source = METERED.replace("required_counters_v1 = [\"requests\", \"bytes\"]", "");
     fs::write(&f.pass, source).expect("legacy without required charges");
-    let reply = f.command("capacity", &["requests", "--n", "2"], 0);
+    let reply = f.command("pass capacity", &["requests", "--n", "2"], 0);
     assert_eq!(reply["units"], 2);
     assert_eq!(reply["limiting_counters"], json!(["requests"]));
     assert!(!hallpass::ledger_path(&f.pass).exists());

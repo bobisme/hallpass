@@ -60,11 +60,19 @@ impl Fixture {
 #[test]
 fn repair_usage_names_the_required_arguments_and_no_global_flag() {
     let f = Fixture::new();
-    let (code, _, stderr) = f.run(&["repair", "pass.toml", "--drop-torn-tail", "--reason", "x"]);
+    let (code, _, stderr) = f.run(&[
+        "ledger",
+        "repair",
+        "--pass",
+        "pass.toml",
+        "--drop-torn-tail",
+        "--reason",
+        "x",
+    ]);
     assert_eq!(code, Some(1), "{stderr}");
     assert!(!stderr.contains("'--version'"), "{stderr}");
     assert!(!stderr.contains("--version"), "{stderr}");
-    assert!(stderr.contains("Usage: hallpass repair"), "{stderr}");
+    assert!(stderr.contains("Usage: hallpass ledger repair"), "{stderr}");
     assert!(stderr.contains("<--preview|--token <TOKEN>>"), "{stderr}");
     assert!(
         stderr.contains("<--drop-torn-tail|--restore-final-newline|--drop-blank-tail>"),
@@ -75,7 +83,13 @@ fn repair_usage_names_the_required_arguments_and_no_global_flag() {
 #[test]
 fn repair_without_preview_or_token_says_so() {
     let f = Fixture::new();
-    let (code, _, stderr) = f.run(&["repair", "pass.toml", "--drop-torn-tail"]);
+    let (code, _, stderr) = f.run(&[
+        "ledger",
+        "repair",
+        "--pass",
+        "pass.toml",
+        "--drop-torn-tail",
+    ]);
     assert_eq!(code, Some(1), "{stderr}");
     assert!(stderr.contains("<--preview|--token <TOKEN>>"), "{stderr}");
 }
@@ -83,7 +97,7 @@ fn repair_without_preview_or_token_says_so() {
 #[test]
 fn version_flag_is_not_accepted_after_a_subcommand() {
     let f = Fixture::new();
-    let (code, stdout, stderr) = f.run(&["repair", "--version"]);
+    let (code, stdout, stderr) = f.run(&["ledger", "repair", "--version"]);
     assert_eq!(code, Some(1), "{stdout}{stderr}");
     assert!(
         stderr.contains("unexpected argument '--version'"),
@@ -103,7 +117,8 @@ fn leap_second_is_refused_in_both_spellings_with_one_message() {
         ("\"2026-12-31T23:59:60+00:00\"", "2026-12-31T23:59:60+00:00"),
     ] {
         let pass = f.pass(until);
-        let (code, stdout, stderr) = f.run(&["check", pass.to_str().expect("utf-8 path")]);
+        let (code, stdout, stderr) =
+            f.run(&["check", "--pass", pass.to_str().expect("utf-8 path")]);
         let out = format!("{stdout}{stderr}");
         assert_ne!(code, Some(0), "{until}: {out}");
         assert!(out.contains(&format!("\"{shown}\" has second 60")), "{out}");
@@ -126,7 +141,8 @@ fn a_fraction_of_a_second_is_shown() {
     let f = Fixture::new();
     for until in ["2026-11-20T17:00:00.5Z", "\"2026-11-20T17:00:00.5+00:00\""] {
         let pass = f.pass(until);
-        let (code, stdout, stderr) = f.run(&["status", pass.to_str().expect("utf-8 path")]);
+        let (code, stdout, stderr) =
+            f.run(&["status", "--pass", pass.to_str().expect("utf-8 path")]);
         assert_eq!(code, Some(0), "{until}: {stderr}");
         assert!(
             stdout.contains("2026-11-20T17:00:00.5Z"),

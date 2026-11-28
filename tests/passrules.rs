@@ -101,7 +101,7 @@ fn spent_dir(times: usize) -> tempfile::TempDir {
         let out = run(
             tmp.path(),
             &[
-                "spend", "--to", TARGET, "--n", "10", "--", "p.toml", "requests",
+                "spend", "--to", TARGET, "--n", "10", "--pass", "p.toml", "--", "requests",
             ],
         );
         assert!(out.status.success(), "{}", text(&out));
@@ -121,7 +121,7 @@ fn rename_requests(dir: &Path) {
 fn a_renamed_counter_warns_at_spend_in_text_and_json() {
     let tmp = spent_dir(5);
     rename_requests(tmp.path());
-    let args = ["spend", "--to", TARGET, "--", "p.toml", "reqs"];
+    let args = ["spend", "--to", TARGET, "--pass", "p.toml", "--", "reqs"];
     let v = json(tmp.path(), &args);
     assert_eq!(v["result"], "allowed", "{v}");
     let warnings = v["warnings"].as_array().expect("warnings");
@@ -149,7 +149,7 @@ fn a_renamed_counter_warns_at_a_charge_spend() {
     let v = json(
         tmp.path(),
         &[
-            "spend", "--to", TARGET, "--charge", "reqs=1", "--", "p.toml",
+            "spend", "--to", TARGET, "--charge", "reqs=1", "--pass", "p.toml",
         ],
     );
     assert_eq!(v["result"], "allowed", "{v}");
@@ -166,7 +166,9 @@ fn no_warning_when_no_counter_was_dropped() {
     let tmp = spent_dir(2);
     let v = json(
         tmp.path(),
-        &["spend", "--to", TARGET, "--", "p.toml", "requests"],
+        &[
+            "spend", "--to", TARGET, "--pass", "p.toml", "--", "requests",
+        ],
     );
     assert_eq!(v["result"], "allowed", "{v}");
     assert_eq!(v["warnings"], serde_json::json!([]), "{v}");
@@ -178,7 +180,7 @@ fn leading_zeros_in_cli_numbers_are_refused() {
     let d = tmp.path();
     for args in [
         vec![
-            "spend", "--to", TARGET, "--n", "010", "--", "p.toml", "requests",
+            "spend", "--to", TARGET, "--n", "010", "--pass", "p.toml", "--", "requests",
         ],
         vec![
             "spend",
@@ -186,28 +188,37 @@ fn leading_zeros_in_cli_numbers_are_refused() {
             TARGET,
             "--charge",
             "requests=007",
-            "--",
+            "--pass",
             "p.toml",
         ],
         vec![
             "spend",
             "--lock-timeout-ms",
             "05",
-            "--",
+            "--pass",
             "p.toml",
+            "--",
             "requests",
         ],
-        vec!["spend", "--duration", "00", "--", "p.toml", "requests"],
+        vec![
+            "spend",
+            "--duration",
+            "00",
+            "--pass",
+            "p.toml",
+            "--",
+            "requests",
+        ],
         vec![
             "permits",
             "--to",
             TARGET,
             "--duration",
             "01",
-            "--",
+            "--pass",
             "p.toml",
         ],
-        vec!["ledger", "--tail", "02", "p.toml"],
+        vec!["ledger", "show", "--tail", "02", "--pass", "p.toml"],
     ] {
         let out = run(d, &args);
         assert_eq!(out.status.code(), Some(1), "{args:?}: {}", text(&out));
@@ -220,13 +231,21 @@ fn leading_zeros_in_cli_numbers_are_refused() {
     // Plain zero and ordinary numbers still work.
     let out = run(
         d,
-        &["permits", "--to", TARGET, "--duration", "0", "--", "p.toml"],
+        &[
+            "permits",
+            "--to",
+            TARGET,
+            "--duration",
+            "0",
+            "--pass",
+            "p.toml",
+        ],
     );
     assert!(out.status.success(), "{}", text(&out));
     let out = run(
         d,
         &[
-            "spend", "--to", TARGET, "--n", "10", "--", "p.toml", "requests",
+            "spend", "--to", TARGET, "--n", "10", "--pass", "p.toml", "--", "requests",
         ],
     );
     assert!(out.status.success(), "{}", text(&out));
@@ -240,15 +259,16 @@ fn a_duplicate_destination_warns_in_check_and_lint() {
         "[[destination]]\nlabel = \"web2\"\naddress = \"192.0.2.30\"\nprotocol = \"tcp\"\nports = 443\n\n[ceilings]",
     );
     write(tmp.path(), "p.toml", &twice);
-    for command in ["check", "lint"] {
-        let v = json(tmp.path(), &[command, "p.toml"]);
+    for command in [&["check"][..], &["pass", "lint"]] {
+        let argv = [command, &["--pass", "p.toml"]].concat();
+        let v = json(tmp.path(), &argv);
         assert_eq!(v["result"], "ok", "{v}");
         let w = v["warnings"].to_string();
         assert!(
             w.contains("`web2` repeats destination `web`"),
-            "{command}: {v}"
+            "{command:?}: {v}"
         );
-        let out = run(tmp.path(), &[command, "p.toml"]);
+        let out = run(tmp.path(), &argv);
         assert!(
             text(&out).contains("`web2` repeats destination `web`"),
             "{}",
@@ -261,7 +281,7 @@ fn a_duplicate_destination_warns_in_check_and_lint() {
         "q.toml",
         &twice.replace("ports = 443\n\n[ceilings]", "ports = 444\n\n[ceilings]"),
     );
-    let v = json(tmp.path(), &["check", "q.toml"]);
+    let v = json(tmp.path(), &["check", "--pass", "q.toml"]);
     assert!(!v["warnings"].to_string().contains("repeats"), "{v}");
 }
 
@@ -286,7 +306,7 @@ fn oversized_integers_get_the_field_rule() {
         ),
     ] {
         write(tmp.path(), "p.toml", &pass_text().replace(find, replace));
-        let out = run(tmp.path(), &["check", "p.toml"]);
+        let out = run(tmp.path(), &["check", "--pass", "p.toml"]);
         assert_eq!(out.status.code(), Some(1), "{}", text(&out));
         assert!(text(&out).contains(expect), "{}", text(&out));
         assert!(!text(&out).contains("not valid TOML"), "{}", text(&out));

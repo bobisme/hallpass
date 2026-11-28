@@ -230,14 +230,14 @@ pub fn review_diff(args: &DiffArgs) -> Output {
     } = args;
     if at.is_some() && !*examples && !*containment {
         return error_output(
-            "diff",
+            "pass diff",
             None,
             &Error::Usage("--at requires --examples or --containment".to_owned()),
         );
     }
     if at.as_deref().is_some_and(|s| s.eq_ignore_ascii_case("now")) {
         return error_output(
-            "diff",
+            "pass diff",
             None,
             &Error::Usage(
                 "--at does not accept `now`; supply an RFC 3339 timestamp with an offset"
@@ -253,7 +253,7 @@ pub fn review_diff(args: &DiffArgs) -> Output {
         Ok(instant) => instant,
         Err(e) => {
             return error_output(
-                "diff",
+                "pass diff",
                 None,
                 &Error::Usage(format!(
                     "supply --at as an RFC 3339 timestamp with an offset ({e})"
@@ -263,11 +263,11 @@ pub fn review_diff(args: &DiffArgs) -> Output {
     };
     let (a, a_bytes) = match hallpass::load_with_bytes(old) {
         Ok(v) => v,
-        Err(e) => return error_output("diff", Some(old), &e),
+        Err(e) => return error_output("pass diff", Some(old), &e),
     };
     let (b, b_bytes) = match hallpass::load_with_bytes(new) {
         Ok(v) => v,
-        Err(e) => return error_output("diff", Some(new), &e),
+        Err(e) => return error_output("pass diff", Some(new), &e),
     };
     let mut output = field_output(&a, &b, [&a_bytes, &b_bytes]);
     // NEW's window: the length needs no clock; ended or far-future windows are
@@ -282,7 +282,7 @@ pub fn review_diff(args: &DiffArgs) -> Output {
         );
     }
     if *budget_impact && let Err(error) = budget(&a, &b, &mut output) {
-        return error_output("diff", Some(old), &error);
+        return error_output("pass diff", Some(old), &error);
     }
     if *budget_impact && a.pass.id == b.pass.id {
         flag_substitution(&a, &b, &mut output);
@@ -469,7 +469,7 @@ fn field_output(a: &LoadedPass, b: &LoadedPass, bytes: [&[u8]; 2]) -> Output {
     }
     Output {
         code: OK,
-        json: json!({"command":"diff","result":"ok","old":old.display().to_string(),"new":new.display().to_string(),"old_pass_id":report.old_pass_id,"new_pass_id":report.new_pass_id,"old_digest":report.old_digest.clone(),"new_digest":report.new_digest.clone(),"approval_id_changed":report.approval_changed,"changes":report.changes,"introduced":report.introduced,"removed":report.removed,"introduced_grants":report.introduced_grants,"removed_grants":report.removed_grants,"name_restriction_overlaps":report.name_overlap_warnings,"order_changed":report.order_changed,"review_required":report.review_required,"same_declared_fields":same_fields,"text_changes":changes.kinds,"comment_changes":changes.comments,"warnings":report.name_overlap_warnings.iter().map(|w| w.message.as_str()).collect::<Vec<_>>()}),
+        json: json!({"command":"pass diff","result":"ok","old":old.display().to_string(),"new":new.display().to_string(),"old_pass_id":report.old_pass_id,"new_pass_id":report.new_pass_id,"old_digest":report.old_digest.clone(),"new_digest":report.new_digest.clone(),"approval_id_changed":report.approval_changed,"changes":report.changes,"introduced":report.introduced,"removed":report.removed,"introduced_grants":report.introduced_grants,"removed_grants":report.removed_grants,"name_restriction_overlaps":report.name_overlap_warnings,"order_changed":report.order_changed,"review_required":report.review_required,"same_declared_fields":same_fields,"text_changes":changes.kinds,"comment_changes":changes.comments,"warnings":report.name_overlap_warnings.iter().map(|w| w.message.as_str()).collect::<Vec<_>>()}),
         text,
     }
 }

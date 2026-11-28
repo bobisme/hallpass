@@ -68,7 +68,9 @@ impl Engagement {
     /// `hallpass --format FORMAT COMMAND PASS ARGS...`, with one format flag.
     fn command_as(&self, format: &str, name: &str, args: &[&str]) -> Command {
         let mut cmd = Command::new(env!("CARGO_BIN_EXE_hallpass"));
-        cmd.args(["--format", format, name])
+        cmd.args(["--format", format])
+            .args(name.split(' '))
+            .arg("--pass")
             .arg(self.pass())
             .args(args)
             .current_dir(self.dir.path())
@@ -110,9 +112,13 @@ impl Engagement {
     }
 
     fn adopt(&self) -> Value {
-        let preview = self.json("adopt", &["--preview"], 0);
+        let preview = self.json("ledger adopt", &["--preview"], 0);
         let token = preview["token"].as_str().expect("token").to_owned();
-        self.json("adopt", &["--reason", "ledger lost", "--token", &token], 0)
+        self.json(
+            "ledger adopt",
+            &["--reason", "ledger lost", "--token", &token],
+            0,
+        )
     }
 
     /// Write the reference list `name` for this pass.
@@ -125,7 +131,7 @@ impl Engagement {
     fn reconcile(&self, adoption: u64, references: &[&str]) -> Value {
         let list = self.list("list.json", references);
         self.json(
-            "reconcile-references",
+            "ledger references",
             &[
                 "--adoption",
                 &adoption.to_string(),
@@ -225,7 +231,7 @@ fn guarded_spends_resume_after_the_lost_references_are_reconciled() {
             "no reference reconciliation follows that adoption",
             "run record",
             &format!(
-                "`hallpass reconcile-references {} --adoption 1 --references REFERENCES.json --reason",
+                "`hallpass ledger references --pass {} --adoption 1 --references REFERENCES.json --reason",
                 e.pass().display()
             ),
             "without --require-new-ref",
@@ -233,13 +239,13 @@ fn guarded_spends_resume_after_the_lost_references_are_reconciled() {
             assert!(message.contains(part), "{part}: {message}");
         }
     }
-    let ledger = e.json("ledger", &[], 0);
+    let ledger = e.json("ledger show", &[], 0);
     assert_eq!(ledger["unreconciled_adoption"], 1, "{ledger}");
     assert_eq!(ledger["adoptions"][0]["may_have_lost_references"], true);
     assert_eq!(ledger["reference_reconciliations"], json!([]));
 
     let reconciled = e.reconcile(1, &["unit-1", "unit-2"]);
-    assert_eq!(reconciled["command"], "reconcile-references");
+    assert_eq!(reconciled["command"], "ledger references");
     assert_eq!(reconciled["result"], "ok");
     assert_eq!(reconciled["seq"], 2);
     assert_eq!(reconciled["adoption"], 1);
@@ -250,7 +256,7 @@ fn guarded_spends_resume_after_the_lost_references_are_reconciled() {
     assert_eq!(
         last_line(&e),
         format!(
-            r#"{{"seq":2,"time":"{NOW}","event":"reconcile-references","adoption":1,"reason":"every reference in the run journals","digest":"{}","references":["unit-1","unit-2"],"test_clock":true,"prev":"{}"}}"#,
+            r#"{{"seq":2,"time":"{NOW}","event":"ledger references","adoption":1,"reason":"every reference in the run journals","digest":"{}","references":["unit-1","unit-2"],"test_clock":true,"prev":"{}"}}"#,
             hallpass::load(&e.pass()).expect("pass").digest,
             hallpass::Digest::of(
                 String::from_utf8(e.bytes())
@@ -286,7 +292,7 @@ fn guarded_spends_resume_after_the_lost_references_are_reconciled() {
     }
     duplicate(&e, "unit-3", &[3], &[]);
 
-    let ledger = e.json("ledger", &[], 0);
+    let ledger = e.json("ledger show", &[], 0);
     assert!(ledger["unreconciled_adoption"].is_null(), "{ledger}");
     assert_eq!(
         ledger["reference_reconciliations"],
@@ -321,10 +327,7 @@ fn a_later_lossy_adoption_needs_its_own_reconciliation() {
     assert_eq!(adopted["case"], "ledger-changed", "{adopted}");
     assert_eq!(adopted["seq"], 3);
     let warning = adopted["warnings"][0].as_str().expect("warning");
-    assert!(
-        warning.contains("hallpass reconcile-references"),
-        "{warning}"
-    );
+    assert!(warning.contains("hallpass ledger references"), "{warning}");
 
     // The earlier reconciliation still lists unit-1. Everything else is
     // inconclusive again, unit-2 included, whose debit was lost.
@@ -337,13 +340,13 @@ fn a_later_lossy_adoption_needs_its_own_reconciliation() {
         );
         assert!(message.contains("--adoption 3"), "{message}");
     }
-    assert_eq!(e.json("ledger", &[], 0)["unreconciled_adoption"], 3);
+    assert_eq!(e.json("ledger show", &[], 0)["unreconciled_adoption"], 3);
 
     // A list made for the first adoption is not recorded for the second.
     let before = e.bytes();
     let list = e.list("old.json", &["unit-1"]);
     let refused = e.json(
-        "reconcile-references",
+        "ledger references",
         &["--adoption", "1", "--references", &list, "--reason", "x"],
         1,
     );
@@ -364,7 +367,7 @@ fn a_later_lossy_adoption_needs_its_own_reconciliation() {
     duplicate(&e, "unit-1", &[], &[2]);
     duplicate(&e, "unit-2", &[], &[4]);
     duplicate(&e, "unit-4", &[5], &[]);
-    let ledger = e.json("ledger", &[], 0);
+    let ledger = e.json("ledger show", &[], 0);
     assert!(ledger["unreconciled_adoption"].is_null(), "{ledger}");
     let seqs: Vec<&Value> = ledger["reference_reconciliations"]
         .as_array()
@@ -390,7 +393,7 @@ fn an_empty_list_states_that_no_reference_was_lost() {
     e.recorded("unit-2", 3);
     // unit-1 was lost and not listed: the operator said no reference was.
     e.recorded("unit-1", 4);
-    let text = e.text("ledger", &[]);
+    let text = e.text("ledger show", &[]);
     assert!(
         text.contains("REFERENCES RECONCILED for the adoption at 1: 0 reference(s)  reason: every reference in the run journals"),
         "{text}"
@@ -405,7 +408,7 @@ fn a_reconciliation_that_cannot_be_recorded_records_nothing() {
     let list = e.list("list.json", &["unit-1"]);
     let attempt = |e: &Engagement, adoption: &str, list: &str, reason: &str| {
         e.json(
-            "reconcile-references",
+            "ledger references",
             &[
                 "--adoption",
                 adoption,
@@ -535,7 +538,7 @@ fn the_reconciliation_shows_in_the_ledger_receipt_and_reconcile() {
     e.reconcile(1, &listed);
     e.recorded("unit-13", 3);
 
-    let text = e.text("ledger", &[]);
+    let text = e.text("ledger show", &[]);
     assert!(
         text.contains(
             "      2  2026-11-20T09:00:00Z  REFERENCES RECONCILED for the adoption at 1: 12 reference(s)  references: \"unit-1\", \"unit-2\", \"unit-3\", \"unit-4\", \"unit-5\", \"unit-6\", \"unit-7\", \"unit-8\", \"unit-9\", \"unit-10\", and 2 more (see --format json)  reason: every reference in the run journals\n"
@@ -551,12 +554,12 @@ fn the_reconciliation_shows_in_the_ledger_receipt_and_reconcile() {
     assert!(!text.contains("References:"), "{text}");
 
     // A slice counts the reconciliation as an entry; --counter keeps it.
-    let sliced = e.json("ledger", &["--since", "2", "--tail", "1"], 0);
+    let sliced = e.json("ledger show", &["--since", "2", "--tail", "1"], 0);
     assert_eq!(sliced["shown"], json!({"from": 3, "to": 3, "of": 3}));
     assert_eq!(sliced["reference_reconciliations"], json!([]));
-    let sliced = e.json("ledger", &["--since", "2", "--tail", "2"], 0);
+    let sliced = e.json("ledger show", &["--since", "2", "--tail", "2"], 0);
     assert_eq!(sliced["reference_reconciliations"][0]["seq"], 2);
-    let counter = e.json("ledger", &["--counter", "calls"], 0);
+    let counter = e.json("ledger show", &["--counter", "calls"], 0);
     assert_eq!(counter["reference_reconciliations"][0]["seq"], 2);
     assert_eq!(
         counter["reference_reconciliations"][0]["references"][11],
@@ -570,7 +573,7 @@ fn the_reconciliation_shows_in_the_ledger_receipt_and_reconcile() {
 
     // receipt: a listed reference with no debit is absent, and says where
     // it is listed.
-    let receipt = e.json("receipt", &["--caller-ref", "unit-1"], 2);
+    let receipt = e.json("ledger receipt", &["--caller-ref", "unit-1"], 2);
     assert_eq!(receipt["result"], "absent");
     assert_eq!(receipt["reconciled_at"], json!([2]));
     assert!(
@@ -583,12 +586,12 @@ fn the_reconciliation_shows_in_the_ledger_receipt_and_reconcile() {
                 && w.contains("adoption at sequence 1"))),
         "{receipt}"
     );
-    let shown = e.text("receipt", &["--caller-ref", "unit-1"]);
+    let shown = e.text("ledger receipt", &["--caller-ref", "unit-1"]);
     assert!(
         shown.contains("Listed in the reference reconciliation(s) at sequence 2."),
         "{shown}"
     );
-    let found = e.json("receipt", &["--caller-ref", "unit-13"], 0);
+    let found = e.json("ledger receipt", &["--caller-ref", "unit-13"], 0);
     assert_eq!(found["reconciled_at"], json!([]));
 
     // reconcile: the row of a listed reference says where it is listed.
@@ -598,7 +601,7 @@ fn the_reconciliation_shows_in_the_ledger_receipt_and_reconcile() {
         {"caller_ref": "unit-13", "digest": digest, "charges": [{"counter": "calls", "n": 1}]},
     ]});
     fs::write(e.path("manifest.json"), manifest.to_string()).expect("manifest");
-    let reconciled = e.json("reconcile", &["manifest.json"], 2);
+    let reconciled = e.json("audit manifest", &["manifest.json"], 2);
     assert_eq!(reconciled["rows"][0]["result"], "absent");
     assert_eq!(reconciled["rows"][0]["reconciled_at"], json!([2]));
     assert_eq!(reconciled["rows"][1]["result"], "match");
@@ -612,7 +615,7 @@ fn the_reconciliation_shows_in_the_ledger_receipt_and_reconcile() {
                 .starts_with("1 row(s) name a reference that a reference reconciliation lists"))),
         "{reconciled}"
     );
-    let shown = e.text("reconcile", &["manifest.json"]);
+    let shown = e.text("audit manifest", &["manifest.json"]);
     assert!(
         shown.contains("listed in the reference reconciliation(s) at sequence 2"),
         "{shown}"
@@ -643,13 +646,13 @@ fn every_reader_reads_a_ledger_with_a_reconciliation() {
     fs::create_dir(&archive).expect("archive");
     fs::set_permissions(&archive, fs::Permissions::from_mode(0o700)).expect("private");
     let archive = archive.display().to_string();
-    e.json("archive", &[&archive], 0);
+    e.json("pass archive", &["--archive", &archive], 0);
 
     let status = e.json("status", &[], 0);
     assert_eq!(status["counters"][0]["spent"], 2, "{status}");
-    let ledger = e.json("ledger", &[], 0);
+    let ledger = e.json("ledger show", &[], 0);
     assert_eq!(ledger["totals"][0]["spent"], 2);
-    let checkpoint = e.json("checkpoint", &[], 0);
+    let checkpoint = e.json("ledger checkpoint", &[], 0);
     assert_eq!(checkpoint["checkpoint"]["seq"], 3);
     fs::write(
         e.path("checkpoint.json"),
@@ -657,22 +660,23 @@ fn every_reader_reads_a_ledger_with_a_reconciliation() {
     )
     .expect("checkpoint");
     let out = Command::new(env!("CARGO_BIN_EXE_hallpass"))
-        .args(["--format", "json", "verify-checkpoint"])
-        .arg(e.ledger())
+        .args(["--format", "json", "ledger", "verify", "--pass"])
+        .arg(e.pass())
+        .arg("--checkpoint")
         .arg(e.path("checkpoint.json"))
         .output()
-        .expect("verify-checkpoint");
+        .expect("ledger verify");
     assert_eq!(reply(&out, 0)["relation"], "exact");
-    let backups = e.json("compare-backups", &[&e.ledger().display().to_string()], 0);
+    let backups = e.json("ledger backups", &[&e.ledger().display().to_string()], 0);
     assert_eq!(backups["candidates"][0]["tip"]["seq"], 3, "{backups}");
-    let audit = e.json("audit-receipts", &[&archive], 2);
+    let audit = e.json("audit receipts", &["--archive", &archive], 2);
     assert_eq!(audit["result"], "incomplete", "{audit}");
     assert_eq!(audit["corroborated"]["count"], 1);
     assert_eq!(audit["gaps"]["adoption-carry"]["sequences"], json!([1]));
-    let charges = e.json("audit-charges", &[&archive], 2);
+    let charges = e.json("audit charges", &["--archive", &archive], 2);
     assert_eq!(charges["checked_debits"], 1, "{charges}");
     assert_eq!(charges["mismatches"]["count"], 0);
-    let capacity = e.json("capacity", &["calls"], 0);
+    let capacity = e.json("pass capacity", &["calls"], 0);
     assert_eq!(capacity["units"], 98, "{capacity}");
 }
 
@@ -687,7 +691,7 @@ fn a_reconciliation_line_hallpass_would_not_write_is_damage() {
     let prev = hallpass::Digest::of(last_line(&e).as_bytes());
     let line = |body: &str| {
         format!(
-            r#"{{"seq":2,"time":"{NOW}","event":"reconcile-references",{body},"digest":"{digest}","references":["unit-1"],"prev":"{prev}"}}"#
+            r#"{{"seq":2,"time":"{NOW}","event":"ledger references",{body},"digest":"{digest}","references":["unit-1"],"prev":"{prev}"}}"#
         )
     };
     for bad in [
@@ -701,7 +705,7 @@ fn a_reconciliation_line_hallpass_would_not_write_is_damage() {
             .open(e.ledger())
             .expect("ledger");
         writeln!(ledger, "{bad}").expect("append");
-        let out = e.json("ledger", &[], 1);
+        let out = e.json("ledger show", &[], 1);
         assert_eq!(out["error"]["code"], "ledger-corrupt", "{out}");
         assert_eq!(out["error"]["line"], 3, "{out}");
         assert!(
@@ -725,7 +729,7 @@ fn a_reconciliation_line_hallpass_would_not_write_is_damage() {
     )
     .expect("append");
     drop(ledger);
-    let out = e.json("ledger", &[], 1);
+    let out = e.json("ledger show", &[], 1);
     assert_eq!(out["error"]["code"], "ledger-corrupt", "{out}");
     assert!(
         out["error"]["message"].as_str().is_some_and(|m| m.contains(
@@ -752,10 +756,7 @@ fn a_reconciliation_line_hallpass_would_not_write_is_damage() {
             r#""references":["unit-1","unit-2"]"#,
             r#""references":[""]"#,
         ),
-        (
-            r#""event":"reconcile-references""#,
-            r#""event":"reconcile""#,
-        ),
+        (r#""event":"ledger references""#, r#""event":"reconcile""#),
         (r#""reason":"every"#, r#""reason":"","x":"every"#),
         (r#""prev""#, r#""extra":true,"prev""#),
         (r#""reason":"every reference in the run journals","#, ""),
@@ -766,7 +767,7 @@ fn a_reconciliation_line_hallpass_would_not_write_is_damage() {
             format!("{head}{}\n", written.replacen(from, to, 1)),
         )
         .expect("edit");
-        let out = e.json("ledger", &[], 1);
+        let out = e.json("ledger show", &[], 1);
         assert_eq!(out["error"]["code"], "ledger-corrupt", "{to}: {out}");
         assert_eq!(out["error"]["line"], 3, "{to}: {out}");
     }
@@ -950,8 +951,8 @@ fn the_spec_documents_the_new_json_fields() {
     e.recorded("unit-1", 1);
     e.lose_and_adopt();
     let reconciled = e.reconcile(1, &["unit-1"]);
-    assert_documented("reconcile-references", &reconciled);
-    assert_documented("ledger", &e.json("ledger", &[], 0));
+    assert_documented("ledger references", &reconciled);
+    assert_documented("ledger show", &e.json("ledger show", &[], 0));
     let refused = reply(&e.guarded("unit-1", &[]).output().expect("spend"), 2);
     assert_eq!(refused["reference_evidence"]["reconciled_at"], json!([2]));
     assert_documented("spend", &refused);
@@ -960,10 +961,10 @@ fn the_spec_documents_the_new_json_fields() {
         {"caller_ref": "unit-1", "digest": digest, "charges": [{"counter": "calls", "n": 1}]},
     ]});
     fs::write(e.path("manifest.json"), manifest.to_string()).expect("manifest");
-    assert_documented("reconcile", &e.json("reconcile", &["manifest.json"], 2));
-    let tests_clock = section("### Test clock");
-    assert!(
-        tests_clock.contains("`reconcile-references`"),
-        "{tests_clock}"
+    assert_documented(
+        "audit manifest",
+        &e.json("audit manifest", &["manifest.json"], 2),
     );
+    let tests_clock = section("### Test clock");
+    assert!(tests_clock.contains("`ledger references`"), "{tests_clock}");
 }

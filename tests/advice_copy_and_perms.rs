@@ -53,7 +53,15 @@ fn write_pass(dir: &Path, file: &str) {
 fn spend(dir: &Path, file: &str) -> (i32, String) {
     run(
         dir,
-        &["spend", "--to", "192.0.2.10:5060/udp", "--", file, "calls"],
+        &[
+            "spend",
+            "--to",
+            "192.0.2.10:5060/udp",
+            "--pass",
+            file,
+            "--",
+            "calls",
+        ],
     )
 }
 
@@ -92,16 +100,22 @@ fn a_copied_ledger_that_spent_is_elsewhere_not_changed() {
     assert!(text.contains("b/p.pass.toml.ledger"), "{text}");
     let to = "192.0.2.10:5060/udp";
     let each: [&[&str]; 2] = [
-        &["status", "a/p.pass.toml"],
-        &["permits", "--to", to, "a/p.pass.toml"],
+        &["status", "--pass", "a/p.pass.toml"],
+        &["permits", "--to", to, "--pass", "a/p.pass.toml"],
     ];
     for args in each {
         let (_, text) = run(d, args);
         assert!(text.contains("intact elsewhere"), "{args:?}: {text}");
         assert!(!text.contains("one to keep"), "{args:?}: {text}");
-        assert!(!text.contains("hallpass adopt a/"), "{args:?}: {text}");
+        assert!(
+            !text.contains("hallpass ledger adopt --pass a/"),
+            "{args:?}: {text}"
+        );
     }
-    let (code, text) = run(d, &["adopt", "a/p.pass.toml", "--preview"]);
+    let (code, text) = run(
+        d,
+        &["ledger", "adopt", "--pass", "a/p.pass.toml", "--preview"],
+    );
     assert_ne!(code, 0, "{text}");
 }
 
@@ -116,7 +130,7 @@ fn a_changed_ledger_with_no_intact_copy_keeps_the_adopt_advice() {
     let cut: String = text.lines().take(1).collect::<Vec<_>>().join("\n") + "\n";
     fs::write(&ledger, cut).expect("cut");
     let (_, text) = spend(d, "p.pass.toml");
-    assert!(text.contains("hallpass adopt"), "{text}");
+    assert!(text.contains("hallpass ledger adopt"), "{text}");
     assert!(!text.contains("intact elsewhere"), "{text}");
 }
 

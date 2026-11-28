@@ -2144,7 +2144,7 @@ pub enum CheckpointStatus {
 }
 
 impl CheckpointStatus {
-    /// The relation word shared with `compare-backups`.
+    /// The relation word shared with `ledger backups`.
     #[must_use]
     pub const fn relation(&self) -> &'static str {
         match self {
@@ -3324,7 +3324,7 @@ pub enum RehearsalTotals {
 }
 
 impl RehearsalTotals {
-    /// The flag of `hallpass adopt` that chooses it, if any.
+    /// The flag of `hallpass ledger adopt` that chooses it, if any.
     #[must_use]
     pub const fn flag(&self) -> Option<&'static str> {
         match self {
@@ -3361,7 +3361,7 @@ impl AdoptFlags {
         };
         if let RehearsalTotals::Drop(_) = self.rehearsal {
             return Err(Error::Usage(
-                "--checkpoint and --drop-rehearsal cannot be used together: a checkpoint's totals may count the rehearsal's units. Adopt with --drop-rehearsal first, then run `hallpass doctor PASS --checkpoint CHECKPOINT` again; nothing was recorded".to_owned(),
+                "--checkpoint and --drop-rehearsal cannot be used together: a checkpoint's totals may count the rehearsal's units. Adopt with --drop-rehearsal first, then run `hallpass doctor --pass PASS --checkpoint CHECKPOINT` again; nothing was recorded".to_owned(),
             ));
         }
         given.behind(loaded).map(Some)
@@ -3383,12 +3383,12 @@ fn rehearsal_totals(
         RehearsalTotals::Drop(file) => {
             let Some(w) = witness.filter(|w| w.seq > 0) else {
                 return Err(Error::Usage(format!(
-                    "--drop-rehearsal: there is no witness of any entry for pass `{id}`, so there is nothing to drop; nothing was recorded. Run `hallpass adopt {pass} --preview` without it"
+                    "--drop-rehearsal: there is no witness of any entry for pass `{id}`, so there is nothing to drop; nothing was recorded. Run `hallpass ledger adopt --pass {pass} --preview` without it"
                 )));
             };
             if noted {
                 return Err(Error::Usage(format!(
-                    "--drop-rehearsal: the witness of pass `{id}` was found damaged, so it cannot show which entries it counts; nothing was recorded. Run `hallpass adopt {pass} --preview --carry-noted-totals` without --drop-rehearsal"
+                    "--drop-rehearsal: the witness of pass `{id}` was found damaged, so it cannot show which entries it counts; nothing was recorded. Run `hallpass ledger adopt --pass {pass} --preview --carry-noted-totals` without --drop-rehearsal"
                 )));
             }
             prove_rehearsal(file, &ledger_path(pass_path), w, id)?;
@@ -3399,7 +3399,7 @@ fn rehearsal_totals(
                 return Ok(Some(RehearsalTotals::Carry));
             }
             Err(Error::Usage(format!(
-                "--carry-rehearsal: the witness of pass `{id}` does not show a rehearsal (hallpass marks a witness when every entry it counts was recorded under a test clock), so its totals are carried as they are; nothing was recorded. Run `hallpass adopt {pass} --preview` without it"
+                "--carry-rehearsal: the witness of pass `{id}` does not show a rehearsal (hallpass marks a witness when every entry it counts was recorded under a test clock), so its totals are carried as they are; nothing was recorded. Run `hallpass ledger adopt --pass {pass} --preview` without it"
             )))
         }
         RehearsalTotals::Refuse => {
@@ -3410,7 +3410,7 @@ fn rehearsal_totals(
                 return Ok(None);
             }
             Err(Error::Usage(format!(
-                "the witness of pass `{id}` marks a rehearsal: it was written for a ledger whose entries, to sequence {}, were all recorded under a test clock (HALLPASS_UNSAFE_TEST_CLOCK), so its totals (spent: {}) look like rehearsal units. This adoption uses the real clock and would carry them into the live count, so nothing was recorded. If you moved the rehearsal ledger aside, run `hallpass adopt {pass} --preview --drop-rehearsal REHEARSAL_LEDGER` with that file: hallpass checks that it is the witnessed ledger and that every entry is a rehearsal, then carries nothing. To count the units against the ceilings, use --carry-rehearsal instead",
+                "the witness of pass `{id}` marks a rehearsal: it was written for a ledger whose entries, to sequence {}, were all recorded under a test clock (HALLPASS_UNSAFE_TEST_CLOCK), so its totals (spent: {}) look like rehearsal units. This adoption uses the real clock and would carry them into the live count, so nothing was recorded. If you moved the rehearsal ledger aside, run `hallpass ledger adopt --pass {pass} --preview --drop-rehearsal REHEARSAL_LEDGER` with that file: hallpass checks that it is the witnessed ledger and that every entry is a rehearsal, then carries nothing. To count the units against the ceilings, use --carry-rehearsal instead",
                 w.seq,
                 totals_text(&w.totals),
             )))
@@ -3556,7 +3556,7 @@ impl Adoption {
 /// preview alike.
 fn nothing_to_adopt(ledger: &Path, pass_path: &Path) -> Error {
     Error::Usage(format!(
-        "the ledger {} matches its witness, so there is nothing to adopt. Adopt only after the ledger was lost or changed, or when it has no witness; run `hallpass status` to see the current count. If the ledger and the state directory were both restored from an older copy, run `hallpass doctor {} --checkpoint CHECKPOINT` with a checkpoint you retained elsewhere. Nothing was recorded",
+        "the ledger {} matches its witness, so there is nothing to adopt. Adopt only after the ledger was lost or changed, or when it has no witness; run `hallpass status` to see the current count. If the ledger and the state directory were both restored from an older copy, run `hallpass doctor --pass {} --checkpoint CHECKPOINT` with a checkpoint you retained elsewhere. Nothing was recorded",
         ledger.display(),
         pass_path.display()
     ))
@@ -3655,7 +3655,7 @@ fn noted_totals(
     let (Some(w), Some(note)) = (witness, note) else {
         if carry_noted {
             return Err(Error::Usage(format!(
-                "--carry-noted-totals: no damage is noted for the witness of pass `{id}`, so there are no noted totals to carry; nothing was recorded. Run `hallpass adopt {} --preview` without it",
+                "--carry-noted-totals: no damage is noted for the witness of pass `{id}`, so there are no noted totals to carry; nothing was recorded. Run `hallpass ledger adopt --pass {} --preview` without it",
                 pass_path.display()
             )));
         }
@@ -3665,7 +3665,7 @@ fn noted_totals(
         return Err(state.noted_as_damaged(
             id,
             &format!(
-                "a command found that it records spent: {1} at sequence {2}, while the verified ledger had spent: {3} there, and an adoption would carry those totals. Put the ledger back beside the pass, or a backup that holds sequence {2}. If no copy is left, run `hallpass adopt {0} --preview --carry-noted-totals`, review it, then `hallpass adopt {0} --reason \"...\" --carry-noted-totals --token TOKEN`: it carries, per counter, the higher of the two totals",
+                "a command found that it records spent: {1} at sequence {2}, while the verified ledger had spent: {3} there, and an adoption would carry those totals. Put the ledger back beside the pass, or a backup that holds sequence {2}. If no copy is left, run `hallpass ledger adopt --pass {0} --preview --carry-noted-totals`, review it, then `hallpass ledger adopt --pass {0} --reason \"...\" --carry-noted-totals --token TOKEN`: it carries, per counter, the higher of the two totals",
                 pass_path.display(),
                 totals_text(&note.recorded),
                 note.seq,
@@ -3715,7 +3715,7 @@ fn check_token_shape(token: &str, pass_path: &Path) -> Result<(), Error> {
         return Ok(());
     }
     Err(Error::Usage(format!(
-        "`{token}` is not an adoption token (a token looks like v1:sha256:<64 hex digits>); nothing was recorded. Run `hallpass adopt {} --preview` and use the token it prints",
+        "`{token}` is not an adoption token (a token looks like v1:sha256:<64 hex digits>); nothing was recorded. Run `hallpass ledger adopt --pass {} --preview` and use the token it prints",
         pass_path.display()
     )))
 }
@@ -3723,7 +3723,7 @@ fn check_token_shape(token: &str, pass_path: &Path) -> Result<(), Error> {
 /// The refusal for a well-formed token that no longer matches.
 fn stale_token(pass_path: &Path) -> Error {
     Error::Usage(format!(
-        "the adoption token is stale: the pass, the ledger or the witness changed since that preview; nothing was recorded. Run `hallpass adopt {} --preview` again and use the new token",
+        "the adoption token is stale: the pass, the ledger or the witness changed since that preview; nothing was recorded. Run `hallpass ledger adopt --pass {} --preview` again and use the new token",
         pass_path.display()
     ))
 }
@@ -3778,7 +3778,7 @@ pub fn preview_adopt_rehearsal(
 
 /// [`preview_adopt_rehearsal`] for `adopt --checkpoint`: the preview of an
 /// adoption that acts on the retained checkpoint in `checkpoint` (read as
-/// [`read_checkpoint`] and `verify-checkpoint` read it).
+/// [`read_checkpoint`] and `ledger verify` read it).
 ///
 /// The checkpoint must show that the ledger is behind it: the ledger (or a
 /// missing one) ends before the checkpointed sequence, no adoption in it
@@ -4271,7 +4271,7 @@ fn adopt_flags(
             pass_id: id.clone(),
             dir: state.path().ok().map(Path::to_path_buf),
             detail: format!(
-                "the adoption was recorded in the ledger as entry {}, but the witness could not be updated ({e}); fix the state directory and run `hallpass adopt` again",
+                "the adoption was recorded in the ledger as entry {}, but the witness could not be updated ({e}); fix the state directory and run `hallpass ledger adopt` again",
                 line.seq
             ),
         })?;
@@ -5496,7 +5496,7 @@ mod tests {
                 Err(e @ Error::LedgerMissing(_)) => {
                     let text = e.to_string();
                     assert!(text.contains("calls 3, requests 7"), "{text}");
-                    assert!(text.contains("hallpass adopt"), "{text}");
+                    assert!(text.contains("hallpass ledger adopt"), "{text}");
                 }
                 other => panic!("not refused as missing: {other:?}"),
             }

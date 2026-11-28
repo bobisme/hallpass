@@ -682,7 +682,7 @@ fn check_pass_owner_mode(path: &Path, owner: u32, effective: u32, mode: u32) -> 
         path,
         (owner, effective, mode),
         "other users can change the approval",
-        "check that its content is what the owner approved. If you saved it with `hallpass retrieve DIR DIGEST > FILE` under a umask that leaves group write, write it with `hallpass retrieve DIR DIGEST --output FILE` instead, which creates the file with mode 0600",
+        "check that its content is what the owner approved. If you saved it with `hallpass archive get --archive DIR DIGEST > FILE` under a umask that leaves group write, write it with `hallpass archive get --archive DIR DIGEST --output FILE` instead, which creates the file with mode 0600",
     )
 }
 
@@ -741,7 +741,7 @@ pub fn open_trusted_signers(path: &Path) -> Result<File, Error> {
     )
 }
 
-/// Open a retained checkpoint file (`verify-checkpoint`, `doctor
+/// Open a retained checkpoint file (`ledger verify`, `doctor
 /// --checkpoint`, `adopt --checkpoint`) under the same rule and symbolic
 /// link handling as [`open_trusted_signers`].
 ///
@@ -756,7 +756,7 @@ pub fn open_trusted_checkpoint(path: &Path) -> Result<File, Error> {
     open_trusted(
         path,
         "other users can swap in an older checkpoint, so that a rolled-back ledger checks as exact",
-        "check that it is the checkpoint you exported. To write one with mode 0600, run `hallpass checkpoint PASS --output FILE`",
+        "check that it is the checkpoint you exported. To write one with mode 0600, run `hallpass ledger checkpoint --pass PASS --output FILE`",
         "other users can rename the checkpoint file, which a link resolved to, and put their own in its place",
         "check that the checkpoint file in it is the one you exported",
     )

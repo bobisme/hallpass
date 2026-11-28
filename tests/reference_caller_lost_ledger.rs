@@ -4,7 +4,7 @@
 //!
 //! - `handoff` must not say "not debited" while an adoption waits for a
 //!   reference reconciliation: the unit may be in the lines it lost.
-//! - `reconcile-references` counts a unit with an unknown outcome as possibly
+//! - `ledger references` counts a unit with an unknown outcome as possibly
 //!   debited, so an ordinary crash does not need `--accept-shortfall`.
 //! - Check-and-append of the intent is atomic, so one reference gets one
 //!   intent record; `handoff` flags repeated intents and uses the debiting one.
@@ -31,7 +31,7 @@ impl Shift {
         let shift = Self {
             root: tempfile::tempdir().expect("directory"),
         };
-        for dir in ["archive", "home"] {
+        for dir in ["pass", "archive", "--pass", "home"] {
             fs::create_dir(shift.path(dir)).expect("directory");
             fs::set_permissions(shift.path(dir), fs::Permissions::from_mode(0o700))
                 .expect("private directory");
@@ -131,10 +131,18 @@ impl Shift {
         )
         .expect("lose the ledger");
         let pass = self.pass_arg();
-        let (_, preview) = self.hallpass(&["adopt", &pass, "--preview"]);
+        let (_, preview) = self.hallpass(&["ledger", "adopt", "--pass", &pass, "--preview"]);
         let token = preview["token"].as_str().expect("token").to_owned();
-        let (code, adopted) =
-            self.hallpass(&["adopt", &pass, "--reason", "ledger lost", "--token", &token]);
+        let (code, adopted) = self.hallpass(&[
+            "ledger",
+            "adopt",
+            "--pass",
+            &pass,
+            "--reason",
+            "ledger lost",
+            "--token",
+            &token,
+        ]);
         assert_eq!(code, Some(0), "{adopted}");
     }
 }
@@ -195,7 +203,7 @@ fn handoff_and_the_shortfall_check_after_a_crash_and_a_lost_ledger() {
         stdout.contains("1 units with unknown outcome counted as possibly debited"),
         "{stdout}"
     );
-    let (_, ledger) = shift.hallpass(&["ledger", &pass]);
+    let (_, ledger) = shift.hallpass(&["ledger", "show", "--pass", &pass]);
     assert!(!ledger["unreconciled_adoption"].is_null(), "{ledger}");
 
     // With both journals the unknown unit is counted: no --accept-shortfall.

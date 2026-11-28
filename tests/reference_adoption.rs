@@ -62,7 +62,9 @@ impl Engagement {
 
     fn command(&self, name: &str) -> Command {
         let mut cmd = Command::new(env!("CARGO_BIN_EXE_hallpass"));
-        cmd.args(["--format", "json", name])
+        cmd.args(["--format", "json"])
+            .args(name.split(' '))
+            .arg("--pass")
             .arg(self.pass())
             .env("HALLPASS_UNSAFE_TEST_CLOCK", NOW)
             .env("XDG_STATE_HOME", &self.state);
@@ -86,7 +88,7 @@ impl Engagement {
     fn adopt(&self, reason: &str) -> Value {
         let preview = reply(
             &self
-                .command("adopt")
+                .command("ledger adopt")
                 .arg("--preview")
                 .output()
                 .expect("preview"),
@@ -95,7 +97,7 @@ impl Engagement {
         let token = preview["token"].as_str().expect("token").to_owned();
         reply(
             &self
-                .command("adopt")
+                .command("ledger adopt")
                 .args(["--reason", reason, "--token", &token])
                 .output()
                 .expect("adopt"),
@@ -181,7 +183,10 @@ fn a_moved_ledger_adopted_as_it_stands_checks_new_references_again() {
         ("unit-1", &[]),
     ] {
         let message = unwitnessed(moved.guarded(reference).args(flags));
-        let adopt = format!("run `hallpass adopt {} --preview`", moved.pass().display());
+        let adopt = format!(
+            "run `hallpass ledger adopt --pass {} --preview`",
+            moved.pass().display()
+        );
         assert!(message.contains(&adopt), "{message}");
         assert!(message.contains("two budgets"), "{message}");
         assert_eq!(fs::read(moved.ledger()).expect("ledger"), before);
@@ -360,7 +365,14 @@ fn a_preview_and_a_spend_agree_on_an_unwitnessed_ledger_of_adoptions_only() {
 #[test]
 fn the_reference_caller_sends_again_after_a_moved_ledger_is_adopted() {
     let root = tempfile::tempdir().expect("directory");
-    for dir in ["archive", "lab-home", "field-home"] {
+    for dir in [
+        "pass",
+        "archive",
+        "--pass",
+        "lab-home",
+        "--archive",
+        "field-home",
+    ] {
         fs::create_dir(root.path().join(dir)).expect("directory");
         fs::set_permissions(root.path().join(dir), fs::Permissions::from_mode(0o700))
             .expect("private directory");

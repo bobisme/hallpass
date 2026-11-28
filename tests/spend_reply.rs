@@ -252,12 +252,13 @@ fn every_spend_reply_has_the_same_keys() {
         ),
     ];
     for (at, args, exit) in variants {
-        let (code, reply) = case.json(&[&["spend", file], &args[..]].concat());
+        let (code, reply) = case.json(&[&["spend", "--pass", file], &args[..]].concat());
         assert_eq!(code, exit, "{at}: {reply}");
         assert_reply_shape(&reply, at);
     }
     let (_, refused) = case.json(&[
         "spend",
+        "--pass",
         file,
         "calls",
         "--caller-ref",
@@ -267,7 +268,7 @@ fn every_spend_reply_has_the_same_keys() {
     assert_eq!(refused["refusal"]["code"], "duplicate-reference");
     assert_eq!(refused["reference_evidence"]["sequences"], json!([2]));
     assert!(refused["receipt"].is_null());
-    let (_, plain) = case.json(&["spend", file, "calls"]);
+    let (_, plain) = case.json(&["spend", "--pass", file, "calls"]);
     assert!(plain["receipt"].is_null() && plain["reference_evidence"].is_null());
     assert_eq!(plain["charges"][0]["counter"], "calls");
 }
@@ -277,8 +278,8 @@ fn a_reply_depends_on_the_unit_not_its_spelling() {
     let case = Case::new();
     let p = case.pass("p.toml", PASS);
     let file = s(&p);
-    let (_, scalar) = case.json(&["spend", file, "calls", "--n", "2", "--dry-run"]);
-    let (_, charged) = case.json(&["spend", file, "--charge", "calls=2", "--dry-run"]);
+    let (_, scalar) = case.json(&["spend", "--pass", file, "calls", "--n", "2", "--dry-run"]);
+    let (_, charged) = case.json(&["spend", "--pass", file, "--charge", "calls=2", "--dry-run"]);
     assert_eq!(scalar, charged);
     assert_eq!(
         (
@@ -289,6 +290,7 @@ fn a_reply_depends_on_the_unit_not_its_spelling() {
     );
     let (_, several) = case.json(&[
         "spend",
+        "--pass",
         file,
         "--charge",
         "calls=2",
@@ -308,9 +310,10 @@ fn receipt_names_are_explicit_and_new_ledger_lines_are_unchanged() {
     let p = case.pass("p.toml", PASS);
     let file = s(&p);
     let digest = Digest::of(PASS.as_bytes());
-    let (_, scalar) = case.json(&["spend", file, "calls", "--note", "first"]);
+    let (_, scalar) = case.json(&["spend", "--pass", file, "calls", "--note", "first"]);
     let (_, charged) = case.json(&[
         "spend",
+        "--pass",
         file,
         "--charge",
         "calls=1",
@@ -319,6 +322,7 @@ fn receipt_names_are_explicit_and_new_ledger_lines_are_unchanged() {
     ]);
     let (_, recorded) = case.json(&[
         "spend",
+        "--pass",
         file,
         "--charge",
         "calls=1",
@@ -332,6 +336,7 @@ fn receipt_names_are_explicit_and_new_ledger_lines_are_unchanged() {
     ]);
     let (_, unreferenced) = case.json(&[
         "spend",
+        "--pass",
         file,
         "calls",
         "--record-target",
@@ -392,7 +397,7 @@ fn receipt_names_are_explicit_and_new_ledger_lines_are_unchanged() {
         lines,
         expected.iter().map(String::as_str).collect::<Vec<_>>()
     );
-    let (code, listed) = case.json(&["ledger", file]);
+    let (code, listed) = case.json(&["ledger", "show", "--pass", file]);
     assert_eq!((code, &listed["verified"]), (0, &json!(true)), "{listed}");
 }
 
@@ -408,7 +413,7 @@ fn a_debit_without_a_destination_says_so() {
         vec!["--charge", "calls=1", "--dry-run"],
         vec!["calls", "--caller-ref", "targetless"],
     ] {
-        let (code, reply) = case.json(&[&["spend", file], &args[..]].concat());
+        let (code, reply) = case.json(&[&["spend", "--pass", file], &args[..]].concat());
         assert_eq!(code, 0, "{args:?}: {reply}");
         assert!(warns_no_target(&reply), "{args:?}: {reply}");
         let message = reply["warnings"]
@@ -434,10 +439,10 @@ fn a_debit_without_a_destination_says_so() {
         vec!["calls", "--n", "100"],
         vec!["calls", "--to", "192.0.2.11:5060/udp"],
     ] {
-        let (_, reply) = case.json(&[&["spend", file], &args[..]].concat());
+        let (_, reply) = case.json(&[&["spend", "--pass", file], &args[..]].concat());
         assert_eq!(reply["warnings"], json!([]), "{args:?}: {reply}");
     }
-    let text = case.run(&["spend", file, "calls"], Some(NOW));
+    let text = case.run(&["spend", "--pass", file, "calls"], Some(NOW));
     assert_eq!(text.status.code(), Some(0));
     let stderr = String::from_utf8_lossy(&text.stderr);
     assert!(
@@ -446,7 +451,14 @@ fn a_debit_without_a_destination_says_so() {
     );
     assert!(String::from_utf8_lossy(&text.stdout).starts_with("RECORDED: 1 calls"));
     let text = case.run(
-        &["spend", file, "calls", "--to", "192.0.2.10:5060/udp"],
+        &[
+            "spend",
+            "--pass",
+            file,
+            "calls",
+            "--to",
+            "192.0.2.10:5060/udp",
+        ],
         Some(NOW),
     );
     assert!(!String::from_utf8_lossy(&text.stderr).contains("hallpass: warning:"));
@@ -466,7 +478,7 @@ fn a_required_target_still_refuses_a_targetless_debit() {
         vec!["--charge", "calls=1", "--charge", "requests=1"],
         vec!["calls", "--caller-ref", "targetless"],
     ] {
-        let (code, reply) = case.json(&[&["spend", file], &args[..]].concat());
+        let (code, reply) = case.json(&[&["spend", "--pass", file], &args[..]].concat());
         assert_eq!(code, 2, "{args:?}: {reply}");
         assert_eq!(reply["refusal"]["code"], "target-required");
         assert_eq!(reply["warnings"], json!([]), "{args:?}: {reply}");
@@ -475,7 +487,14 @@ fn a_required_target_still_refuses_a_targetless_debit() {
     // Nothing was recorded: at most the ledger header exists.
     let ledger = fs::read_to_string(hallpass::ledger_path(&p)).unwrap_or_default();
     assert!(ledger.lines().count() <= 1, "{ledger}");
-    let (code, reply) = case.json(&["spend", file, "calls", "--to", "192.0.2.10:5060/udp"]);
+    let (code, reply) = case.json(&[
+        "spend",
+        "--pass",
+        file,
+        "calls",
+        "--to",
+        "192.0.2.10:5060/udp",
+    ]);
     assert_eq!((code, &reply["warnings"]), (0, &json!([])), "{reply}");
 }
 
@@ -508,7 +527,11 @@ fn the_reference_decoder_accepts_genuine_replies() {
         ),
     ] {
         let output = case.run(
-            &[&["--json", "spend", s(&p), "--digest", &digest], &args[..]].concat(),
+            &[
+                &["--json", "spend", "--pass", s(&p), "--digest", &digest],
+                &args[..],
+            ]
+            .concat(),
             None,
         );
         let stdout = String::from_utf8(output.stdout).expect("utf8");

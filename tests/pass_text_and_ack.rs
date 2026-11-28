@@ -90,7 +90,7 @@ fn every_text_field_refuses_bidi_and_line_separators() {
         ] {
             let head = HEAD.replace(from, &to);
             let file = case.pass("bidi.toml", &head, WIDE);
-            let (code, value) = case.json(&["check", &file]);
+            let (code, value) = case.json(&["check", "--pass", &file]);
             assert_eq!(code, 1, "{field} {c:?}: {value}");
             let text = value.to_string();
             let named = format!("U+{:04X}", u32::from(c));
@@ -103,7 +103,7 @@ fn every_text_field_refuses_bidi_and_line_separators() {
     // A literal control in the file is refused the same way.
     let head = HEAD.replace("owner = \"O\"", "owner = \"O\u{202e}\"");
     let file = case.pass("literal.toml", &head, WIDE);
-    assert_eq!(case.json(&["check", &file]).0, 1);
+    assert_eq!(case.json(&["check", "--pass", &file]).0, 1);
 }
 
 #[test]
@@ -111,7 +111,7 @@ fn ordinary_non_ascii_text_still_loads() {
     let case = Case::new();
     let head = HEAD.replace("owner = \"O\"", "owner = \"Zoë Ünal, שלום, مرحبا\"");
     let file = case.pass("ok.toml", &head, WIDE);
-    assert_eq!(case.json(&["check", &file]).0, 0);
+    assert_eq!(case.json(&["check", "--pass", &file]).0, 0);
 }
 
 // Overlap acknowledgements.
@@ -127,7 +127,7 @@ fn acked(label: &str) -> String {
 fn unacknowledged_overlap_warns_on_status_as_before() {
     let case = Case::new();
     let file = case.pass("p.toml", HEAD, &format!("{WIDE}{APP}"));
-    let (code, _, err) = case.run(false, &["status", &file]);
+    let (code, _, err) = case.run(false, &["status", "--pass", &file]);
     assert_eq!(code, 0, "{err}");
     assert!(
         err.contains("warning: destination `app` restricts names"),
@@ -140,7 +140,7 @@ fn acknowledged_overlap_is_one_note_in_status_and_full_in_check_and_lint() {
     let case = Case::new();
     let file = case.pass("p.toml", HEAD, &format!("{WIDE}{}", acked("wide")));
 
-    let (code, out, err) = case.run(false, &["status", &file]);
+    let (code, out, err) = case.run(false, &["status", "--pass", &file]);
     assert_eq!(code, 0, "{err}");
     assert!(!err.contains("restricts names"), "no warning: {err}");
     assert_eq!(
@@ -149,24 +149,24 @@ fn acknowledged_overlap_is_one_note_in_status_and_full_in_check_and_lint() {
         1,
         "{out}"
     );
-    let (_, value) = case.json(&["status", &file]);
+    let (_, value) = case.json(&["status", "--pass", &file]);
     assert_eq!(value["warnings"], serde_json::json!([]));
     assert_eq!(value["name_restriction_overlaps"][0]["acknowledged"], true);
 
-    let (code, _, err) = case.run(false, &["check", &file]);
+    let (code, _, err) = case.run(false, &["check", "--pass", &file]);
     assert_eq!(code, 0);
     assert!(
         err.contains("restricts names") && err.contains("acknowledged"),
         "{err}"
     );
-    let (_, value) = case.json(&["check", &file]);
+    let (_, value) = case.json(&["check", "--pass", &file]);
     assert_eq!(value["name_restriction_overlaps"][0]["acknowledged"], true);
     assert_eq!(value["warnings"].as_array().expect("warnings").len(), 1);
 
-    let (_, value) = case.json(&["lint", &file]);
+    let (_, value) = case.json(&["pass", "lint", "--pass", &file]);
     assert_eq!(value["findings"][0]["code"], "name-restriction-overlap");
     assert_eq!(value["findings"][0]["acknowledged"], true);
-    let (_, out, _) = case.run(false, &["lint", &file]);
+    let (_, out, _) = case.run(false, &["pass", "lint", "--pass", &file]);
     assert!(out.contains("acknowledged by the owner"), "{out}");
 }
 
@@ -178,6 +178,7 @@ fn acknowledgement_never_changes_a_decision() {
     let args = |f: &str| {
         vec![
             "permits".to_owned(),
+            "--pass".to_owned(),
             f.to_owned(),
             "--to".to_owned(),
             "198.51.100.20:443/tcp".to_owned(),
@@ -255,7 +256,7 @@ fn acknowledgement_naming_a_missing_or_wrong_destination_is_a_problem() {
         ),
     ] {
         let file = case.pass("bad.toml", HEAD, &body);
-        let (code, value) = case.json(&["check", &file]);
+        let (code, value) = case.json(&["check", "--pass", &file]);
         assert_eq!(code, 1, "{expect}: {value}");
         assert!(value.to_string().contains(expect), "{expect}: {value}");
     }
@@ -267,14 +268,14 @@ fn acknowledgement_of_a_pair_that_does_not_overlap_is_a_warning() {
     let apart = APP.replace("198.51.100.20", "203.0.113.20");
     let apart = apart.replace("names = [", "overlap_acknowledged = [\"wide\"]\nnames = [");
     let file = case.pass("p.toml", HEAD, &format!("{WIDE}{apart}"));
-    for command in ["check", "status", "lint"] {
-        let (code, value) = case.json(&[command, &file]);
-        assert_eq!(code, 0, "{command}: {value}");
+    for command in [&["check"][..], &["status"], &["pass", "lint"]] {
+        let (code, value) = case.json(&[command, &["--pass", file.as_str()]].concat());
+        assert_eq!(code, 0, "{command:?}: {value}");
         let warnings = value["warnings"].to_string();
         assert!(
             warnings.contains("acknowledges an overlap with `wide`")
                 && warnings.contains("covers nothing"),
-            "{command}: {warnings}"
+            "{command:?}: {warnings}"
         );
     }
 }
@@ -284,7 +285,7 @@ fn diff_shows_a_changed_acknowledgement_for_review() {
     let case = Case::new();
     let old = case.pass("old.toml", HEAD, &format!("{WIDE}{APP}"));
     let new = case.pass("new.toml", HEAD, &format!("{WIDE}{}", acked("wide")));
-    let (code, value) = case.json(&["diff", &old, &new]);
+    let (code, value) = case.json(&["pass", "diff", "--pass", &new, "--against", &old]);
     assert_eq!(code, 0, "{value}");
     let change = value["changes"]
         .as_array()
@@ -311,7 +312,7 @@ fn archive() -> Archive {
     fs::create_dir(&dir).expect("mkdir");
     fs::set_permissions(&dir, fs::Permissions::from_mode(0o700)).expect("mode");
     let dir = dir.to_str().expect("utf8").to_owned();
-    let (code, value) = case.json(&["archive", &file, &dir]);
+    let (code, value) = case.json(&["pass", "archive", "--pass", &file, "--archive", &dir]);
     assert_eq!(code, 0, "{value}");
     let digest = value["digest"].as_str().expect("digest").to_owned();
     Archive { case, dir, digest }
@@ -322,9 +323,18 @@ fn retrieve_output_writes_a_private_file_under_a_group_writable_umask() {
     let a = archive();
     let target = a.case.dir.path().join("out.toml");
     let target = target.to_str().expect("utf8");
-    let mut cmd = a
-        .case
-        .command(false, &["retrieve", &a.dir, &a.digest, "--output", target]);
+    let mut cmd = a.case.command(
+        false,
+        &[
+            "archive",
+            "get",
+            "--archive",
+            &a.dir,
+            &a.digest,
+            "--output",
+            target,
+        ],
+    );
     // Run through the shell so the umask is the common 002.
     let script = format!(
         "umask 002; exec {:?} \"$@\"",
@@ -357,7 +367,7 @@ fn retrieve_output_writes_a_private_file_under_a_group_writable_umask() {
         format!("{HEAD}{WIDE}")
     );
     // The result is accepted by diff, which refuses a group-writable file.
-    let (code, _, err) = a.case.run(false, &["check", target]);
+    let (code, _, err) = a.case.run(false, &["check", "--pass", target]);
     assert_eq!(code, 0, "{err}");
 }
 
@@ -367,7 +377,15 @@ fn retrieve_output_refuses_an_existing_file_and_any_link() {
     let existing = a.case.file("existing.toml", "keep me\n");
     let (code, _, err) = a.case.run(
         false,
-        &["retrieve", &a.dir, &a.digest, "--output", &existing],
+        &[
+            "archive",
+            "get",
+            "--archive",
+            &a.dir,
+            &a.digest,
+            "--output",
+            &existing,
+        ],
     );
     assert_ne!(code, 0);
     assert!(err.contains("already exists"), "{err}");
@@ -379,7 +397,9 @@ fn retrieve_output_refuses_an_existing_file_and_any_link() {
     let (code, _, err) = a.case.run(
         false,
         &[
-            "retrieve",
+            "archive",
+            "get",
+            "--archive",
             &a.dir,
             &a.digest,
             "--output",
@@ -395,7 +415,9 @@ fn retrieve_output_refuses_an_existing_file_and_any_link() {
     let (code, _, _) = a.case.run(
         false,
         &[
-            "retrieve",
+            "archive",
+            "get",
+            "--archive",
             &a.dir,
             &a.digest,
             "--output",
@@ -411,9 +433,15 @@ fn retrieve_output_json_names_the_file_and_a_bad_digest_creates_nothing() {
     let a = archive();
     let target = a.case.dir.path().join("j.toml");
     let target = target.to_str().expect("utf8");
-    let (code, value) = a
-        .case
-        .json(&["retrieve", &a.dir, &a.digest, "--output", target]);
+    let (code, value) = a.case.json(&[
+        "archive",
+        "get",
+        "--archive",
+        &a.dir,
+        &a.digest,
+        "--output",
+        target,
+    ]);
     assert_eq!(code, 0, "{value}");
     assert_eq!(value["output"], target);
     assert_eq!(value["mode"], "0600");
@@ -423,7 +451,9 @@ fn retrieve_output_json_names_the_file_and_a_bad_digest_creates_nothing() {
     let (code, _, _) = a.case.run(
         false,
         &[
-            "retrieve",
+            "archive",
+            "get",
+            "--archive",
             &a.dir,
             &bad,
             "--output",
@@ -439,10 +469,10 @@ fn group_writable_pass_error_suggests_retrieve_output() {
     let case = Case::new();
     let file = case.pass("p.toml", HEAD, WIDE);
     fs::set_permissions(&file, fs::Permissions::from_mode(0o664)).expect("mode");
-    let (code, _, err) = case.run(false, &["check", &file]);
+    let (code, _, err) = case.run(false, &["check", "--pass", &file]);
     assert_ne!(code, 0);
     assert!(
-        err.contains("chmod 600") && err.contains("retrieve DIR DIGEST --output FILE"),
+        err.contains("chmod 600") && err.contains("archive get --archive DIR DIGEST --output FILE"),
         "{err}"
     );
 }

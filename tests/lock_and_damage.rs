@@ -67,7 +67,14 @@ impl Case {
     }
 
     fn spend_json(&self) -> (i32, Value) {
-        let (rc, out) = self.run(&["--format", "json", "spend", s(&self.pass), "calls"]);
+        let (rc, out) = self.run(&[
+            "--format",
+            "json",
+            "spend",
+            "--pass",
+            s(&self.pass),
+            "calls",
+        ]);
         let v = serde_json::from_slice(&out.stdout).expect("one JSON object");
         (rc, v)
     }
@@ -111,7 +118,7 @@ fn waiting_spend_says_so(unit: &[&str]) {
         .open(case.lock_path())
         .expect("lock file");
     holder.lock().expect("hold the writer lock");
-    let mut args = vec!["--format", "json", "spend", s(&case.pass)];
+    let mut args = vec!["--format", "json", "spend", "--pass", s(&case.pass)];
     args.extend_from_slice(unit);
     let child = case
         .command(&args)
@@ -148,7 +155,7 @@ fn waiting_spend_says_so(unit: &[&str]) {
 #[test]
 fn a_quick_spend_prints_no_waiting_notice() {
     let case = Case::new();
-    let (rc, out) = case.run(&["spend", s(&case.pass), "calls"]);
+    let (rc, out) = case.run(&["spend", "--pass", s(&case.pass), "calls"]);
     assert_eq!(rc, 0);
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert!(!stderr.contains("waiting for the writer lock"), "{stderr}");
@@ -167,6 +174,7 @@ fn a_lock_timeout_says_what_to_do() {
         "--format",
         "json",
         "spend",
+        "--pass",
         s(&case.pass),
         "calls",
         "--lock-timeout-ms",
@@ -200,7 +208,7 @@ fn a_mid_file_edit_names_both_lines_and_advises_a_backup() {
     assert_eq!(v["error"]["last_line"], false);
     let m = message(&v);
     assert!(m.contains("line 4 does not follow line 3"), "{m}");
-    assert!(m.contains("hallpass compare-backups"), "{m}");
+    assert!(m.contains("hallpass ledger backups"), "{m}");
     assert!(m.contains("do not edit lines by hand"), "{m}");
     assert!(!m.contains("cut short"), "{m}");
 }

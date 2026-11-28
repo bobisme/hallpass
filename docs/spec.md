@@ -30,7 +30,7 @@ the same questions.
 - **Storing secrets.** A pass holds no credentials.
 - **Issuing approvals.** The owner creates the written approval and distributes
   their public key through an independent trust channel. The optional offline
-  `verify-approval` command verifies a detached SSH signature over a pass.
+  `pass verify` command verifies a detached SSH signature over a pass.
   Ordinary loading and live decisions use the pass and any supplied digest pin.
 - **Managing many passes.** One file is one approval.
 
@@ -338,7 +338,7 @@ ID. Digest and window refusals take precedence. A duplicate exits 2 with
 containing `caller_ref`, `match_count`, the first 64 `sequences` in ledger
 order, and `truncated`. The scan verifies the rest of the chain after a
 match, including entries after the witness. A reference that a reference
-reconciliation lists (see `reconcile-references` below) is a duplicate too,
+reconciliation lists (see `ledger references` below) is a duplicate too,
 also when no debit in the ledger carries it: `reference_evidence` then adds
 `reconciled_at`, the first 64 sequences of the reconciliations that list
 it, and the message names the first one and its adoption.
@@ -352,17 +352,17 @@ details when the ledger may lack lines that hallpass recorded:
   anew with the witnessed totals, or a changed ledger with what the witness
   recorded beyond it. References on those lines may be gone even when
   nothing was carried. This lasts until a reference reconciliation follows
-  the latest such adoption (see `reconcile-references` below); an adoption
+  the latest such adoption (see `ledger references` below); an adoption
   that loses nothing does not end it. Check the reference against the
   caller's run record, and spend without `--require-new-ref` only if that
   record shows the unit was never submitted. The message names the latest
-  such adoption and the `hallpass reconcile-references` command that ends
+  such adoption and the `hallpass ledger references` command that ends
   this.
 - **Without a local witness.** A ledger with at least one line and no
   witness may be a partial copy, so every spend refuses it as
   `ledger-unwitnessed` before the guard is reached, guarded or not. If the
   ledger is the complete history (for example it moved with the pass to
-  another machine or state directory), `hallpass adopt FILE --reason TEXT`
+  another machine or state directory), `hallpass ledger adopt --pass FILE --reason TEXT`
   records its arrival and a witness, and the message says so.
 
 An adoption without a witness appends to the ledger as it stands: the hash
@@ -380,7 +380,7 @@ leading or trailing spaces, and made only of ASCII characters with no
 control character: two references that differ only in a combining mark, a
 look-alike letter or hyphen (Cyrillic е, U+2010) or an invisible or
 look-alike-space character could look the same. Reading a
-ledger, and looking a reference up with `receipt` or a `reconcile`
+ledger, and looking a reference up with `receipt` or a `audit manifest`
 manifest, applies the earlier rule (nonblank, at most 128 characters, no
 control character, line separator or bidirectional control), so a
 reference recorded before the new rule still reads and can be found.
@@ -400,10 +400,10 @@ first one in request order. On success each
 
 A chain break at line N says that line N does not follow line N-1: one of the
 two was changed, or a line between them was removed or moved. When N is the last line of the file (`error.last_line` is
-true) and the line has no line end, the message names `hallpass repair FILE
---drop-torn-tail --preview` and, for a line that is whole and lacks only its line end, `hallpass repair FILE --restore-final-newline --preview` ([Dropping a cut-short last line](#dropping-a-cut-short-last-line)).
+true) and the line has no line end, the message names `hallpass ledger repair --pass FILE
+--drop-torn-tail --preview` and, for a line that is whole and lacks only its line end, `hallpass ledger repair --pass FILE --restore-final-newline --preview` ([Dropping a cut-short last line](#dropping-a-cut-short-last-line)).
 In every other case it advises restoring the ledger from a backup, finding
-the good copy with `hallpass compare-backups`, and not editing lines by hand. It
+the good copy with `hallpass ledger backups`, and not editing lines by hand. It
 then names the last resort for when there is no backup: move the ledger aside and
 `adopt` it as `ledger-missing` (the receipts of the moved ledger are lost from
 the chain).
@@ -413,9 +413,9 @@ The error code stays `ledger-corrupt`.
 
 Every command that takes the ledger lock accepts `--lock-timeout-ms N`:
 `spend` (with `--dry-run` too), `adopt` (with `--preview` too), `repair`,
-`reconcile-references`, `permits`, `status`, `doctor`, `ledger`, `capacity`,
-`rehearse`, `receipt`, `audit-receipts`, `audit-charges`, `reconcile`,
-`compare-backups`, `checkpoint`, `verify-checkpoint`, and `diff` with
+`ledger references`, `permits`, `status`, `doctor`, `ledger`, `capacity`,
+`rehearse`, `receipt`, `audit receipts`, `audit charges`, `audit manifest`,
+`ledger backups`, `checkpoint`, `ledger verify`, and `diff` with
 `--budget-impact`. A read takes a shared lock on the ledger, so it waits only
 while a writer holds the ledger lock: a spend, an adoption, a reference
 reconciliation, or another process. A writer takes the witness lock and then
@@ -423,12 +423,12 @@ the ledger lock, both exclusive.
 
 N is one monotonic wait budget for every lock the command takes: on a
 committing spend, both writer locks; on a read, the ledger lock (and the lock
-of each candidate, for `compare-backups`). Only time spent waiting is
+of each candidate, for `ledger backups`). Only time spent waiting is
 counted, not time spent reading. Zero requests one nonblocking attempt per
 lock. Omitting the option uses blocking locks and waits without limit,
 except for `doctor`, which then waits 3 seconds. A
 timeout exits 1 with `error.code = "lock-timeout"` and
-`error.recording = "not-recorded"`. For `compare-backups`, a timeout on any
+`error.recording = "not-recorded"`. For `ledger backups`, a timeout on any
 candidate fails the whole command; it is not reported as a row. The budget
 covers lock acquisition. It places no deadline on a subsequent append or
 sync. An external process timeout can leave the outcome unknown.
@@ -492,7 +492,7 @@ After every recorded spend, adoption or reference reconciliation the
 witness for the pass id holds the ledger's last sequence number, the
 SHA-256 of its last line, the totals per counter, the ledger's resolved
 path and the time. Every command that reads the ledger (`status`,
-`permits`, `spend`, `ledger`, `adopt`, `reconcile-references`) compares:
+`permits`, `spend`, `ledger`, `adopt`, `ledger references`) compares:
 
 | Ledger | Witness | Result |
 |---|---|---|
@@ -520,7 +520,7 @@ The same evidence, by command:
 
 The totals are compared at the witnessed sequence, not at the end of the
 ledger, so a ledger ahead of its witness (a crash between the append and
-the witness update) is still checked. `compare-backups` warns when a
+the witness update) is still checked. `ledger backups` warns when a
 candidate holds the witnessed line with other totals.
 
 Beside the witness, hallpass keeps two notes that only choose words and
@@ -538,7 +538,7 @@ witness it names) under `adopt`.
 fields (all fields except `revoked` and `revoked_reason`), of the pass files
 read (the latest 256). Every command that reads a pass and knows its state
 directory writes it (`spend`, `permits`, `capacity`, `status`, `doctor`,
-`check`, `lint`, `test-pass`, `consumer-coverage`, `digest`, `ledger`,
+`check`, `lint`, `pass test`, `pass coverage`, `digest`, `ledger`,
 `rehearse`, `archive`, `checkpoint`), `doctor` included although it writes
 nothing else. `<pass id>.revoked` is written when a pass with `revoked = true`
 is read: the revoked digest, reason, time, the digests read before and their
@@ -556,7 +556,7 @@ its version key (`hallpass_recorded`), so that it is never read as one.
 While the witness file is missing and the copy reads as a copy for this pass
 id that records at least one line, the witness was lost from this state
 directory: it is not an arrival. `spend`, `repair`, `checkpoint` and
-`reconcile-references` refuse with `witness-unavailable`, naming both files;
+`ledger references` refuse with `witness-unavailable`, naming both files;
 `status`, `permits` and `ledger` answer with `not-checked`. Nothing else in
 the state directory shows a spend from it: `<pass id>.pass-file` is also
 written by `permits` and `status`, and `<pass id>.lock` by a spend refused
@@ -612,7 +612,7 @@ own chain, whatever the witness lags.
 
 ### `adopt(pass, reason, now)`
 
-`hallpass adopt FILE --reason TEXT` acknowledges a ledger that would
+`hallpass ledger adopt --pass FILE --reason TEXT` acknowledges a ledger that would
 otherwise be refused or warned about (an adoption that carries an amount or
 may lose lines also needs `--token`, see below), and records the acknowledgment in
 the ledger as a line in the hash chain (`event: "adopt"`, the reason, the
@@ -652,7 +652,7 @@ records.
 The first two may have lost lines and their caller references, so later
 guarded spends refuse new references as `reference-inconclusive`; the third
 keeps every line (see "Caller references and receipts"). A reference
-reconciliation (`reconcile-references`, below) ends that refusal. Carried amounts
+reconciliation (`ledger references`, below) ends that refusal. Carried amounts
 count as spent. An adoption never lowers a count below
 what the witness recorded; there is no reset to zero (a new budget is a
 raised ceiling in the pass, or a new pass). The one exception is a witness
@@ -691,7 +691,7 @@ When the adoption would carry an amount or record a previous witness of
 at least one line, `adopt --preview` warns in `warnings` that every later
 guarded spend (`--require-new-ref`) on this ledger is refused as
 `reference-inconclusive` until the references that may be in the lost lines
-are reconciled with `hallpass reconcile-references`. `adopt` repeats the
+are reconciled with `hallpass ledger references`. `adopt` repeats the
 warning when it records the adoption.
 
 `adopt --preview` is a read-only snapshot of an adoptable ledger, reporting its
@@ -724,9 +724,9 @@ publication time.
 
 A failed append is rolled back ([Fail-closed cases](#fail-closed-cases)), so
 hallpass itself leaves a cut-short line only when the rollback fails too, or
-when an older hallpass wrote the ledger. `hallpass repair FILE
+when an older hallpass wrote the ledger. `hallpass ledger repair --pass FILE
 --drop-torn-tail --preview` shows what would be removed and prints a token
-(`tail1:sha256:...`); `hallpass repair FILE --drop-torn-tail --token TOKEN`
+(`tail1:sha256:...`); `hallpass ledger repair --pass FILE --drop-torn-tail --token TOKEN`
 removes it. Both refuse (exit 1, `usage`, nothing changed) unless all of
 these hold:
 
@@ -749,9 +749,9 @@ with lines after it. In Rust: `preview_drop_torn_tail` and `drop_torn_tail`,
 which return a `TornTail`.
 
 When the cut-short last line is whole and the witness counted it, the
-repair above refuses, and `hallpass repair FILE --restore-final-newline
+repair above refuses, and `hallpass ledger repair --pass FILE --restore-final-newline
 --preview` applies instead. It prints a token (`newline1:sha256:...`) that
-`hallpass repair FILE --restore-final-newline --token TOKEN` takes. Both
+`hallpass ledger repair --pass FILE --restore-final-newline --token TOKEN` takes. Both
 refuse (exit 1, `usage`, nothing changed) unless all of these hold:
 
 - the ledger does not end with a line end, and it has a complete header;
@@ -770,7 +770,7 @@ and does not change the witness. The JSON reply has `repair`
 
 When the cut-short last line is not whole and the witness counted it, both
 repairs refuse (`torn-line-counted` for `--drop-torn-tail`). With no backup
-copy, `hallpass repair FILE --drop-torn-tail --counted --preview` and
+copy, `hallpass ledger repair --pass FILE --drop-torn-tail --counted --preview` and
 `--token TOKEN` remove it anyway, as a first step of an adoption in place.
 The preview and the repair take the same checks as `--drop-torn-tail`,
 except the witness rule: the witness must be exactly one sequence past the
@@ -779,16 +779,16 @@ not be whole (`--restore-final-newline` keeps a whole line). The token
 (`tail1:sha256:...`) of one form is never accepted by the other. The removed
 bytes are kept in `LEDGER.torn-N` as above, and the JSON reply has
 `counted` true. The ledger is then one line behind its witness: every
-command fails `ledger-changed` until `hallpass adopt FILE --preview` and
+command fails `ledger-changed` until `hallpass ledger adopt --pass FILE --preview` and
 `--token TOKEN` adopt it in place. That adoption keeps every complete line
 as a receipt, carries the counted line's totals from the witness, and never
 lowers a count. A guarded spend is then `reference-inconclusive` until
-`reconcile-references` records the references that may be in the removed
-line (the `.torn-N` copy may show them). Doctor, `compare-backups` and the
+`ledger references` records the references that may be in the removed
+line (the `.torn-N` copy may show them). Doctor, `ledger backups` and the
 spend error name this path as the last resort for such a ledger. In Rust:
 `preview_drop_counted_torn_tail` and `drop_counted_torn_tail`, which return
 a `TornTail` with `counted` true, and `last_resort_for`, which picks the
-last resort (`LastResort::DropCountedTail`) that doctor, `compare-backups`
+last resort (`LastResort::DropCountedTail`) that doctor, `ledger backups`
 and the spend error name.
 
 ### `reconcile-references(pass, adoption, references, reason, now)`
@@ -799,7 +799,7 @@ the old ledger back is `ledger-changed`, so the way back is a statement
 from the operator, recorded in the ledger:
 
 ```text
-hallpass reconcile-references FILE --adoption SEQ --references REFERENCES.json --reason TEXT
+hallpass ledger references --pass FILE --adoption SEQ --references REFERENCES.json --reason TEXT
 ```
 
 `REFERENCES.json` is a JSON file, at most 8 MiB:
@@ -816,7 +816,7 @@ the note rules and is required.
 The reconciliation is a line in the hash chain, like an adoption:
 
 ```text
-{"seq":5,"time":"…","event":"reconcile-references","adoption":3,"reason":"every reference in the shift 17 journals","digest":"sha256:…","references":["unit-1","unit-2"],"prev":"sha256:…"}
+{"seq":5,"time":"…","event":"ledger references","adoption":3,"reason":"every reference in the shift 17 journals","digest":"sha256:…","references":["unit-1","unit-2"],"prev":"sha256:…"}
 ```
 
 From that line on, a guarded spend decides in this order:
@@ -879,8 +879,8 @@ lacks the fields that identify a spend, debit or adoption (`counter`,
 `charges`, `carried`). A hallpass from before this line decodes no shape
 from it, so every command of it that reads the ledger (`status`, `permits`,
 `spend`, `capacity`, `rehearse`, `ledger`, `adopt`, `receipt`,
-`audit-receipts`, `audit-charges`, `reconcile`, `checkpoint`,
-`verify-checkpoint`, `compare-backups` for that candidate, and `diff
+`audit receipts`, `audit charges`, `audit manifest`, `checkpoint`,
+`ledger verify`, `ledger backups` for that candidate, and `diff
 --budget-impact`) fails with `ledger-corrupt` at that line, and nothing
 more can be spent there. It never counts around the line or skips it. Use
 a hallpass that reads the line; do not remove it. This hallpass, too,
@@ -925,7 +925,7 @@ pass, the ledger, the witness and lock files, and every input: a scenario, a
 case suite, a checkpoint, a backup candidate, a manifest, a reference list,
 a signature, a trusted signers file and the archived files. A FIFO in place of
 any of them is refused at once with `not-regular-file`.
-`compare-backups` refuses the whole comparison when a candidate is not a
+`ledger backups` refuses the whole comparison when a candidate is not a
 regular file, before it reads any; a link, a missing file or a damaged copy
 is still reported in that candidate's row.
 
@@ -935,19 +935,19 @@ is still reported in that candidate's row.
 | the pass or ledger path, or any other file a command reads except a trusted signers file (`--allowed-signers`), is a symbolic link (also if swapped in while opening) | `symlink` |
 | the path of a file a command reads is not a regular file: a FIFO, a device, a socket or a directory (also if swapped in while opening; the open never waits for a FIFO's writer) | `not-regular-file` |
 | the pass is larger than 1 MiB | `too-large` |
-| `spend` (not `--dry-run`), `adopt` (not `--preview`) or `reconcile-references`, when the directory that holds the pass can be written by others and lacks the sticky bit | `shared-directory` |
+| `spend` (not `--dry-run`), `adopt` (not `--preview`) or `ledger references`, when the directory that holds the pass can be written by others and lacks the sticky bit | `shared-directory` |
 | the pass, or a trusted signers file (`--allowed-signers`), is writable by group or others; the ledger has any group or other bit; a directory above the file that a trusted signers link resolves to is writable by group or others without the sticky bit | `insecure-permissions` |
 | the pass, or a trusted signers file (or a directory above the file that its link resolves to), belongs to a user other than the effective user or root | `untrusted-owner` |
 | the pass does not validate (every problem listed), changed while it was read, or does not end with a newline | `invalid-pass` |
 | the ledger is empty, has a cut last line, an unreadable line, a sequence gap, a broken hash chain, an invalid field, or sums beyond 10^12 | `ledger-corrupt` |
 | the ledger's pass id differs from the pass's | `ledger-foreign` |
-| `spend`, `adopt`, `reconcile-references`: the command runs under the test clock and the ledger holds a line written at the real time, or it runs on the real clock and the ledger holds a line written under the test clock ([Test-clock lines](#test-clock-lines)) | `ledger-clock-mix` |
+| `spend`, `adopt`, `ledger references`: the command runs under the test clock and the ledger holds a line written at the real time, or it runs on the real clock and the ledger holds a line written under the test clock ([Test-clock lines](#test-clock-lines)) | `ledger-clock-mix` |
 | the ledger is missing but its witness recorded lines | `ledger-missing` |
 | the ledger is missing (or, for `adopt`, does not hold the witnessed line), but the ledger the witness last saw at another path is intact, perhaps with entries after the witness (a second pass file with the same id, or a pass moved without its ledger) | `ledger-elsewhere` |
 | the ledger does not hold the line its witness recorded | `ledger-changed` |
 | `repair --drop-torn-tail` (preview or repair): the last line is cut short, but the witness recorded it, so it was counted and must stay (without a backup, `--counted` removes it before an adoption in place) | `torn-line-counted` |
-| `spend` (also `--dry-run`), `permits`, `capacity`: the ledger has at least one logical entry, and this state directory has no witness for it and no copy of one (a ledger copied or moved here); `hallpass adopt` records its arrival | `ledger-unwitnessed` |
-| `spend`, `adopt`, `reconcile-references`: no state directory, or it is not a private writable directory, or the witness is damaged or not private | `witness-unavailable` |
+| `spend` (also `--dry-run`), `permits`, `capacity`: the ledger has at least one logical entry, and this state directory has no witness for it and no copy of one (a ledger copied or moved here); `hallpass ledger adopt` records its arrival | `ledger-unwitnessed` |
+| `spend`, `adopt`, `ledger references`: no state directory, or it is not a private writable directory, or the witness is damaged or not private | `witness-unavailable` |
 | the command used up its `--lock-timeout-ms` (or `lock_timeout`) waiting for a ledger or witness lock, before it read or recorded anything | `lock-timeout` |
 | writing the line failed, and the ledger was cut back to its length before the write and synced, under the lock and before the witness was updated: nothing was recorded | `ledger-append-failed` |
 | the line was written but its sync failed, or a failed write could not be rolled back; the caller must reconcile the ledger before retrying | `ledger-append-uncertain` |
@@ -986,13 +986,13 @@ hallpass leaves the line in place. If it is there, it counts. `lock-timeout` and
 no entry to the ledger. So does every `usage` error, whether clap or hallpass
 found it, because arguments are checked before any write. So does every error
 of a command that never appends to a ledger (for example `ledger`, `check`,
-`receipt`, `reconcile`, `capacity`): an `io` error from `ledger` has
+`receipt`, `audit manifest`, `capacity`): an `io` error from `ledger` has
 `recording = "not-recorded"`. The exception is an `adopt` whose adoption was
 appended before the witness update failed: its `witness-unavailable` error has a
 null `recording`, and the adoption counts. The same holds for a
-`reconcile-references` whose reconciliation was appended. `recording` is null
+`ledger references` whose reconciliation was appended. `recording` is null
 only for an error of a command that can append (`spend`, `adopt`,
-`reconcile-references`, `status`) that is not a usage error and not named
+`ledger references`, `status`) that is not a usage error and not named
 above, such as an `io` error: hallpass cannot say whether the write happened.
 
 ## Budget questions
@@ -1002,7 +1002,7 @@ budget. Each live unit still needs a successful spend.
 
 ### `capacity`
 
-Run `hallpass --format json capacity PASS` with the same unit syntax as spend,
+Run `hallpass --format json pass capacity --pass PASS` with the same unit syntax as spend,
 using a positional counter with optional `--n` or repeated `--charge`.
 `--to`, `--name`, `--duration` and `--digest` apply the same debit policy at
 one instant. Each counter's capacity is `floor(remaining / n)`. The minimum
@@ -1017,7 +1017,7 @@ writes no ledger or witness and reserves no budget.
 
 ### `rehearse`
 
-Run `hallpass --format json rehearse docs/required-counters.toml docs/rehearse.toml`
+Run `hallpass --format json pass rehearse --pass docs/required-counters.toml docs/rehearse.toml`
 to project three ordered debits of 40 bytes against a 100-byte ceiling. The first
 two steps leave 20 bytes. The third returns `simulation-refused` (exit 2) and
 preserves both balances. A complete projection returns `simulated` (exit 0).
@@ -1045,7 +1045,7 @@ None of them authorizes a spend.
 
 ### Comparing revisions
 
-`hallpass diff OLD NEW` is read-only and compares declared fields, printing
+`hallpass pass diff --pass NEW --against OLD` is read-only and compares declared fields, printing
 both byte digests. It normalizes port ranges, distinguishes informational
 `hostname` from enforced `names`, reports destination additions/removals and
 order changes, and flags uncertain containment for owner review. It never
@@ -1118,11 +1118,11 @@ destinations, tried last, do not reach.
 
 ### Projecting an amendment against live balances
 
-`hallpass diff OLD NEW --budget-impact --json` reads one verified summary from the live ledger. In the documented flow OLD is an archived copy with no ledger and NEW is the live pass, so the ledger beside NEW is used; the ledger beside OLD is used only when NEW has none. When neither has one and the witness names an intact live ledger for the id, with its pass file beside it, that ledger is read, read only, and the text says `Ledger used: PATH (the live ledger, named by the witness).`; if the live ledger has no pass file beside it, the command fails and says to give the live pass file as OLD. `budget_impact.ledger` is the path read and `budget_impact.ledger_source` is `new`, `old`, `live` or `none` (neither exists; the projection then starts from zero spend, or fails when the witness records spends). Text prints the same as `Ledger used:`. A read-only command never advises `hallpass adopt`; its ledger and witness errors say only that nothing was changed, and recovery advice appears from `status`, `spend` and `adopt`. Both digests identify the files compared. The projection gives the witness status and verified ledger tip (null before the first ledger). Each counter row shows the two limits, mandatory-charge flags and remaining amounts against the same historical spend, including adoption carry. A missing ceiling is null. For eight calls spent and a proposed ceiling of six, proposed_remaining is zero and over_proposed is two. This is a completed review (exit 0). `budget_impact.counter_substitution` is `{dropped, added}` when NEW drops a ceiling and adds one under a new name, and null otherwise. Text then warns that a new counter starts with nothing spent, so spend on a dropped counter does not count against it. Different pass IDs make a projection inapplicable (exit 2). Unusable accounting evidence exits 1. A proposal can change after review and concurrent spends can change these balances.
+`hallpass pass diff --pass NEW --against OLD --budget-impact --json` reads one verified summary from the live ledger. In the documented flow OLD is an archived copy with no ledger and NEW is the live pass, so the ledger beside NEW is used; the ledger beside OLD is used only when NEW has none. When neither has one and the witness names an intact live ledger for the id, with its pass file beside it, that ledger is read, read only, and the text says `Ledger used: PATH (the live ledger, named by the witness).`; if the live ledger has no pass file beside it, the command fails and says to give the live pass file as OLD. `budget_impact.ledger` is the path read and `budget_impact.ledger_source` is `new`, `old`, `live` or `none` (neither exists; the projection then starts from zero spend, or fails when the witness records spends). Text prints the same as `Ledger used:`. A read-only command never advises `hallpass ledger adopt`; its ledger and witness errors say only that nothing was changed, and recovery advice appears from `status`, `spend` and `adopt`. Both digests identify the files compared. The projection gives the witness status and verified ledger tip (null before the first ledger). Each counter row shows the two limits, mandatory-charge flags and remaining amounts against the same historical spend, including adoption carry. A missing ceiling is null. For eight calls spent and a proposed ceiling of six, proposed_remaining is zero and over_proposed is two. This is a completed review (exit 0). `budget_impact.counter_substitution` is `{dropped, added}` when NEW drops a ceiling and adds one under a new name, and null otherwise. Text then warns that a new counter starts with nothing spent, so spend on a dropped counter does not count against it. Different pass IDs make a projection inapplicable (exit 2). Unusable accounting evidence exits 1. A proposal can change after review and concurrent spends can change these balances.
 
 ### Proving endpoint containment
 
-`hallpass diff OLD NEW --containment --at TIMESTAMP` compares zero-duration endpoint admission at every instant. A request is admitted when the window is open, the pass is not revoked, and a destination rule matches the request. The rule match does not depend on the instant, so the endpoint proof compares the destination rules alone, and the window and revocation are judged as their own terms (see `loosenings` below). The verdict is therefore the same for every `--at`. Both validated revisions must have the same pass ID. When NEW is revoked it admits nothing at any instant (a window is never empty), and the endpoint result is `contained` with reason `new-admits-nothing`. Otherwise every request a proposed rule admits must be admitted by the old rules taken together, whether or not either window holds `--at`. The proof is exact. It splits the proposed rule's addresses at every start and end of an old rule with the same protocol, and for each piece merges the ports of the old rules that hold it. A proposed rule with `names` is checked once for each of its names, against the old rules that have no `names` or list that name. A proposed rule without `names` admits every name and none, so only old rules without `names` count for it. So two port ranges merged into one, two networks merged into the one that holds them, and a names list that two old rules give together are all `contained`. At an IPv4 network or broadcast address of a listed network only the destinations that list it on its own admit (step 3 of `permits`), so each proposed rule is checked in two parts. Away from every such edge of either revision, it must lie in the union of the old rules. At each edge of OLD that it admits (its own address, when it lists one on its own; else each edge of OLD that NEW does not also have), it must lie in the union of the old rules that list that address on its own. IPv6 transition exclusions apply identically to both revisions. Before this proof used the union of the old rules, each proposed rule had to fit within a single old rule, and these consolidations were `inconclusive` with reason `single-rule-coverage-unproved`.
+`hallpass pass diff --pass NEW --against OLD --containment --at TIMESTAMP` compares zero-duration endpoint admission at every instant. A request is admitted when the window is open, the pass is not revoked, and a destination rule matches the request. The rule match does not depend on the instant, so the endpoint proof compares the destination rules alone, and the window and revocation are judged as their own terms (see `loosenings` below). The verdict is therefore the same for every `--at`. Both validated revisions must have the same pass ID. When NEW is revoked it admits nothing at any instant (a window is never empty), and the endpoint result is `contained` with reason `new-admits-nothing`. Otherwise every request a proposed rule admits must be admitted by the old rules taken together, whether or not either window holds `--at`. The proof is exact. It splits the proposed rule's addresses at every start and end of an old rule with the same protocol, and for each piece merges the ports of the old rules that hold it. A proposed rule with `names` is checked once for each of its names, against the old rules that have no `names` or list that name. A proposed rule without `names` admits every name and none, so only old rules without `names` count for it. So two port ranges merged into one, two networks merged into the one that holds them, and a names list that two old rules give together are all `contained`. At an IPv4 network or broadcast address of a listed network only the destinations that list it on its own admit (step 3 of `permits`), so each proposed rule is checked in two parts. Away from every such edge of either revision, it must lie in the union of the old rules. At each edge of OLD that it admits (its own address, when it lists one on its own; else each edge of OLD that NEW does not also have), it must lie in the union of the old rules that list that address on its own. IPv6 transition exclusions apply identically to both revisions. Before this proof used the union of the old rules, each proposed rule had to fit within a single old rule, and these consolidations were `inconclusive` with reason `single-rule-coverage-unproved`.
 
 The endpoint proof gives `containment.endpoint_result`: `contained` certifies that every endpoint/name pair NEW's rules admit is admitted by OLD's rules; with no window or revocation loosening, every request NEW admits at any instant OLD admits at that instant. `containment.compared_pairs` counts the proposed and old rule pairs the proof compared. The proof spends at most 4,194,304 units of work: one for each rule pair, address piece and port range it merges. Past that the endpoint result is `inconclusive` with reason `work-limit` (before, the limit was 16,384 rule pairs, with reason `pair-limit`). When the proof finds a request that no old rule admits, the reason is `union-coverage-unproved` until a replay shows it. When the proof fails, the existing bounded example search can establish `expanded` by exhibiting a new allowance; the requests the proof found uncovered are replayed after it, one for each NEW destination and port range the old rules do not cover away from the edges, and one for each edge of OLD where a NEW destination and port range admits what OLD's single-address rules do not. The search replays requests through the ordinary decision procedure at `--at` when NEW's window holds it, and otherwise at NEW's `valid_from`; `containment.replayed_at` gives that instant (null when no search ran). OLD is replayed with NEW's window and revocation state, so a row differs only by the destination rules. Text says so when the instant is not `--at`. Every new allowance lies in a widened class: a NEW destination and port range that the OLD destinations together do not cover away from the IPv4 network and broadcast addresses of OLD, or one such address together with a NEW destination and port range that admits there what OLD does not. So each edge with a new allowance has a counterexample of its own, for each NEW destination and port range that opens it. A bypassed names list (see `--examples`) is a class of its own, once without a name and once with an unlisted name. `containment.counterexamples` lists up to eight new allowances, in the order of `examples.rows` and then the replayed uncovered requests, each in a class that no earlier one is in; so the bypassed names lists come first. `more_counterexamples` is true when the list is not empty and some widened class has no counterexample in it: the eight were not enough, a class holds no sampled allowance (a bypassed names list may hold none, and an uncovered request in an IPv6 transition range is refused by both revisions), or a work limit (4,194,304 units of work, 64 names-list requests) leaves the classes unknown. False means every widened class has a counterexample listed.
 `containment.example` keeps the first of them. Otherwise the endpoint result is `inconclusive`, with a reason such as `work-limit`, `union-coverage-unproved` or `ipv4-edge-coverage-unproved`.
@@ -1142,7 +1142,7 @@ The overall verdict is `contained` (exit 0) only when the endpoint result is `co
 
 ### Name overlaps and declared breadth
 
-`hallpass lint PASS` reports named rules overlapping nameless rules for the
+`hallpass pass lint --pass PASS` reports named rules overlapping nameless rules for the
 same address family, protocol, and ports; each claimed effective allowance
 is replayed through `permits_named` at the supplied time. Lint reports at
 most 256 findings and indicates when it truncated the list. The finding code
@@ -1166,7 +1166,7 @@ report gives: `N advisory finding(s) and M warning(s) for ID`. The
 findings are the lines that follow it and the rows of `findings`; the
 warnings are the `hallpass: warning:` lines on standard error and the
 entries of `warnings` (an unmatched acknowledgement, the window warnings
-and the approval text warnings of `approval-id`).
+and the approval text warnings of `pass id`).
 
 The owner may accept one overlap in the pass: the named destination lists the
 label of the nameless destination in `overlap_acknowledged`. That is advice
@@ -1202,7 +1202,7 @@ The window is the owner's decision, so an implausible one is a warning and never
 
 ### Consumer coverage
 
-`consumer-coverage PASS --can CAPABILITY` compares the full validated approval
+`pass coverage PASS --can CAPABILITY` compares the full validated approval
 with declared checks for literal endpoints, names, time and revocation, and
 each charged counter. The response identifies its `pass_id`, `digest`,
 `declared` features and individual `findings`. The operator supplies the
@@ -1214,7 +1214,7 @@ are `endpoints`, `names`, `live-window`, `target-on-every-debit` and
 
 ### Signed approvals
 
-`verify-approval` uses OpenSSH detached signatures under the fixed namespace
+`pass verify` uses OpenSSH detached signatures under the fixed namespace
 `hallpass-approval-v1`. A verified result includes the expected principal,
 pass ID and digest of the exact bytes supplied to the verifier. The operator
 provisions the trust file and selects the principal. It verifies as of now,
@@ -1243,7 +1243,7 @@ another key is `unverified` with reason `signer-key-mismatch` and the key
 that made it, and nothing is archived.
 
 The trusted signers file decides whose keys count, so it follows the pass
-file's rule wherever hallpass reads it (`verify-approval` and the audits'
+file's rule wherever hallpass reads it (`pass verify` and the audits'
 `--allowed-signers`): owned by the effective user or root, and writable by
 neither group nor others. Otherwise the command stops with
 `untrusted-owner` or `insecure-permissions` and the `chmod 600` to run.
@@ -1267,7 +1267,7 @@ digest-pinning workflow in the [integration guide](INTEGRATING.md#signing-and-ve
 
 ### Case suites
 
-`hallpass test-pass PASS SUITE` checks up to 1,024 ordered cases offline.
+`hallpass pass test --pass PASS SUITE` checks up to 1,024 ordered cases offline.
 Exit 0 means all cases matched, 2 means an expectation differed, and 1 means
 invalid input or an error. See the [example suite](review-suite.toml).
 The opt-in `--strength` mode first checks the baseline, then evaluates up to 64
@@ -1287,7 +1287,7 @@ approval.
 
 ### Checkpoints
 
-`checkpoint --output FILE` writes the checkpoint object to a new file of mode 0600 (as `retrieve --output` does) and replies with `output` and `mode`; it refuses an existing file or link. `verify-checkpoint`, `doctor --checkpoint` and `adopt --checkpoint` read the file under the `--allowed-signers` rule (owned by the effective user or root, not writable by group or others, a link resolved and its directories checked) and refuse it otherwise with `insecure-permissions` or `untrusted-owner`.
+`checkpoint --output FILE` writes the checkpoint object to a new file of mode 0600 (as `retrieve --output` does) and replies with `output` and `mode`; it refuses an existing file or link. `ledger verify`, `doctor --checkpoint` and `adopt --checkpoint` read the file under the `--allowed-signers` rule (owned by the effective user or root, not writable by group or others, a link resolved and its directories checked) and refuse it otherwise with `insecure-permissions` or `untrusted-owner`.
 
 `checkpoint` exports a versioned pass ID, sequence and exact-line hash, plus
 whether a local witness corroborates the history. JSON `witness.relation` is
@@ -1296,9 +1296,9 @@ whether a local witness corroborates the history. JSON `witness.relation` is
 `local_corroboration` is true for `matches` and `lags`. A pass with no ledger and
 no witnessed spend has nothing to commit to. `checkpoint` then exits 2 with
 `result = "empty"`, `checkpoint = null` and empty text output. A witnessed spend
-with a missing ledger is still an error. `verify-checkpoint` validates the supplied ledger and reports `exact`
+with a missing ledger is still an error. `ledger verify` validates the supplied ledger and reports `exact`
 or `extended` (exit 0), `mismatch` (exit 2), or an input/error condition (exit
-1). Its JSON `relation` refines `result` with the words `compare-backups` uses:
+1). Its JSON `relation` refines `result` with the words `ledger backups` uses:
 `exact`, `extended`, `shorter` (the ledger is of the same pass but ends before
 the checkpointed line, as an older copy does; `result` is still `mismatch`),
 `foreign` (another pass) or `mismatch`. Only the length is checked for
@@ -1312,7 +1312,7 @@ read or create a witness. Retain checkpoints separately from the ledger.
 The checkpoint object also has `totals`: per counter, what the ledger
 counted through the checkpointed line (carried amounts included). The hash
 does not cover them. A checkpoint without `totals` (from an earlier
-hallpass) is still read; `verify-checkpoint` refuses `totals` that are not
+hallpass) is still read; `ledger verify` refuses `totals` that are not
 counter names with whole numbers from 0 to the largest ceiling.
 
 The hash covers none of `totals`, `latest` or `anchors`, so for `exact` and
@@ -1331,7 +1331,7 @@ of the line that ends there, for the 16 lines just before the checkpointed
 one and for the lines a power of two after the header or before the
 checkpointed one (at most 144; none inside a debit batch line, which ends at
 a later sequence). A checkpoint without them (from an earlier hallpass) is
-still read; `verify-checkpoint` refuses a `latest` that is not an RFC 3339
+still read; `ledger verify` refuses a `latest` that is not an RFC 3339
 time, and `anchors` with more than 256 entries, a sequence of 0 or not
 below the checkpoint's own, or a hash that is not one.
 
@@ -1340,7 +1340,7 @@ below the checkpoint's own, or a hash that is not one.
 A restore of both the ledger and the state directory from an older copy
 leaves a ledger and witness that agree, so only a checkpoint retained
 elsewhere shows the loss. `doctor FILE --checkpoint CHECKPOINT` reads the
-checkpoint exactly as `verify-checkpoint` does (a file it would refuse is
+checkpoint exactly as `ledger verify` does (a file it would refuse is
 doctor's own error, exit 1) and compares it with the ledger, read only:
 
 - the ledger holds the checkpointed line (`exact`, `extended`): finding
@@ -1415,7 +1415,7 @@ two, so no count goes down. Its case is `checkpoint-behind` when the ledger
 and witness agree or there is neither. The line records the checkpoint
 (`checkpoint`, as exported but without `latest` and `anchors`), so it is
 not adopted twice; its sequence may be below the adoption line's own.
-`verify-checkpoint` still says `mismatch` after the adoption: the lost
+`ledger verify` still says `mismatch` after the adoption: the lost
 lines are not back. The token covers
 the checkpoint. `--checkpoint` cannot be used with `--drop-rehearsal`.
 
@@ -1427,13 +1427,13 @@ operator who kept it. A higher count is the safe side for spending; a total
 edited lower would carry too little. `adopt --preview` says this in
 `warnings`. An adoption from a checkpoint always may have lost caller
 references, so guarded spends are `reference-inconclusive` until
-`reconcile-references` follows it.
+`ledger references` follows it.
 
 ### Archives and evidence
 
 `archive PASS DIR` retains the exact validated pass bytes in a private
 directory, and `retrieve DIR DIGEST` prints them again by their full digest.
-Beside the bytes, both `archive` and `verify-approval --archive` write
+Beside the bytes, both `archive` and `pass verify --archive` write
 `DIGEST.entry` once, a JSON line with `version` 1, `digest`,
 `archived_at` (when the bytes first entered the archive, to the nanosecond)
 and `seq` (the entry's place in the archive's order of entry, from the
@@ -1445,7 +1445,7 @@ or a link, a dangling link included) and removes a file it could not finish
 writing. Redirecting the output with `>` gives the file the shell's umask
 mode, 0664 under the common `umask 002`, which `diff` and `archive` refuse
 because the group could change it.
-`verify-approval --archive DIR` retains them too, after the owner's signature
+`pass verify --archive DIR` retains them too, after the owner's signature
 verified, and keeps the signature (`DIGEST.sig`) and a record of the
 verification (`DIGEST.approval`) beside them. The record is one JSON line
 with `version`, `digest`, `namespace`, `principal`, `allowed_signers`,
@@ -1456,11 +1456,11 @@ neither; both still read, with the time or key unknown. Each archived digest the
 has a provenance: `signature-recorded`, `unsigned` (archived without a
 signature record, as by `archive` or an older version) or `missing`. Archive
 files are created once and never replaced, so `archive` never upgrades or
-downgrades a digest; only `verify-approval --archive` adds a record. Reading
+downgrades a digest; only `pass verify --archive` adds a record. Reading
 a record does not verify its signature, and anyone who can write the archive
 can write one.
-`receipt`, `audit-receipts`, `audit-charges`, `reconcile` and
-`compare-backups` read the ledger under shared locks and report historical
+`receipt`, `audit receipts`, `audit charges`, `audit manifest` and
+`ledger backups` read the ledger under shared locks and report historical
 evidence. None of these commands writes the ledger or the witness. Both
 audits report every revision the ledger used with its provenance. With
 `--allowed-signers FILE` they run `ssh-keygen -Y verify` again over each
@@ -1521,7 +1521,7 @@ A text error starts with a short headline:
 step, the second line is `Next: STEP`. At most three `- ` bullets follow:
 the fact the headline leaves out and up to two alternatives, each naming
 its command. A last line `More: ...` names the command that prints the
-rest (for a command that can write, `hallpass --verbose doctor PASS`, so
+rest (for a command that can write, `hallpass --verbose doctor --pass PASS`, so
 that nothing is run again); when the next step is doctor, `Next:` says to
 add `--verbose` instead. A message that is short already is shown whole.
 A spend refusal is cut the same way, with `Next:` for the command its
@@ -1542,7 +1542,7 @@ of the other findings. With `--verbose` it prints the whole step, then
 `Details:` with the rest of the explanation (without the sentences that
 repeat the advice under `Next:`), then `Also:` with the other findings.
 Details and findings are broken into steps the same way, and so are a
-refusal and the long lines of `adopt`, `reconcile-references` and
+refusal and the long lines of `adopt`, `ledger references` and
 `repair`. In the full text only white space changes: the words are those
 of the JSON message. Text output shows a
 path under the current directory relative to it, so a command it names runs
@@ -1559,31 +1559,32 @@ one-line messages. Callers read the JSON, not this text.
 | `init` | template written (mode 0600; it does not validate until filled in) | never | file exists, write failed |
 | `check` | the pass validates (warnings can still be present) | never | any problem |
 | `status` | the window is valid | not-yet-valid, expired or revoked | invalid pass, ledger error (also missing or changed per the witness) |
-| `doctor` | `healthy`: nothing blocks a spend and nothing needs doing | `needs-action` or `blocked`, with the one next command | a pass path that cannot be read or is not a regular file, an unusable archive directory, a `--checkpoint` file that `verify-checkpoint` would refuse |
+| `doctor` | `healthy`: nothing blocks a spend and nothing needs doing | `needs-action` or `blocked`, with the one next command | a pass path that cannot be read or is not a regular file, an unusable archive directory, a `--checkpoint` file that `ledger verify` would refuse |
 | `permits` | allowed | refused, also `pass-changed` with `--digest` | invalid pass or target, ledger error (as `status`) |
 | `spend` | recorded (with `--to`: and the destination is permitted); with `--dry-run`, `would-allow` | refused by the digest, the window, the reference guard, the destination or the ceiling; nothing recorded | error; inspect recording state before retry |
-| `capacity` | budget count, including zero | invalid unit policy | usage, pass or accounting error |
-| `rehearse` | `simulated`: every step fits | `simulation-refused`: a step is refused | invalid scenario or pass, accounting error |
-| `digest` | printed | never | invalid pass |
-| `ledger` | listed (also when there is no ledger yet) | never | invalid pass, ledger error (as `status`), bad `--counter` |
-| `adopt` | adoption recorded, or the `--preview` snapshot | never | invalid pass, damaged ledger, nothing to adopt, the ledger is intact elsewhere, missing reason, stale token, unusable state directory, a `--checkpoint` that does not show the ledger behind it |
-| `repair` | the cut-short last line was removed, or the `--preview` | never | invalid pass, no ledger, nothing safe to remove (a complete last line, damage before it, no witness, a line the witness counted), stale token |
-| `reconcile-references` | reconciliation recorded | never | invalid pass, list or reason, damaged, missing or changed ledger, no adoption to reconcile, not the latest such adoption, no witness, unusable state directory |
-| `archive` | the exact bytes are retained | never | invalid pass, unusable archive directory |
-| `retrieve` | the exact bytes are printed | never | malformed digest, missing or unusable archive entry |
-| `receipt` | `found` | `absent`, `ambiguous` | the reference, pass, ledger or witness could not be checked |
-| `audit-receipts` | `complete`: and `--allowed-signers` verified a signature over every revision used again, for a `--principal` | `incomplete`, `mismatch` | unusable ledger, archive entry, signature record or trusted signers file; `ssh-keygen` cannot run for a recorded signature, or does not accept `-O verify-time` |
-| `audit-charges` | `complete`: and `--allowed-signers` verified a signature over every revision used again, for a `--principal` | `incomplete`, `mismatch`, `empty` | unusable ledger, archive entry, signature record or trusted signers file; `ssh-keygen` cannot run for a recorded signature, or does not accept `-O verify-time` |
-| `reconcile` | `match` | `discrepancy` | invalid manifest, pass or history |
-| `compare-backups` | `preserved` | `no-match`, `ambiguous`, `inconclusive` | `partial-error` (a candidate failed), invalid pass, a candidate that is not a regular file, `lock-timeout` |
-| `checkpoint` | exported | `empty`: nothing recorded yet | invalid pass, ledger error (as `status`) |
-| `verify-checkpoint` | `exact` or `extended` | `mismatch` | malformed checkpoint, missing or damaged ledger |
-| `verify-approval` | `verified` | `unverified` | invalid pass, unavailable verifier or input |
-| `diff` | field comparison completed, including any requested sample or projection; with `--containment`, overall `contained` | `--containment`: `expanded`, `widened` or `inconclusive`; `--budget-impact`: different pass IDs | invalid pass, instant or usage, unusable accounting evidence |
-| `consumer-coverage` | `covered` | `gaps` | invalid declaration or pass |
-| `lint` | the report, with or without findings | never | invalid pass |
-| `test-pass` | every case matched; with `--strength`, `complete` | a mismatch; with `--strength`, survivors, partial analysis or a failed baseline | invalid pass or suite |
-| `approval-id` | the ID is printed | never | bad arguments, including an owner or reference that a pass could not hold (the text rules of PASS-FORMAT.md) |
+| `pass capacity` | budget count, including zero | invalid unit policy | usage, pass or accounting error |
+| `pass rehearse` | `simulated`: every step fits | `simulation-refused`: a step is refused | invalid scenario or pass, accounting error |
+| `pass digest` | printed | never | invalid pass |
+| `ledger show` | listed (also when there is no ledger yet) | never | invalid pass, ledger error (as `status`), bad `--counter` |
+| `ledger adopt` | adoption recorded, or the `--preview` snapshot | never | invalid pass, damaged ledger, nothing to adopt, the ledger is intact elsewhere, missing reason, stale token, unusable state directory, a `--checkpoint` that does not show the ledger behind it |
+| `ledger repair` | the cut-short last line was removed, or the `--preview` | never | invalid pass, no ledger, nothing safe to remove (a complete last line, damage before it, no witness, a line the witness counted), stale token |
+| `ledger references` | reconciliation recorded | never | invalid pass, list or reason, damaged, missing or changed ledger, no adoption to reconcile, not the latest such adoption, no witness, unusable state directory |
+| `pass archive` | the exact bytes are retained | never | invalid pass, unusable archive directory |
+| `archive get` | the exact bytes are printed | never | malformed digest, missing or unusable archive entry |
+| `ledger receipt` | `found` | `absent`, `ambiguous` | the reference, pass, ledger or witness could not be checked |
+| `audit receipts` | `complete`: and `--allowed-signers` verified a signature over every revision used again, for a `--principal` | `incomplete`, `mismatch` | unusable ledger, archive entry, signature record or trusted signers file; `ssh-keygen` cannot run for a recorded signature, or does not accept `-O verify-time` |
+| `audit charges` | `complete`: and `--allowed-signers` verified a signature over every revision used again, for a `--principal` | `incomplete`, `mismatch`, `empty` | unusable ledger, archive entry, signature record or trusted signers file; `ssh-keygen` cannot run for a recorded signature, or does not accept `-O verify-time` |
+| `audit manifest` | `match` | `discrepancy` | invalid manifest, pass or history |
+| `ledger backups` | `preserved` | `no-match`, `ambiguous`, `inconclusive` | `partial-error` (a candidate failed), invalid pass, a candidate that is not a regular file, `lock-timeout` |
+| `ledger checkpoint` | exported | `empty`: nothing recorded yet | invalid pass, ledger error (as `status`) |
+| `ledger verify` | `exact` or `extended` | `mismatch` | malformed checkpoint, missing or damaged ledger |
+| `pass verify` | `verified` | `unverified` | invalid pass, unavailable verifier or input |
+| `pass diff` | field comparison completed, including any requested sample or projection; with `--containment`, overall `contained` | `--containment`: `expanded`, `widened` or `inconclusive`; `--budget-impact`: different pass IDs | invalid pass, instant or usage, unusable accounting evidence |
+| `pass coverage` | `covered` | `gaps` | invalid declaration or pass |
+| `pass lint` | the report, with or without findings | never | invalid pass |
+| `pass test` | every case matched; with `--strength`, `complete` | a mismatch; with `--strength`, survivors, partial analysis or a failed baseline | invalid pass or suite |
+| `archive list` | the revisions are listed (also none) | never | unusable or damaged archive directory or entry |
+| `pass id` | the ID is printed | never | bad arguments, including an owner or reference that a pass could not hold (the text rules of PASS-FORMAT.md) |
 
 `check` does not judge the window; `status` does.
 
@@ -1598,11 +1599,11 @@ real paths, or nothing to do. It uses the library's own errors and advice:
 witness recorded, names `repair --restore-final-newline --preview`; a
 cut-short last line that the repair preview accepts names
 `repair --drop-torn-tail --preview`; other damage and `ledger-changed`
-name `compare-backups`, and with no other ledger for the pass id in sight their step also gives the last resort for a pass with no backup, the one that loses least, with the exact commands and one sentence on what it does to the receipts: for `ledger-changed`, whose ledger verifies as a chain, adopt it in place (`adopt --preview`, as the spend error names it), which keeps its verified entries as receipts; for `ledger-corrupt`, move the ledger aside with `mv -n` and adopt the pass as `ledger-missing`, whose new chain holds none of the moved ledger's receipts; for `ledger-corrupt` at a cut-short last line that the witness counted, after complete lines that verify, `repair --drop-torn-tail --counted --preview` and then an adoption in place, which keeps the complete lines as receipts. `compare-backups` with no copy that holds the witnessed line gives that first command as `last-resort` advice with its `argv`, so following the named commands ends. Every `mv` doctor or `compare-backups` names uses `-n`, so it never overwrites a file already at the target; `ledger-elsewhere` names the `mv -n` of the live ledger
+name `ledger backups`, and with no other ledger for the pass id in sight their step also gives the last resort for a pass with no backup, the one that loses least, with the exact commands and one sentence on what it does to the receipts: for `ledger-changed`, whose ledger verifies as a chain, adopt it in place (`adopt --preview`, as the spend error names it), which keeps its verified entries as receipts; for `ledger-corrupt`, move the ledger aside with `mv -n` and adopt the pass as `ledger-missing`, whose new chain holds none of the moved ledger's receipts; for `ledger-corrupt` at a cut-short last line that the witness counted, after complete lines that verify, `repair --drop-torn-tail --counted --preview` and then an adoption in place, which keeps the complete lines as receipts. `ledger backups` with no copy that holds the witnessed line gives that first command as `last-resort` advice with its `argv`, so following the named commands ends. Every `mv` doctor or `ledger backups` names uses `-n`, so it never overwrites a file already at the target; `ledger-elsewhere` names the `mv -n` of the live ledger
 (or a `diff` with the live pass file when one is beside it), and
 `ledger-missing` names `adopt --preview`. It never names `adopt` while the
 ledger may be intact elsewhere: when a file is still where the witness last
-saw the ledger, it names `compare-backups` on that file instead. Doctor
+saw the ledger, it names `ledger backups` on that file instead. Doctor
 reads only: it writes no witness, note or lock file and does not create the
 state directory. Its one write is a probe: a new temporary file with a
 unique name, created and removed at once, in the state directory (or the
@@ -1630,7 +1631,7 @@ inodes where the ledger or the witness is, doctor reports
 `no-free-inodes`. When every ceiling
 is reached, every spend is refused, and doctor reports `blocked` with
 `ceiling-reached`. A `ledger-changed` ledger whose witness last saw
-another ledger file for the pass id names `compare-backups` on both.
+another ledger file for the pass id names `ledger backups` on both.
 `healthy` means that the next spend, with or without `--require-new-ref`,
 does not fail for the state of the pass, its ledger or its witness.
 
@@ -1650,7 +1651,7 @@ run under the older approval. When the directory has a group or other write
 bit and no sticky bit (mode 1000):
 
 - If others can write it (`o+w`), `spend` (not `--dry-run`), `adopt` (not
-  `--preview`) and `reconcile-references` are refused with error
+  `--preview`) and `ledger references` are refused with error
   `shared-directory` before anything is recorded (`recording =
   "not-recorded"`). The fix is `chmod o-w DIR`, or `chmod +t DIR` if the
   directory must stay shared. This is a new refusal (compatibility change).
@@ -1694,17 +1695,17 @@ value recorded earlier with an invisible character shows it. A value that
 text output quotes is in double quotes, with a `"` inside written as `\"`
 and each character escaped once, so it cannot end its quotes early and
 read as more fields: a caller reference (in `spend`, `ledger`, `receipt`
-and `reconcile`), a receipt's target, name and label (in `spend` and
-`ledger`), a value that `reconcile` says differs, a reason after "with the
-reason", a signer principal (in `archive`, `audit-receipts` and
-`audit-charges`) and the pass name in `status`. Error messages already
+and `audit manifest`), a receipt's target, name and label (in `spend` and
+`ledger`), a value that `audit manifest` says differs, a reason after "with the
+reason", a signer principal (in `archive`, `audit receipts` and
+`audit charges`) and the pass name in `status`. Error messages already
 carry their own escapes, so their backslashes are printed once, as
 written. The same rule holds for every message in text output: errors,
 warnings, `REFUSED:` lines and advice. A message puts text from the
 caller, the pass or an archive in as a quoted value (as `display_quoted`
 writes it), and is printed with control, line-separator, bidi and format
 characters escaped and its own backslashes left alone, so each escape
-shows once. `verify-approval` quotes the principal in the same way. JSON
+shows once. `pass verify` quotes the principal in the same way. JSON
 output carries the exact text.
 
 ### JSON fields
@@ -1784,14 +1785,14 @@ pass path use `file`. A `refusal` is `{code, message}` or null.
   the first 64 sequences of the reference reconciliations that list the
   reference, is present only when one does). The
   ledger line keeps its own, shorter encoding.
-- **capacity**: `digest`, `pass_id`, `now`, `test_clock`, `targets`,
+- **pass capacity**: `digest`, `pass_id`, `now`, `test_clock`, `targets`,
   `units`, `limiting_counters`, `counters` and `unit_refusal`, as in
   "Budget questions"; a refusal adds `refusal` and `refused_target`.
-- **rehearse**: `digest`, `pass_id`, `witness`, `ceilings`,
+- **pass rehearse**: `digest`, `pass_id`, `witness`, `ceilings`,
   `starting_spent`, `projected_spent`, `steps` (each with `id`, `at`,
   `duration`, `charges`, `targets`, `status`, `balances`, `labels` and
   `refusal`) and `stopped_at` (the refused step, or null).
-- **digest**: `digest`, `pass_id`.
+- **pass digest**: `digest`, `pass_id`.
 - **doctor**: `result` (`healthy`, `needs-action` or `blocked`), `file`,
   `pass_id` (null when the pass does not load), `problem` (the error or
   refusal code a spend would fail with, or null), `headline` (one short
@@ -1799,7 +1800,7 @@ pass path use `file`. A `refusal` is `{code, message}` or null.
   or that nothing is), `next` (the one command to run, as an argv array
   with real paths, or null), `next_step` (what to do, in words) and
   `findings` (list of `{code, message}`: other problems and warnings).
-- **ledger**: `ledger` (its path), `exists`, `pass_id`, `digest` (of the
+- **ledger show**: `ledger` (its path), `exists`, `pass_id`, `digest` (of the
   pass now), `counter` (the `--counter` filter or null), `verified` (always
   `true` on success: a chain that does not verify is an error), `shown`
   (null without `--tail` or `--since`, else `{from, to, of}`: the first and
@@ -1832,7 +1833,7 @@ pass path use `file`. A `refusal` is `{code, message}` or null.
   and every counter in the ledger, sorted by name; `total` and `remaining`
   null for a counter the pass no longer has; `over_ceiling` is false and `over_by` null there). `spent` includes carried
   amounts.
-- **adopt**: `ledger`, `pass_id`, `digest`, `now`, `test_clock`, `case`
+- **ledger adopt**: `ledger`, `pass_id`, `digest`, `now`, `test_clock`, `case`
   (`ledger-missing`, `ledger-changed`, `no-witness` or
   `checkpoint-behind`), `created` (a new
   ledger was started), `seq`, `reason`, `carried` and `totals` (objects of
@@ -1842,23 +1843,28 @@ pass path use `file`. A `refusal` is `{code, message}` or null.
   acted on with `--checkpoint`, as the adoption line records it, or null). A preview
   has `result = "preview"`, `case`, `pass_id`, `seq`, `present`, `carried`,
   `totals`, `previous`, `rehearsal`, `checkpoint` and `token`.
-- **repair**: `result` (`preview` or `repaired`), `ledger`, `pass_id`,
+- **ledger repair**: `result` (`preview` or `repaired`), `ledger`, `pass_id`,
   `seq` (the last complete line, kept), `witness_seq`, `kept_bytes`,
   `removed_bytes`, `token` and `copy` (the file that holds the removed
   bytes, null in a preview).
-- **reconcile-references**: `ledger`, `pass_id`, `digest`, `now`,
+- **ledger references**: `ledger`, `pass_id`, `digest`, `now`,
   `test_clock`, `seq` (of the new line), `adoption`, `reason` and
   `references` (the list recorded).
-- **archive**: `digest`, `provenance` (`signature-recorded` or
+- **pass archive**: `digest`, `provenance` (`signature-recorded` or
   `unsigned`) and `approval` (the kept signature record `{principal,
   namespace, allowed_signers, signature, key, archived_at}`, or null; `key`
-  and `archived_at` are null in a record that an older hallpass wrote). **retrieve**: `digest`
+  and `archived_at` are null in a record that an older hallpass wrote). **archive get**: `digest`
   and `bytes` (the exact pass text); with `--output FILE`, `digest`, `output`
   (the path), `mode` (`0600`) and `length` (bytes written) instead of `bytes`.
-- **receipt**, **audit-receipts**, **audit-charges**, **reconcile**,
-  **compare-backups**: see [EVIDENCE.md](EVIDENCE.md). **receipt** has
+- **archive list**: `archive` (the directory), `pass_id` (the `--pass-id`
+  filter, or null) and `revisions`, one `{digest, pass_id, provenance,
+  principal}` per retained revision in digest order; `pass_id` is null for
+  bytes that are not a valid pass, and `principal` is that of the signature
+  record, or null.
+- **ledger receipt**, **audit receipts**, **audit charges**, **audit manifest**,
+  **ledger backups**: see [EVIDENCE.md](EVIDENCE.md). **ledger receipt** has
   `reconciled_at` (the first 64 sequences of the reference reconciliations
-  that list the reference, empty when none does). **reconcile** has
+  that list the reference, empty when none does). **audit manifest** has
   `pass_id`, `witness`, `adoption_count` and `rows` (list of `{caller_ref,
   result, reason, candidate_count, sequences, truncated, differences,
   reconciled_at}` in manifest order; `reason` is `targets-unrecorded` for an
@@ -1867,7 +1873,7 @@ pass path use `file`. A `refusal` is `{code, message}` or null.
   are numbers for `charge.<counter>` and `targets.count`, strings for the
   other fields, and null when that side has none; `reconciled_at` as in
   `receipt`).
-- **checkpoint**: `checkpoint` (`{version, pass_id, seq, hash, totals,
+- **ledger checkpoint**: `checkpoint` (`{version, pass_id, seq, hash, totals,
   latest, anchors}`, or null when `result` is `empty`; `totals` is an
   object of counter name to amount, `latest` an RFC 3339 time (absent when
   no line has one), `anchors` an object of sequence to line hash: see
@@ -1875,13 +1881,13 @@ pass path use `file`. A `refusal` is `{code, message}` or null.
   witnessed_seq, exported_seq}` (`relation` is `matches`, `lags` or
   `absent`; `witnessed_seq` is null for `absent`, `exported_seq` null for
   `empty`).
-- **verify-checkpoint**: `result` (`exact`, `extended`, `mismatch`, or
+- **ledger verify**: `result` (`exact`, `extended`, `mismatch`, or
   `totals-mismatch`, `anchors-mismatch` or `latest-mismatch` for a checkpoint
   its ledger contradicts), `relation` (`exact`, `extended`, `shorter`,
   `foreign` or `mismatch`), `added` (entries after the checkpoint),
   `trust_input` (`supplied-checkpoint`) and, for a contradiction,
   `contradiction` (`part` and `detail`).
-- **verify-approval**: `principal` (or `expected_principal` when
+- **pass verify**: `principal` (or `expected_principal` when
   unverified), `reason` and `next_step` when unverified (`reason` is `wrong-namespace`, `bytes-do-not-match`, `malformed-signature`, `untrusted-key`, `wrong-principal`, `key-not-valid-at-time`, `key-not-permitted-for-namespace` or `unknown`, read from ssh-keygen's output, or `signer-key-mismatch`; the result and exit code do not change), `key` (the fingerprint of the key that made the signature, or null when ssh-keygen did not name it or the signature did not verify), `principal_match` when verified (`named`, `pattern` or `certificate`), `pass_id` and `digest` when verified, `namespace`, `verify_time` (the `--at` instant, or null for now), `archive`, `provenance`
   (`signature-recorded` when verified with `--archive`, `signature-not-stored`
   when an earlier, different record was kept and this signature was not
@@ -1890,7 +1896,7 @@ pass path use `file`. A `refusal` is `{code, message}` or null.
   null; when an earlier, different record was kept, a warning says so, the
   provenance is `signature-not-stored`, and the exit status is 2, when the kept
   record names another principal).
-- **diff**: `old`, `new`, `old_pass_id`, `new_pass_id`, `old_digest`,
+- **pass diff**: `old`, `new`, `old_pass_id`, `new_pass_id`, `old_digest`,
   `new_digest`, `approval_id_changed`, `changes` (list of `{field, before,
   after, review_required}`; `before` and `after` are a JSON string, number
   or null), `introduced` and `removed` (labels), `introduced_grants` and
@@ -1906,17 +1912,17 @@ pass path use `file`. A `refusal` is `{code, message}` or null.
   "Comparing revisions"); `examples`, `budget_impact` or `containment` when
   requested. Each row of `examples.rows` and `containment.counterexamples`
   is `{target, name, at, before, after, change, bypasses_names_of}`.
-- **consumer-coverage**: `pass_id`, `digest`, `declared`,
+- **pass coverage**: `pass_id`, `digest`, `declared`,
   `require_target`, `findings` (each with its `code`).
-- **lint**: `digest`, `findings` (`name-restriction-overlap` rows, then
+- **pass lint**: `digest`, `findings` (`name-restriction-overlap` rows, then
   `wide-port-grant` rows `{code, label, protocol, ports, port_count,
   message}`, then `host-on-network-edge` rows `{code, label, address,
   network_label, network, edge, allowed, message}`; see "Name overlaps and
   declared breadth"), `truncated`,
   `window_warnings` (as in "Window warnings").
-- **test-pass**: `cases` (the suite path), `digest`, `results`,
+- **pass test**: `cases` (the suite path), `digest`, `results`,
   `mismatches`; `mutation_strength` with `--strength`.
-- **approval-id**: `id`, `owner`, `reference`. When `--owner` or
+- **pass id**: `id`, `owner`, `reference`. When `--owner` or
   `--reference` holds text that `approval.owner` or `approval.reference`
   may not hold, the usage error lists each problem under `problems` as
   `{field, message}`, as `check` does. When it holds a combining mark or
@@ -1934,12 +1940,12 @@ for a part second in an open window. Window times (`valid_from`,
 `valid_until`) are UTC, whole seconds, `YYYY-MM-DDTHH:MM:SSZ`.
 
 Recorded ledger times follow one rule in every command that reports them
-(`ledger`, `receipt`, `reconcile`, `audit-receipts`, `audit-charges`): JSON
+(`ledger`, `receipt`, `audit manifest`, `audit receipts`, `audit charges`): JSON
 gives the time exactly as the ledger line records it, in UTC with its full
 fractional seconds when a real clock wrote it (for example
 `2026-11-23T16:36:15.36549262Z`), because the ledger is evidence and
 truncating a time loses the order of debits within a second. Text output may
-print whole seconds, in every one of those commands (`audit-receipts` text
+print whole seconds, in every one of those commands (`audit receipts` text
 included). The whole-second rule above is about window times only.
 
 ### Refusal codes
@@ -1953,8 +1959,8 @@ included). The whole-second rule above is about window times only.
 ### Test clock
 
 `HALLPASS_UNSAFE_TEST_CLOCK=<RFC 3339>` replaces "now" for `status`,
-`doctor`, `check`, `permits`, `spend`, `capacity`, `adopt`, `reconcile-references` and
-`lint`, the commands that read the clock, only in debug builds and builds
+`doctor`, `check`, `permits`, `spend`, `pass capacity`, `ledger adopt`, `ledger references` and
+`pass lint`, the commands that read the clock, only in debug builds and builds
 with the `test-clock` feature. When used, a warning goes to standard
 error and `test_clock` is `true`. Release builds ignore it and say so on
 standard error. Lines written under it are marked: see
@@ -1969,7 +1975,7 @@ A line without it was written at the real time. hallpass never writes
 `"test_clock":false`; a line that has it is `ledger-corrupt`.
 
 A ledger holds lines of one kind. Under the test clock, `spend` (also with
-`--dry-run`), `adopt` (also with `--preview`) and `reconcile-references`
+`--dry-run`), `adopt` (also with `--preview`) and `ledger references`
 refuse a ledger that holds a real-clock line. On the real clock, they refuse
 a ledger that holds a test-clock line. Both fail with `ledger-clock-mix` and
 record nothing. A release binary has no test clock, so it never writes the
@@ -1978,7 +1984,7 @@ library caller marks its own lines with `with_test_clock`.
 
 `ledger` shows `test_clock` on each entry, adoption and reconciliation, and
 `test_clock_from` for the ledger. `receipt` shows `test_clock` on each match.
-`audit-receipts` and `audit-charges` report every marked line as the gap
+`audit receipts` and `audit charges` report every marked line as the gap
 `test-clock-entry`, so the audit of a rehearsal ledger is never `complete`.
 Both audits also report a line whose time is more than 5 minutes later than
 the audit's own clock as `entry-in-future`; smaller skew between hosts is
@@ -2067,7 +2073,7 @@ Crate `hallpass` (re-exports `time`):
 | `with_lock_wait(lock_timeout, on_lock_wait, f)`, `LockWait { path, holder_pid, shared, give_up_in }` | bound every ledger and witness lock wait of the library calls in `f` on this thread, and hear about a long wait ([Lock wait](#lock-wait)) |
 | `open_input(path)` | open a file to read as a pass is opened: not through a link, only a regular file, never blocking on a FIFO |
 | `export_checkpoint_observed` (`CheckpointExport`, `WitnessRelation`), `export_checkpoint`, `verify_checkpoint` (`Checkpoint`, `CheckpointStatus`) | checkpoints |
-| `read_checkpoint(path)`, `MAX_CHECKPOINT_BYTES`, `compare_checkpoint(&LoadedPass, &Checkpoint)` (`CheckpointCover`, `CheckpointGap`) | read a retained checkpoint as `verify-checkpoint` does, and what it shows about the ledger beside a pass (`doctor --checkpoint`) |
+| `read_checkpoint(path)`, `MAX_CHECKPOINT_BYTES`, `compare_checkpoint(&LoadedPass, &Checkpoint)` (`CheckpointCover`, `CheckpointGap`) | read a retained checkpoint as `ledger verify` does, and what it shows about the ledger beside a pass (`doctor --checkpoint`) |
 | `preview_adopt_checkpoint`, `adopt_guarded_checkpoint` | `adopt --checkpoint` ([After a whole-machine restore](#after-a-whole-machine-restore)) |
 | `archive_pass`, `archive_pass_bytes`, `retrieve_pass` | the private archive of exact pass bytes |
 | `archive_provenance` (`Provenance`, `SignedApproval`), `archive_verified_signature` (`ArchivedSignature`), `APPROVAL_NAMESPACE`, `MAX_SIGNATURE_BYTES` | signature records beside archived bytes; recording one does not verify anything |

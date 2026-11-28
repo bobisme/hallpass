@@ -84,11 +84,11 @@ impl LedgerView {
         let pass = crate::witness::quote_path(pass);
         Some(if rehearsal {
             format!(
-                "the ledger holds rehearsal (test-clock) entries from entry {seq}, and this command uses the real clock, so spend, permits and capacity refuse with ledger-clock-mix. Run `hallpass doctor {pass}`, which names the safe step."
+                "the ledger holds rehearsal (test-clock) entries from entry {seq}, and this command uses the real clock, so spend, permits and capacity refuse with ledger-clock-mix. Run `hallpass doctor --pass {pass}`, which names the safe step."
             )
         } else {
             format!(
-                "the ledger holds live entries from entry {seq}, and this command runs under a test clock, so spend, permits and capacity refuse with ledger-clock-mix. Unset HALLPASS_UNSAFE_TEST_CLOCK, or run `hallpass doctor {pass}`."
+                "the ledger holds live entries from entry {seq}, and this command runs under a test clock, so spend, permits and capacity refuse with ledger-clock-mix. Unset HALLPASS_UNSAFE_TEST_CLOCK, or run `hallpass doctor --pass {pass}`."
             )
         })
     }

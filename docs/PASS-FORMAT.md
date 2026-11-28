@@ -1,7 +1,7 @@
 # Pass format (format 1)
 
 A pass is one TOML file, written by hand from the owner's written approval.
-`hallpass init FILE` writes a commented template. `hallpass check FILE`
+`hallpass init FILE` writes a commented template. `hallpass check --pass FILE`
 reports every problem at once, each with its field path and what to do.
 
 ## Example
@@ -79,7 +79,7 @@ requests = 500
   Right-to-left text itself (Arabic, Hebrew) is accepted: only the
   controls are refused. These refusals are new
   after 0.2.0; a pass written earlier that holds such a character must be
-  re-approved without it. `hallpass approval-id` applies the same rules to
+  re-approved without it. `hallpass pass id` applies the same rules to
   `--owner` and `--reference`, so it never prints an id that no pass can
   carry. Text output escapes these characters as `\u{...}` wherever it
   shows caller- or pass-supplied text; JSON carries the exact text.
@@ -109,7 +109,7 @@ requests = 500
   `\"` and `\\` are accepted; a single-quoted string has no escapes.
 - **The file** must be UTF-8, at most 1 MiB, a regular file (not a symbolic
   link), owned by the effective user or root, and not writable by group or others (mode 0600 or 0644; `init`
-  writes 0600). The directory that holds it should not be writable by group or others unless it has the sticky bit. If others can write it, `spend`, `adopt` and `reconcile-references` are refused (`chmod o-w DIR`); if only the group can, commands warn. Its last line must end with a newline: a last line without
+  writes 0600). The directory that holds it should not be writable by group or others unless it has the sticky bit. If others can write it, `spend`, `adopt` and `ledger references` are refused (`chmod o-w DIR`); if only the group can, commands warn. Its last line must end with a newline: a last line without
   one may be a save cut short. `init` writes the newline. A file modified in
   the last quarter second is read twice; see [Changing a
   pass](#changing-a-pass).
@@ -146,7 +146,7 @@ required counter too, and each charge must be a positive amount. With
 charges both:
 
 ```sh
-hallpass spend pass.toml --charge requests=1 --charge bytes=24 --to 192.0.2.10:443/tcp
+hallpass spend --pass pass.toml --charge requests=1 --charge bytes=24 --to 192.0.2.10:443/tcp
 ```
 
 Charges must be strictly positive, so a unit that has no bytes to report
@@ -216,7 +216,7 @@ proxy. Which site a request reaches is decided by the host name it carries
 alone would also approve every other party on it. `names` closes that gap.
 
 - A destination with `names` allows only a query that carries one of the
-  listed names: `hallpass permits FILE --to ADDR:PORT/PROTO --name NAME`.
+  listed names: `hallpass permits --pass FILE --to ADDR:PORT/PROTO --name NAME`.
   A query without a name is refused (`name-required`); a query with another
   name is refused (`name-not-listed`).
 - A destination without `names` has no name restriction.
@@ -243,7 +243,7 @@ Suppose `web` grants TCP port 443 on `192.0.2.10` for the name
 `app.example.com`. If a second rule `subnet` grants the same port on
 `192.0.2.0/28` with no names, an unnamed request to `192.0.2.10:443/tcp`
 also qualifies through `subnet` during the approval window. Run
-`hallpass lint PASS` to see both labels, the shared service and the example
+`hallpass pass lint --pass PASS` to see both labels, the shared service and the example
 decision. The stable finding code is `name-restriction-overlap`. `check` and
 `status` print the same overlap as a warning, and `check` still exits 0.
 
@@ -303,7 +303,7 @@ its first (network) and last (all-ones, directed broadcast) address with
 address may reach every host on the network. If the owner's network is
 larger than the one listed and such an address is really one host, list it
 as its own `address`; then it is permitted for that destination's protocol
-and ports only, not for the network's other services. `hallpass lint` gives
+and ports only, not for the network's other services. `hallpass pass lint` gives
 a `host-on-network-edge` finding for it. /31 and /32 are unaffected.
 
 A CIDR must have no host bits set: `192.0.2.1/24` is refused (write
@@ -352,7 +352,7 @@ refused, and so is a port listed twice in one destination: `[443, 443]`, or
 `[80, "1-1024"]`, whose range holds 80 again. The problem names the port.
 Ranges that only touch, such as `["1-80", "81-100"]`, are accepted.
 
-`hallpass lint` gives a `wide-port-grant` finding for a destination that
+`hallpass pass lint` gives a `wide-port-grant` finding for a destination that
 grants more than 1,024 ports, or every port (`"1-65535"`), with the count.
 A test normally reaches a few services, so such a grant is more often a
 shortcut than what the owner approved. It is advice only: the pass loads.
@@ -378,7 +378,7 @@ valid; every spend under it is refused as `unknown-counter`.
 
 ## Digest
 
-`hallpass digest FILE` prints `sha256:` and the SHA-256 of the file's exact
+`hallpass pass digest --pass FILE` prints `sha256:` and the SHA-256 of the file's exact
 bytes. Any edit changes it, a comment included. A tool records it at the
 start of a run, and passes it to `spend --digest` to be refused
 (`pass-changed`) if the pass was edited during the run. The digest is only
@@ -394,7 +394,7 @@ check it, then `mv` it over the old file:
 cp engagement.pass.toml engagement.pass.toml.new
 $EDITOR engagement.pass.toml.new
 chmod 600 engagement.pass.toml.new
-hallpass check engagement.pass.toml.new
+hallpass check --pass engagement.pass.toml.new
 mv engagement.pass.toml.new engagement.pass.toml
 ```
 
@@ -427,8 +427,8 @@ the save is caught in progress.
 
 The state directory remembers a revocation. Every command that reads a pass
 and knows its state directory notes the revision it read: `spend`, `permits`,
-`capacity`, `status`, `doctor`, `check`, `lint`, `test-pass`,
-`consumer-coverage`, `digest`, `ledger`, `rehearse`, `archive` and
+`capacity`, `status`, `doctor`, `check`, `lint`, `pass test`,
+`pass coverage`, `digest`, `ledger`, `rehearse`, `archive` and
 `checkpoint`. `<pass id>.revisions` keeps the digests and the declared-field
 digests of the revisions read (the latest 256). When one of them reads a pass
 with `revoked = true`, hallpass writes `<pass id>.revoked` beside the witness
@@ -460,8 +460,8 @@ declared fields once a revocation is read again.
 Limits: the rule knows only the revisions this state directory read. Old
 bytes it never read, or a state directory without the note (another machine,
 a cleaned directory, one from an earlier release), pass as before. The
-signature is not checked at spend; use `verify-approval --archive` and
-`audit-receipts` (`revoked-revision-archived`) for that.
+signature is not checked at spend; use `pass verify --archive` and
+`audit receipts` (`revoked-revision-archived`) for that.
 
 ### Renewing or extending an approval
 
@@ -476,7 +476,7 @@ another destination) chooses between two things:
   when the owner approves a new engagement with its own budget. The old
   ledger keeps its history and its revisions, and is audited on its own.
 
-A renewal under the same id is `widened` to `hallpass diff --containment`
+A renewal under the same id is `widened` to `hallpass pass diff --containment`
 and exits 2. A later `approval.valid_until` is a loosening, and so are a
 higher ceiling and any change of `approval.reference`, `approval.owner` or
 `approval.operator`. A CI containment gate therefore fails on every renewal.
@@ -485,18 +485,18 @@ a person decides. The steps:
 
 ```sh
 # 1. Compare the proposed pass with the revision the ledger used.
-hallpass retrieve approval-archive "$OLD_DIGEST" --output reviewed.toml
-hallpass diff --containment --at 2026-11-28T09:00:00Z reviewed.toml engagement.pass.new
+hallpass archive get --archive approval-archive "$OLD_DIGEST" --output reviewed.toml
+hallpass pass diff --containment --at 2026-11-28T09:00:00Z --pass engagement.pass.new --against reviewed.toml
 # Overall verdict: widened (exit 2). A reviewer reads the loosenings it lists.
 # 2. The owner signs the exact bytes of the new revision.
 ssh-keygen -Y sign -n hallpass-approval-v1 -f ~/.ssh/approval_key engagement.pass.new
 # 3. The operator verifies and archives it, then replaces the pass.
-hallpass verify-approval engagement.pass.new --signature engagement.pass.new.sig \
+hallpass pass verify --pass engagement.pass.new --signature engagement.pass.new.sig \
   --allowed-signers trusted_signers --principal owner@example.org --archive approval-archive
 mv engagement.pass.new engagement.pass.toml
 mv engagement.pass.new.sig engagement.pass.toml.sig
-# 4. Spend under the new digest (the one verify-approval printed).
-hallpass spend engagement.pass.toml --charge requests=1 --digest "$NEW_DIGEST"
+# 4. Spend under the new digest (the one pass verify printed).
+hallpass spend --pass engagement.pass.toml --charge requests=1 --digest "$NEW_DIGEST"
 ```
 
 The renewal passes the gate when the reviewer overrides the `widened`
@@ -507,12 +507,12 @@ is the reviewer's decision that the loosenings listed are what the owner
 approved. Keep the two apart: a signature alone does not pass the
 containment gate.
 
-The audits treat a renewal as one more revision. `audit-charges` and
-`audit-receipts` replay each ledger line against the revision that decided
+The audits treat a renewal as one more revision. `audit charges` and
+`audit receipts` replay each ledger line against the revision that decided
 it: the debits before the renewal against the old bytes, the later ones
 against the new bytes. Each revision needs its own verified signature for the
 audit to be `complete`. A renewal that was not signed and recorded with
-`verify-approval --archive` leaves an `approval-unverified` gap. See
+`pass verify --archive` leaves an `approval-unverified` gap. See
 [what an audit proves](EVIDENCE.md#what-an-audit-proves).
 
 ## Ledger
@@ -536,7 +536,7 @@ edit it. It is JSON Lines:
   removing a final line that is cut short: that spend never completed, so
   the tool never got the go-ahead.
 - An **adoption** is a line of its own in the chain, written by
-  `hallpass adopt FILE --reason TEXT`:
+  `hallpass ledger adopt --pass FILE --reason TEXT`:
 
   ```text
   {"seq":3,"time":"…","event":"adopt","reason":"ledger lost in a copy","digest":"sha256:…","carried":{"calls":4},"witness":{"ledger":"/…/engagement.pass.toml.ledger","seq":2,"tail":"sha256:…","totals":{"calls":4},"updated":"2026-11-20T09:00:00Z"},"prev":"sha256:…"}
@@ -546,18 +546,18 @@ edit it. It is JSON Lines:
   before (or null). hallpass 0.1 does not know this line and fails closed
   on a ledger that has one.
 - A **reference reconciliation** is a line of its own too, written by
-  `hallpass reconcile-references FILE --adoption SEQ --references REFERENCES.json
+  `hallpass ledger references FILE --adoption SEQ --references REFERENCES.json
   --reason TEXT` after an adoption that may have lost lines:
 
   ```text
-  {"seq":5,"time":"…","event":"reconcile-references","adoption":3,"reason":"every reference in the shift 17 journals","digest":"sha256:…","references":["unit-1","unit-2"],"prev":"sha256:…"}
+  {"seq":5,"time":"…","event":"ledger references","adoption":3,"reason":"every reference in the shift 17 journals","digest":"sha256:…","references":["unit-1","unit-2"],"prev":"sha256:…"}
   ```
 
   `adoption` is the latest adoption before it that may have lost lines;
   `references` are the caller references the operator listed as possibly
   in those lines. It counts nothing. A hallpass from before it does not
   know this line and fails closed (`ledger-corrupt`) on a ledger that has
-  one. See "`reconcile-references`" in [the specification](spec.md).
+  one. See "`ledger references`" in [the specification](spec.md).
 - A line written under the test clock (`HALLPASS_UNSAFE_TEST_CLOCK`, which
   only debug builds honour) carries `"test_clock":true` just before `prev`,
   in the hash chain. A line without it was written at the real time. A
@@ -585,7 +585,7 @@ edit it. It is JSON Lines:
   copy: a copy left on the old machine has its own witness and stays live,
   so both would spend. Move the old ledger away there, and it is refused as
   `ledger-missing`. Back up the witness with the ledger only to restore it.
-- `hallpass ledger FILE` lists the entries and verifies the chain; read
+- `hallpass ledger show --pass FILE` lists the entries and verifies the chain; read
   the file with it rather than by hand.
 - **When the pass is edited**, spends recorded under the old digest still
   count. The spent amount of a counter is the sum of every entry with that

@@ -1,6 +1,6 @@
-//! `hallpass repair --drop-blank-tail` removes empty lines added after the
+//! `hallpass ledger repair --drop-blank-tail` removes empty lines added after the
 //! last witnessed ledger line, and refuses anything else (bn-1otp). Also
-//! doctor's `compare-backups` exit status and its words for a ledger moved
+//! doctor's `ledger backups` exit status and its words for a ledger moved
 //! aside as `.damaged`.
 
 use std::fs;
@@ -107,7 +107,7 @@ impl Case {
 
     fn spend(&self, times: usize) {
         for _ in 0..times {
-            let r = self.run(&["spend", "p.toml", "calls"]);
+            let r = self.run(&["spend", "--pass", "p.toml", "calls"]);
             assert_eq!(r.code, 0, "{}", r.text);
         }
     }
@@ -123,7 +123,14 @@ impl Case {
     }
 
     fn token(&self) -> String {
-        let (rc, v) = self.json(&["repair", "p.toml", "--drop-blank-tail", "--preview"]);
+        let (rc, v) = self.json(&[
+            "ledger",
+            "repair",
+            "--pass",
+            "p.toml",
+            "--drop-blank-tail",
+            "--preview",
+        ]);
         assert_eq!(rc, 0, "{v}");
         v["token"].as_str().expect("token").to_owned()
     }
@@ -143,7 +150,7 @@ fn a_blank_line_after_the_witnessed_tail_is_removed_and_the_pass_spends_again() 
     let whole = fs::read(case.ledger()).expect("ledger");
     case.append(b"\n");
 
-    let status = case.run(&["status", "p.toml"]);
+    let status = case.run(&["status", "--pass", "p.toml"]);
     assert_eq!(status.code, 1, "{}", status.text);
     assert!(
         status.text.contains("--drop-blank-tail --preview"),
@@ -151,16 +158,23 @@ fn a_blank_line_after_the_witnessed_tail_is_removed_and_the_pass_spends_again() 
         status.text
     );
 
-    let doctor = case.run(&["doctor", "p.toml"]);
+    let doctor = case.run(&["doctor", "--pass", "p.toml"]);
     assert!(
         doctor
             .text
-            .contains("Next: hallpass repair p.toml --drop-blank-tail --preview"),
+            .contains("Next: hallpass ledger repair --pass p.toml --drop-blank-tail --preview"),
         "{}",
         doctor.text
     );
 
-    let (rc, preview) = case.json(&["repair", "p.toml", "--drop-blank-tail", "--preview"]);
+    let (rc, preview) = case.json(&[
+        "ledger",
+        "repair",
+        "--pass",
+        "p.toml",
+        "--drop-blank-tail",
+        "--preview",
+    ]);
     assert_eq!(rc, 0, "{preview}");
     assert_eq!(preview["result"], "preview");
     assert_eq!(preview["seq"], 3);
@@ -172,11 +186,19 @@ fn a_blank_line_after_the_witnessed_tail_is_removed_and_the_pass_spends_again() 
         whole.len() + 1
     );
 
-    let (rc, done) = case.json(&["repair", "p.toml", "--drop-blank-tail", "--token", token]);
+    let (rc, done) = case.json(&[
+        "ledger",
+        "repair",
+        "--pass",
+        "p.toml",
+        "--drop-blank-tail",
+        "--token",
+        token,
+    ]);
     assert_eq!(rc, 0, "{done}");
     assert_eq!(done["result"], "repaired");
     assert_eq!(fs::read(case.ledger()).expect("ledger"), whole);
-    let healthy = case.run(&["doctor", "p.toml"]);
+    let healthy = case.run(&["doctor", "--pass", "p.toml"]);
     assert_eq!(healthy.code, 0, "{}", healthy.text);
     case.spend(1);
 }
@@ -188,7 +210,15 @@ fn several_blank_lines_and_white_space_are_removed_too() {
     let whole = fs::read(case.ledger()).expect("ledger");
     case.append(b"\n  \n\t\r\n\n   ");
     let token = case.token();
-    let (rc, done) = case.json(&["repair", "p.toml", "--drop-blank-tail", "--token", &token]);
+    let (rc, done) = case.json(&[
+        "ledger",
+        "repair",
+        "--pass",
+        "p.toml",
+        "--drop-blank-tail",
+        "--token",
+        &token,
+    ]);
     assert_eq!(rc, 0, "{done}");
     assert_eq!(fs::read(case.ledger()).expect("ledger"), whole);
 }
@@ -198,7 +228,14 @@ fn anything_but_a_blank_tail_after_the_witnessed_line_is_refused() {
     // No blank tail.
     let case = Case::new();
     case.spend(2);
-    let (rc, v) = case.json(&["repair", "p.toml", "--drop-blank-tail", "--preview"]);
+    let (rc, v) = case.json(&[
+        "ledger",
+        "repair",
+        "--pass",
+        "p.toml",
+        "--drop-blank-tail",
+        "--preview",
+    ]);
     assert_eq!(rc, 1, "{v}");
     assert!(
         message(&v).contains("does not end with an empty line"),
@@ -210,7 +247,14 @@ fn anything_but_a_blank_tail_after_the_witnessed_line_is_refused() {
     case.spend(2);
     case.append(b"\ngarbage\n");
     let before = fs::read(case.ledger()).expect("ledger");
-    let (rc, v) = case.json(&["repair", "p.toml", "--drop-blank-tail", "--preview"]);
+    let (rc, v) = case.json(&[
+        "ledger",
+        "repair",
+        "--pass",
+        "p.toml",
+        "--drop-blank-tail",
+        "--preview",
+    ]);
     assert_eq!(rc, 1, "{v}");
     assert!(message(&v).contains("Nothing was changed"), "{v}");
     assert_eq!(fs::read(case.ledger()).expect("ledger"), before);
@@ -221,7 +265,14 @@ fn anything_but_a_blank_tail_after_the_witnessed_line_is_refused() {
     let old = fs::read(case.ledger()).expect("ledger");
     case.spend(1);
     fs::write(case.ledger(), [old, b"\n".to_vec()].concat()).expect("write");
-    let (rc, v) = case.json(&["repair", "p.toml", "--drop-blank-tail", "--preview"]);
+    let (rc, v) = case.json(&[
+        "ledger",
+        "repair",
+        "--pass",
+        "p.toml",
+        "--drop-blank-tail",
+        "--preview",
+    ]);
     assert_eq!(rc, 1, "{v}");
     assert!(
         message(&v).contains("not the line the witness recorded"),
@@ -237,7 +288,14 @@ fn anything_but_a_blank_tail_after_the_witnessed_line_is_refused() {
         format!("{}\n\n", text.trim_end().replacen("\"n\":1", "\"n\":0", 1)),
     )
     .expect("write");
-    let (rc, v) = case.json(&["repair", "p.toml", "--drop-blank-tail", "--preview"]);
+    let (rc, v) = case.json(&[
+        "ledger",
+        "repair",
+        "--pass",
+        "p.toml",
+        "--drop-blank-tail",
+        "--preview",
+    ]);
     assert_eq!(rc, 1, "{v}");
 
     // No witness (r26, bn-1oh4): the lines before the blank tail still verify,
@@ -248,7 +306,14 @@ fn anything_but_a_blank_tail_after_the_witnessed_line_is_refused() {
     fs::remove_file(case.path("home/state/hallpass/blank-tail-2026-11.witness")).expect("rm");
     // And its copy: a state directory that never recorded one.
     fs::remove_file(case.path("home/state/hallpass/blank-tail-2026-11.recorded")).expect("rm");
-    let (rc, v) = case.json(&["repair", "p.toml", "--drop-blank-tail", "--preview"]);
+    let (rc, v) = case.json(&[
+        "ledger",
+        "repair",
+        "--pass",
+        "p.toml",
+        "--drop-blank-tail",
+        "--preview",
+    ]);
     assert_eq!(rc, 0, "{v}");
     assert!(v["witness_seq"].is_null(), "{v}");
 }
@@ -258,14 +323,30 @@ fn a_malformed_or_stale_token_changes_nothing() {
     let case = Case::new();
     case.spend(2);
     case.append(b"\n");
-    let (rc, v) = case.json(&["repair", "p.toml", "--drop-blank-tail", "--token", "nope"]);
+    let (rc, v) = case.json(&[
+        "ledger",
+        "repair",
+        "--pass",
+        "p.toml",
+        "--drop-blank-tail",
+        "--token",
+        "nope",
+    ]);
     assert_eq!(rc, 1, "{v}");
     assert!(message(&v).contains("is not a repair token"), "{v}");
 
     let token = case.token();
     case.append(b"\n");
     let before = fs::read(case.ledger()).expect("ledger");
-    let (rc, v) = case.json(&["repair", "p.toml", "--drop-blank-tail", "--token", &token]);
+    let (rc, v) = case.json(&[
+        "ledger",
+        "repair",
+        "--pass",
+        "p.toml",
+        "--drop-blank-tail",
+        "--token",
+        &token,
+    ]);
     assert_eq!(rc, 1, "{v}");
     assert!(message(&v).contains("stale"), "{v}");
     assert_eq!(fs::read(case.ledger()).expect("ledger"), before);
@@ -282,7 +363,9 @@ fn compare_backups_does_not_count_the_damaged_live_ledger_as_a_failed_backup() {
     fs::write(case.ledger(), text.replacen("\"n\":1", "\"n\":0", 3)).expect("edit");
 
     let r = case.run(&[
-        "compare-backups",
+        "ledger",
+        "backups",
+        "--pass",
         "p.toml",
         "p.toml.ledger",
         "saturday.ledger",
@@ -295,7 +378,9 @@ fn compare_backups_does_not_count_the_damaged_live_ledger_as_a_failed_backup() {
         r.text
     );
     let (rc, v) = case.json(&[
-        "compare-backups",
+        "ledger",
+        "backups",
+        "--pass",
         "p.toml",
         "p.toml.ledger",
         "saturday.ledger",
@@ -305,7 +390,9 @@ fn compare_backups_does_not_count_the_damaged_live_ledger_as_a_failed_backup() {
 
     // With only an older copy the answer is no-match, not a partial error.
     let r = case.run(&[
-        "compare-backups",
+        "ledger",
+        "backups",
+        "--pass",
         "p.toml",
         "p.toml.ledger",
         "friday.ledger",
@@ -315,7 +402,9 @@ fn compare_backups_does_not_count_the_damaged_live_ledger_as_a_failed_backup() {
     // A backup that cannot be read still makes the run a partial error.
     fs::write(case.path("bad.ledger"), "not a ledger\n").expect("bad");
     let r = case.run(&[
-        "compare-backups",
+        "ledger",
+        "backups",
+        "--pass",
         "p.toml",
         "p.toml.ledger",
         "saturday.ledger",
@@ -330,7 +419,7 @@ fn doctor_after_moving_the_damaged_ledger_aside_goes_on_to_the_adoption_preview(
     case.spend(2);
     let text = fs::read_to_string(case.ledger()).expect("ledger");
     fs::write(case.ledger(), text.replacen("\"n\":1", "\"n\":0", 2)).expect("edit");
-    let before = case.run(&["doctor", "p.toml"]);
+    let before = case.run(&["doctor", "--pass", "p.toml"]);
     assert!(
         before.text.contains("p.toml.ledger.damaged"),
         "{}",
@@ -338,7 +427,7 @@ fn doctor_after_moving_the_damaged_ledger_aside_goes_on_to_the_adoption_preview(
     );
 
     fs::rename(case.ledger(), case.path("p.toml.ledger.damaged")).expect("mv");
-    let after = case.run(&["doctor", "p.toml"]);
+    let after = case.run(&["doctor", "--pass", "p.toml"]);
     assert!(
         !after.text.contains("First put the ledger back"),
         "{}",
@@ -352,14 +441,16 @@ fn doctor_after_moving_the_damaged_ledger_aside_goes_on_to_the_adoption_preview(
         after.text
     );
     assert!(
-        after.text.contains("Next: hallpass adopt p.toml --preview"),
+        after
+            .text
+            .contains("Next: hallpass ledger adopt --pass p.toml --preview"),
         "{}",
         after.text
     );
 
     // Another one, numbered.
     fs::write(case.path("p.toml.ledger.damaged-2"), "x\n").expect("second");
-    let after = case.run(&["doctor", "p.toml"]);
+    let after = case.run(&["doctor", "--pass", "p.toml"]);
     assert!(
         after
             .text
@@ -374,6 +465,6 @@ fn a_missing_ledger_with_nothing_moved_aside_keeps_the_put_it_back_step() {
     let case = Case::new();
     case.spend(2);
     fs::remove_file(case.ledger()).expect("rm");
-    let r = case.run(&["doctor", "p.toml"]);
+    let r = case.run(&["doctor", "--pass", "p.toml"]);
     assert!(r.text.contains("First put the ledger back"), "{}", r.text);
 }

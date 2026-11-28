@@ -1,5 +1,5 @@
 //! Verify a detached approval signature using the installed OpenSSH verifier,
-//! for `verify-approval` and for the audits' `--allowed-signers`.
+//! for `pass verify` and for the audits' `--allowed-signers`.
 use std::cell::Cell;
 use std::collections::hash_map::RandomState;
 use std::fs::{DirBuilder, OpenOptions};
@@ -16,7 +16,7 @@ use hallpass::time::{OffsetDateTime, UtcOffset, format_description::well_known::
 use hallpass::{APPROVAL_NAMESPACE as NAMESPACE, ArchivedSignature, Digest, Error};
 use serde_json::json;
 
-/// The largest trusted signers file `verify-approval --archive` and the
+/// The largest trusted signers file `pass verify --archive` and the
 /// audits digest.
 const MAX_TRUST_BYTES: u64 = 16 * 1024 * 1024;
 
@@ -390,7 +390,7 @@ impl Why {
                 "the signature verified, but it was not made with the key that --signer-key names; check that the owner signed with the key you expect, or correct --signer-key"
             }
             Self::RecordedKeyMismatch => {
-                "the signature verified, but its record names another key than the one that made it, so the record was not written by verify-approval; move DIGEST.sig and DIGEST.approval aside and run verify-approval --archive again"
+                "the signature verified, but its record names another key than the one that made it, so the record was not written by pass verify; move DIGEST.sig and DIGEST.approval aside and run pass verify --archive again"
             }
         }
     }
@@ -410,7 +410,7 @@ impl Why {
                 "the key that made the recorded signature is not in the trusted signers file you supplied; check that it is the right file"
             }
             Self::WrongPrincipal => {
-                "the key is in the trusted signers file you supplied, but not for the principal checked (--principal, else the one the record names); if the record names the wrong principal, move DIGEST.sig and DIGEST.approval aside (a record is never replaced) and run verify-approval --archive again"
+                "the key is in the trusted signers file you supplied, but not for the principal checked (--principal, else the one the record names); if the record names the wrong principal, move DIGEST.sig and DIGEST.approval aside (a record is never replaced) and run pass verify --archive again"
             }
             Self::NotValidAtTime => {
                 "the key is in the trusted signers file you supplied for the principal checked, but its valid-after or valid-before window there does not include the time the signature was verified as of (verify_time); check the window, and keep a retired key's line with valid-before set, so that the revisions it signed before still verify"
@@ -423,7 +423,7 @@ impl Why {
             }
             Self::SignerKeyMismatch => "the recorded signature was not made with the key required",
             Self::RecordedKeyMismatch => {
-                "the recorded signature verified, but its record names another key than the one that made it, so verify-approval did not write that record; move DIGEST.sig and DIGEST.approval aside (a record is never replaced) and run verify-approval --archive again"
+                "the recorded signature verified, but its record names another key than the one that made it, so pass verify did not write that record; move DIGEST.sig and DIGEST.approval aside (a record is never replaced) and run pass verify --archive again"
             }
         }
     }
@@ -456,7 +456,7 @@ pub struct SignatureArgs {
     allow_pattern_principals: bool,
 }
 
-/// `verify-approval`'s `--signer-key` and `--allow-pattern-principals`.
+/// `pass verify`'s `--signer-key` and `--allow-pattern-principals`.
 #[derive(clap::Args)]
 pub struct SignerKeyArgs {
     /// Require the signature to be made with this key, given as its fingerprint (`ssh-keygen -l -f KEY.pub`), such as SHA256:...
@@ -800,7 +800,7 @@ fn run_verifier(
     }
 }
 
-/// `verify-approval --at`: an RFC 3339 instant with an offset.
+/// `pass verify --at`: an RFC 3339 instant with an offset.
 fn parse_at(at: &str) -> Result<OffsetDateTime, Error> {
     OffsetDateTime::parse(at, &Rfc3339).map_err(|_| {
         Error::Usage(format!(
@@ -810,7 +810,7 @@ fn parse_at(at: &str) -> Result<OffsetDateTime, Error> {
     })
 }
 
-/// What a refused `verify-approval` reports besides the reason.
+/// What a refused `pass verify` reports besides the reason.
 struct Unverified<'a> {
     path: &'a Path,
     principal: &'a str,
@@ -838,7 +838,7 @@ impl Unverified<'_> {
                 why.advice(),
                 signed_by.map_or_else(String::new, |key| format!(" (it was made with key {key})"))
             ),
-            json: json!({"command":"verify-approval","result":"unverified","reason":why.code(),"next_step":why.advice(),"expected_principal":principal,"key":signed_by,"namespace":NAMESPACE,"verify_time":verify_time,"file":path.display().to_string(),"archive":archive.map(|dir|dir.display().to_string()),"provenance":null,"approval":null}),
+            json: json!({"command":"pass verify","result":"unverified","reason":why.code(),"next_step":why.advice(),"expected_principal":principal,"key":signed_by,"namespace":NAMESPACE,"verify_time":verify_time,"file":path.display().to_string(),"archive":archive.map(|dir|dir.display().to_string()),"provenance":null,"approval":null}),
         }
     }
 }
@@ -900,21 +900,21 @@ pub fn verify_approval(
 ) -> Output {
     let at = match at.map(parse_at).transpose() {
         Ok(at) => at,
-        Err(e) => return error_output("verify-approval", Some(path), &e),
+        Err(e) => return error_output("pass verify", Some(path), &e),
     };
     let required = match key.signer_key.as_deref().map(parse_signer_key).transpose() {
         Ok(required) => required,
-        Err(e) => return error_output("verify-approval", Some(path), &e),
+        Err(e) => return error_output("pass verify", Some(path), &e),
     };
     let (loaded, bytes) = match hallpass::load_with_bytes(path) {
         Ok(value) => value,
-        Err(e) => return error_output("verify-approval", Some(path), &e),
+        Err(e) => return error_output("pass verify", Some(path), &e),
     };
     // Read the inputs once: ssh-keygen verifies copies of these bytes, and
     // --archive records them.
     let inputs = match Inputs::read(signature, trust) {
         Ok(inputs) => inputs,
-        Err(e) => return error_output("verify-approval", Some(path), &e),
+        Err(e) => return error_output("pass verify", Some(path), &e),
     };
     // Null: as of now, by ssh-keygen's own clock.
     let verify_time = at.map(hallpass::rfc3339);
@@ -928,7 +928,7 @@ pub fn verify_approval(
                 Some(directory) => {
                     match retain(&bytes, &inputs, principal, signer.key.as_deref(), directory) {
                         Ok((digest, record)) => (digest, Some(record)),
-                        Err(e) => return error_output("verify-approval", Some(path), &e),
+                        Err(e) => return error_output("pass verify", Some(path), &e),
                     }
                 }
                 None => (loaded.digest, None),
@@ -957,7 +957,7 @@ pub fn verify_approval(
                 (Some(other), Some(dir)) => {
                     let base = format!("{}/{digest}", dir.display());
                     format!(
-                        " NOT stored: the archive in {} keeps the record of {}. To record this signature, move {} and {} aside, then run verify-approval --archive again.",
+                        " NOT stored: the archive in {} keeps the record of {}. To record this signature, move {} and {} aside, then run pass verify --archive again.",
                         safe(&dir.display().to_string()),
                         quoted(other),
                         safe(&format!("{base}.sig")),
@@ -990,7 +990,7 @@ pub fn verify_approval(
                     digest,
                     key_text(&signer),
                 ),
-                json: json!({"command":"verify-approval","result":"verified","principal":principal,"key":signer.key,"principal_match":signer.principal_match.as_str(),"pass_id":loaded.pass.id,"digest":digest.to_string(),"namespace":NAMESPACE,"verify_time":verify_time,"file":path.display().to_string(),"archive":archive.map(|dir|dir.display().to_string()),"provenance":provenance,"approval":approval,"warnings":warnings}),
+                json: json!({"command":"pass verify","result":"verified","principal":principal,"key":signer.key,"principal_match":signer.principal_match.as_str(),"pass_id":loaded.pass.id,"digest":digest.to_string(),"namespace":NAMESPACE,"verify_time":verify_time,"file":path.display().to_string(),"archive":archive.map(|dir|dir.display().to_string()),"provenance":provenance,"approval":approval,"warnings":warnings}),
             }
         }
         Ok(Err((why, signed_by))) => Unverified {
@@ -1001,7 +1001,7 @@ pub fn verify_approval(
             verify_time: verify_time.as_deref(),
         }
         .output(why, signed_by.as_deref()),
-        Err(e) => error_output("verify-approval", Some(path), &e),
+        Err(e) => error_output("pass verify", Some(path), &e),
     }
 }
 

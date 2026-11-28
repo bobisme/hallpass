@@ -1,5 +1,5 @@
-//! Help and message wording from the round 27 polish: `verify-approval`
-//! names the signing command and the namespace, `test-pass` lists the
+//! Help and message wording from the round 27 polish: `pass verify`
+//! names the signing command and the namespace, `pass test` lists the
 //! decision codes and suggests the nearest one, `diff` prints each
 //! warning once, and `receipt` text reads like `ledger`.
 #![cfg(feature = "cli")]
@@ -12,7 +12,7 @@ use std::process::{Command, Stdio};
 const PASS: &str = include_str!("../docs/review-approval.toml");
 const SUITE: &str = include_str!("../docs/review-suite.toml");
 
-/// The decision codes a case may expect, as `test-pass` lists them.
+/// The decision codes a case may expect, as `pass test` lists them.
 const CASE_CODES: &[&str] = &[
     "allowed",
     "not-yet-valid",
@@ -63,7 +63,7 @@ fn private_file(path: &Path, text: &str) {
 #[test]
 fn verify_approval_help_shows_the_signing_command() {
     let dir = tempfile::tempdir().expect("dir");
-    let (code, help) = text(dir.path(), &["help", "verify-approval"]);
+    let (code, help) = text(dir.path(), &["help", "pass", "verify"]);
     assert_eq!(code, 0, "{help}");
     assert!(
         help.contains("ssh-keygen -Y sign -n hallpass-approval-v1 -f KEY PASS"),
@@ -108,7 +108,9 @@ fn a_signature_in_another_namespace_says_so_and_gives_the_sign_command() {
     let (code, out) = text(
         d,
         &[
-            "verify-approval",
+            "pass",
+            "verify",
+            "--pass",
             "approval.toml",
             "--signature",
             "approval.toml.sig",
@@ -138,7 +140,7 @@ fn a_bad_expected_code_lists_the_codes_and_suggests_the_nearest() {
     private_file(&d.join("pass.toml"), PASS);
     let suite = SUITE.replace("expected = \"allowed\"", "expected = \"allow\"");
     private_file(&d.join("suite.toml"), &suite);
-    let (code, out) = text(d, &["test-pass", "pass.toml", "suite.toml"]);
+    let (code, out) = text(d, &["pass", "test", "--pass", "pass.toml", "suite.toml"]);
     assert_eq!(code, 1, "{out}");
     assert!(
         out.contains(
@@ -161,7 +163,7 @@ fn a_bad_expected_code_with_no_near_match_gives_no_suggestion() {
         "expected = \"something-else-entirely\"",
     );
     private_file(&d.join("suite.toml"), &suite);
-    let (code, out) = text(d, &["test-pass", "pass.toml", "suite.toml"]);
+    let (code, out) = text(d, &["pass", "test", "--pass", "pass.toml", "suite.toml"]);
     assert_eq!(code, 1, "{out}");
     assert!(
         out.contains("is not a stable decision code. Use one of: allowed, "),
@@ -173,7 +175,7 @@ fn a_bad_expected_code_with_no_near_match_gives_no_suggestion() {
 #[test]
 fn test_pass_help_lists_the_decision_codes() {
     let dir = tempfile::tempdir().expect("dir");
-    let (code, help) = text(dir.path(), &["help", "test-pass"]);
+    let (code, help) = text(dir.path(), &["help", "pass", "test"]);
     assert_eq!(code, 0, "{help}");
     for name in CASE_CODES {
         assert!(help.contains(name), "missing {name}: {help}");
@@ -189,12 +191,13 @@ fn diff_prints_a_name_restriction_overlap_once() {
     let any = "[[destination]]\nlabel = \"cdn-any\"\nnetwork = \"203.0.113.20/32\"\nprotocol = \"tcp\"\nports = 443\n";
     private_file(&d.join("old"), &format!("{head}{web}"));
     private_file(&d.join("new"), &format!("{head}{web}{any}"));
-    let (code, out) = text(d, &["diff", "old", "new"]);
+    let (code, out) = text(d, &["pass", "diff", "--pass", "new", "--against", "old"]);
     assert_eq!(code, 0, "{out}");
     assert_eq!(out.matches("restricts names").count(), 1, "{out}");
 }
 
 #[test]
+#[allow(clippy::too_many_lines)]
 fn receipt_text_lists_each_debit_like_the_ledger() {
     let dir = tempfile::tempdir().expect("dir");
     let d = dir.path();
@@ -204,7 +207,7 @@ fn receipt_text_lists_each_debit_like_the_ledger() {
         &d.join("pass.toml"),
         &format!("{head}{web}[ceilings]\nrequests = 5\nbytes = 100\n"),
     );
-    let (code, status) = text(d, &["status", "pass.toml"]);
+    let (code, status) = text(d, &["status", "--pass", "pass.toml"]);
     assert_eq!(code, 0, "{status}");
     let digest = status
         .lines()
@@ -217,6 +220,7 @@ fn receipt_text_lists_each_debit_like_the_ledger() {
         d,
         &[
             "spend",
+            "--pass",
             "pass.toml",
             "--digest",
             &digest,
@@ -232,7 +236,17 @@ fn receipt_text_lists_each_debit_like_the_ledger() {
         ],
     );
     assert_eq!(code, 0, "{out}");
-    let (code, one) = text(d, &["receipt", "pass.toml", "--caller-ref", "run-42"]);
+    let (code, one) = text(
+        d,
+        &[
+            "ledger",
+            "receipt",
+            "--pass",
+            "pass.toml",
+            "--caller-ref",
+            "run-42",
+        ],
+    );
     assert_eq!(code, 0, "{one}");
     assert!(
         one.starts_with("Receipt found for \"run-42\". 1 match. "),
@@ -254,6 +268,7 @@ fn receipt_text_lists_each_debit_like_the_ledger() {
         d,
         &[
             "spend",
+            "--pass",
             "pass.toml",
             "--digest",
             &digest,
@@ -266,7 +281,17 @@ fn receipt_text_lists_each_debit_like_the_ledger() {
         ],
     );
     assert_eq!(code, 0, "{again}");
-    let (code, two) = text(d, &["receipt", "pass.toml", "--caller-ref", "run-42"]);
+    let (code, two) = text(
+        d,
+        &[
+            "ledger",
+            "receipt",
+            "--pass",
+            "pass.toml",
+            "--caller-ref",
+            "run-42",
+        ],
+    );
     // Two debits under one reference are ambiguous (exit 2), and say so.
     assert_eq!(code, 2, "{two}");
     assert!(

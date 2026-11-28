@@ -86,6 +86,7 @@ fn s(path: &Path) -> &str {
 fn debit(case: &Case, file: &str, reference: &str, note: Option<&str>) -> String {
     let mut args = vec![
         "spend",
+        "--pass",
         file,
         "--charge",
         "requests=1",
@@ -143,7 +144,7 @@ fn a_negative_or_malformed_n_gets_a_clear_usage_error() {
     let case = Case::new();
     let p = case.pass();
     for bad in ["-5", "abc", "1.5"] {
-        let (code, v) = case.json(&["spend", s(&p), "requests", "--n", bad]);
+        let (code, v) = case.json(&["spend", "--pass", s(&p), "requests", "--n", bad]);
         assert_eq!(code, 1, "{bad}");
         assert_eq!(v["error"]["code"], "usage", "{bad}");
         let message = v["error"]["message"].as_str().expect("message");
@@ -155,7 +156,7 @@ fn a_negative_or_malformed_n_gets_a_clear_usage_error() {
         assert_eq!(v["error"]["recording"], "not-recorded");
     }
     // `capacity` shares the argument.
-    let (code, v) = case.json(&["capacity", s(&p), "requests", "--n", "-1"]);
+    let (code, v) = case.json(&["pass", "capacity", "--pass", s(&p), "requests", "--n", "-1"]);
     assert_eq!(code, 1, "{v}");
     assert!(
         v["error"]["message"]
@@ -163,7 +164,7 @@ fn a_negative_or_malformed_n_gets_a_clear_usage_error() {
             .expect("message")
             .contains("N must be a positive integer")
     );
-    let out = case.run(&["spend", s(&p), "requests", "--n", "-5"]);
+    let out = case.run(&["spend", "--pass", s(&p), "requests", "--n", "-5"]);
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert!(stderr.contains("N must be a positive integer"), "{stderr}");
     assert!(!stderr.contains("use '-- -5'"), "{stderr}");
@@ -175,13 +176,14 @@ fn recording_is_not_recorded_wherever_nothing_can_have_been_recorded() {
     let case = Case::new();
     let p = case.pass();
     // A semantic usage error from a writer: zero is rejected before any write.
-    let (code, v) = case.json(&["spend", s(&p), "requests", "--n", "0"]);
+    let (code, v) = case.json(&["spend", "--pass", s(&p), "requests", "--n", "0"]);
     assert_eq!((code, v["error"]["code"].as_str()), (1, Some("usage")));
     assert_eq!(v["error"]["recording"], "not-recorded", "{v}");
     // An `io` error from a read-only command.
     let missing = case.path("missing");
-    for command in ["ledger", "check", "status"] {
-        let (code, v) = case.json(&[command, s(&missing)]);
+    for command in ["ledger show", "check", "status"] {
+        let argv: Vec<&str> = command.split(' ').chain(["--pass", s(&missing)]).collect();
+        let (code, v) = case.json(&argv);
         assert_eq!(code, 1, "{command}: {v}");
         assert_eq!(v["error"]["code"], "io", "{command}");
         let expected = if command == "status" {
@@ -192,7 +194,7 @@ fn recording_is_not_recorded_wherever_nothing_can_have_been_recorded() {
         assert_eq!(v["error"]["recording"], expected, "{command}: {v}");
     }
     // A writer's `io` error stays null: the failure may be before or after the write.
-    let (_, v) = case.json(&["spend", s(&missing), "requests"]);
+    let (_, v) = case.json(&["spend", "--pass", s(&missing), "requests"]);
     assert_eq!(v["error"]["code"], "io");
     assert_eq!(v["error"]["recording"], Value::Null, "{v}");
 }
@@ -205,10 +207,14 @@ fn text_times_use_whole_seconds_in_every_command() {
     let archive = case.path("archive");
     fs::create_dir(&archive).expect("archive");
     fs::set_permissions(&archive, fs::Permissions::from_mode(0o700)).expect("chmod");
-    assert_eq!(case.json(&["archive", file, s(&archive)]).0, 0);
+    assert_eq!(
+        case.json(&["pass", "archive", "--pass", file, "--archive", s(&archive)])
+            .0,
+        0
+    );
     debit(&case, file, "ref-1", None);
     // JSON keeps the exact recorded time.
-    let (_, receipt) = case.json(&["receipt", file, "--caller-ref", "ref-1"]);
+    let (_, receipt) = case.json(&["ledger", "receipt", "--pass", file, "--caller-ref", "ref-1"]);
     assert!(
         receipt["matches"][0]["time"]
             .as_str()
@@ -216,7 +222,14 @@ fn text_times_use_whole_seconds_in_every_command() {
             .contains(".123456789"),
         "{receipt}"
     );
-    let (_, audit) = case.json(&["audit-receipts", file, s(&archive)]);
+    let (_, audit) = case.json(&[
+        "audit",
+        "receipts",
+        "--pass",
+        file,
+        "--archive",
+        s(&archive),
+    ]);
     assert!(
         audit["corroborated"]["details"][0]["time"]
             .as_str()
@@ -224,9 +237,16 @@ fn text_times_use_whole_seconds_in_every_command() {
         "{audit}"
     );
     for command in [
-        vec!["receipt", file, "--caller-ref", "ref-1"],
-        vec!["audit-receipts", file, s(&archive)],
-        vec!["ledger", file],
+        vec!["ledger", "receipt", "--pass", file, "--caller-ref", "ref-1"],
+        vec![
+            "audit",
+            "receipts",
+            "--pass",
+            file,
+            "--archive",
+            s(&archive),
+        ],
+        vec!["ledger", "show", "--pass", file],
     ] {
         let (_, out) = case.text(&command);
         assert!(out.contains("2026-11-20T09:00:00Z"), "{command:?}: {out}");
@@ -253,7 +273,7 @@ fn reconcile_differences_use_each_field_s_natural_json_type() {
         }]})
         .to_string(),
     );
-    let (code, v) = case.json(&["reconcile", file, s(&manifest)]);
+    let (code, v) = case.json(&["audit", "manifest", "--pass", file, s(&manifest)]);
     assert_eq!(code, 2, "{v}");
     let diffs = v["rows"][0]["differences"].as_array().expect("differences");
     let find = |field: &str| diffs.iter().find(|d| d["field"] == field).expect(field);
@@ -271,16 +291,16 @@ fn a_refused_capacity_does_not_claim_to_have_recorded_nothing() {
     let case = Case::new();
     let p = case.pass();
     let file = s(&p);
-    let (code, v) = case.json(&["capacity", file, "nonesuch"]);
+    let (code, v) = case.json(&["pass", "capacity", "--pass", file, "nonesuch"]);
     assert_eq!(code, 2, "{v}");
     let message = v["refusal"]["message"].as_str().expect("message");
     assert!(!message.contains("Nothing was recorded"), "{message}");
     assert!(message.contains("nonesuch"), "{message}");
-    let (_, text) = case.text(&["capacity", file, "nonesuch"]);
+    let (_, text) = case.text(&["pass", "capacity", "--pass", file, "nonesuch"]);
     assert!(text.starts_with("REFUSED: "), "{text}");
     assert!(!text.contains("Nothing was recorded"), "{text}");
     // `spend` still says it, because it can record.
-    let (code, v) = case.json(&["spend", file, "nonesuch"]);
+    let (code, v) = case.json(&["spend", "--pass", file, "nonesuch"]);
     assert_eq!(code, 2, "{v}");
     assert!(
         v["refusal"]["message"]
@@ -296,9 +316,9 @@ fn ledger_text_labels_receipt_and_note_details() {
     let p = case.pass();
     let file = s(&p);
     debit(&case, file, "ref-1", Some("a note"));
-    let (code, _) = case.json(&["spend", file, "requests", "--note", "plain note"]);
+    let (code, _) = case.json(&["spend", "--pass", file, "requests", "--note", "plain note"]);
     assert_eq!(code, 0);
-    let (_, out) = case.text(&["ledger", file]);
+    let (_, out) = case.text(&["ledger", "show", "--pass", file]);
     let header = out.lines().find(|l| l.contains("digest")).expect("header");
     assert!(header.trim_end().ends_with("details"), "{header}");
     let debit_line = out.lines().find(|l| l.contains("DEBIT")).expect("debit");

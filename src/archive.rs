@@ -1,18 +1,18 @@
 //! Explicit retention and retrieval of the exact approved pass bytes, and of
-//! the owner signatures that `verify-approval --archive` verified over them.
+//! the owner signatures that `pass verify --archive` verified over them.
 //!
 //! An archive directory holds, per pass digest `D`:
 //!
-//! - `D`: the exact pass bytes (`archive` and `verify-approval --archive`);
+//! - `D`: the exact pass bytes (`archive` and `pass verify --archive`);
 //! - `D.entry`: a one-line JSON record of when the bytes first entered the
-//!   archive (`archive` and `verify-approval --archive`; an archive that an
+//!   archive (`archive` and `pass verify --archive`; an archive that an
 //!   older hallpass wrote may lack it);
 //! - `archive.seq`: the count of entry records written, kept under a lock, so
 //!   that `D.entry` can say in what order bytes entered even within one
 //!   instant;
 //! - `D.sig`: the detached signature that verified over them, and
 //!   `D.approval`: a one-line JSON record of that verification (only
-//!   `verify-approval --archive` writes these two).
+//!   `pass verify --archive` writes these two).
 //!
 //! Every file is created once and never replaced, so a later `archive` of the
 //! same bytes cannot remove or downgrade a signature record.
@@ -526,6 +526,28 @@ fn publish(
     Ok(same)
 }
 
+/// The digests whose bytes `dir` holds, in order: every file named by a full
+/// digest. It reads no bytes; [`read_revision`] checks each one.
+///
+/// # Errors
+/// If the directory is missing, insecure or cannot be listed.
+pub fn archived_digests(dir: &Path) -> Result<Vec<Digest>, Error> {
+    let _directory_file = directory(dir)?;
+    let mut digests = Vec::new();
+    for entry in fs::read_dir(dir).map_err(|e| Error::io(dir, &e))? {
+        let entry = entry.map_err(|e| Error::io(dir, &e))?;
+        if let Some(digest) = entry
+            .file_name()
+            .to_str()
+            .and_then(|name| name.parse::<Digest>().ok())
+        {
+            digests.push(digest);
+        }
+    }
+    digests.sort_by_key(ToString::to_string);
+    Ok(digests)
+}
+
 /// Return archived bytes only after checking their full digest and file mode.
 ///
 /// # Errors
@@ -551,7 +573,7 @@ fn digest_text<S: Serializer>(digest: &Digest, serializer: S) -> Result<S::Ok, S
     serializer.collect_str(digest)
 }
 
-/// What `verify-approval --archive` recorded when an owner's detached SSH
+/// What `pass verify --archive` recorded when an owner's detached SSH
 /// signature verified over archived pass bytes.
 ///
 /// The record says that the installed `ssh-keygen -Y verify` accepted
@@ -579,7 +601,7 @@ pub struct SignedApproval {
     /// unknown. Like the rest of the record, it is only what the archive
     /// says: the audits report the key from their own verification.
     pub key: Option<String>,
-    /// When `verify-approval --archive` wrote the record, to the second, as
+    /// When `pass verify --archive` wrote the record, to the second, as
     /// the archiving host's clock said. None in a version 1 or 2 record,
     /// which an older hallpass wrote. Like the rest of the record, it is only
     /// what the archive says.
@@ -625,11 +647,11 @@ pub enum Provenance {
     /// The archive holds no bytes for this digest.
     Missing,
     /// The bytes are archived without a signature record: `archive` stored
-    /// them, or `verify-approval --archive` stopped before it recorded the
+    /// them, or `pass verify --archive` stopped before it recorded the
     /// signature.
     Unsigned,
     /// The bytes are archived with a signature record and the signature it
-    /// names, as `verify-approval --archive` keeps them after the signature
+    /// names, as `pass verify --archive` keeps them after the signature
     /// verified. Reading the record does not verify the signature again.
     SignatureRecorded(SignedApproval),
 }
@@ -661,7 +683,7 @@ fn valid_principal(principal: &str) -> bool {
 
 fn damaged_record(path: &Path, why: &str) -> Error {
     Error::ArchiveCorrupt(format!(
-        "signature record {} is damaged ({why}); restore it from a copy, or remove it and its .sig and run verify-approval --archive again",
+        "signature record {} is damaged ({why}); restore it from a copy, or remove it and its .sig and run pass verify --archive again",
         path.display()
     ))
 }
@@ -692,9 +714,10 @@ pub struct ArchivedRevision {
     pub signed: Option<(SignedApproval, Vec<u8>)>,
 }
 
-/// Read the archived revision `digest` once: its bytes, and its signature
-/// record with the signature the record names. None when the archive does
-/// not hold the bytes. The audits verify these bytes again, not the files.
+/// Read the archived revision `digest` once.
+///
+/// It reads its bytes, and its signature record with the signature the
+/// record names. None when the archive does not hold the bytes. The audits verify these bytes again, not the files.
 ///
 /// # Errors
 /// As [`archive_provenance`].
@@ -711,7 +734,7 @@ pub fn read_revision(dir: &Path, digest: Digest) -> Result<Option<ArchivedRevisi
             signed: None,
         }));
     }
-    let advice = "check that verify-approval wrote this signature record";
+    let advice = "check that pass verify wrote this signature record";
     let raw = read_private(&path, MAX_SIGNATURE_BYTES, advice)?;
     let record: RecordFile =
         serde_json::from_slice(&raw).map_err(|e| damaged_record(&path, &e.to_string()))?;
@@ -813,7 +836,7 @@ impl ArchivedSignature {
 /// `allowed_signers`. The bytes must already be archived.
 ///
 /// This function does not verify anything: call it only after the signature
-/// verified over exactly those bytes, as `verify-approval --archive` does. A
+/// verified over exactly those bytes, as `pass verify --archive` does. A
 /// record is never replaced, so the first verified signature of a digest stays.
 ///
 /// The record does not name the signing key; [`archive_signer_record`] does.
@@ -903,13 +926,13 @@ pub fn archive_signer_record(
         Provenance::SignatureRecorded(existing) => return Ok(kept(existing)),
         Provenance::Unsigned => (),
     }
-    let advice = "check that verify-approval wrote this signature";
+    let advice = "check that pass verify wrote this signature";
     let sig = signature_path(dir, digest);
     if !publish(dir, &sig, signature, || {
         read_private(&sig, MAX_SIGNATURE_BYTES, advice)
     })? {
         return Err(Error::Usage(format!(
-            "{} holds another signature without a record: an earlier verification stopped before it finished. Check that file, remove it, then run verify-approval --archive again",
+            "{} holds another signature without a record: an earlier verification stopped before it finished. Check that file, remove it, then run pass verify --archive again",
             sig.display()
         )));
     }

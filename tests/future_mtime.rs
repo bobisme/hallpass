@@ -33,7 +33,7 @@ fn run(dir: &Path, pass: &Path, json: bool) -> Output {
         command.arg("--json");
     }
     command
-        .arg("spend")
+        .args(["spend", "--pass"])
         .arg(pass)
         .arg("calls")
         .env("HOME", dir)

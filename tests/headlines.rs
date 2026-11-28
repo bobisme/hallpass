@@ -131,7 +131,15 @@ fn an_error_starts_with_its_code_a_headline_and_the_next_step() {
     let case = Case::new();
     fs::set_permissions(case.path("p.toml"), fs::Permissions::from_mode(0o664)).expect("chmod");
     let (shown, reply) = case.both(
-        &["--verbose", "spend", "p.toml", "calls", "--to", TO],
+        &[
+            "--verbose",
+            "spend",
+            "--pass",
+            "p.toml",
+            "calls",
+            "--to",
+            TO,
+        ],
         Some(NOW),
     );
     let lines = error_lines(&shown, "hallpass spend: error:");
@@ -156,7 +164,10 @@ fn an_error_starts_with_its_code_a_headline_and_the_next_step() {
 #[test]
 fn an_error_without_a_headline_of_its_own_shows_its_message_first() {
     let case = Case::new();
-    let (shown, reply) = case.both(&["spend", "p.toml", "calls", "--n", "0"], Some(NOW));
+    let (shown, reply) = case.both(
+        &["spend", "--pass", "p.toml", "calls", "--n", "0"],
+        Some(NOW),
+    );
     let lines = error_lines(&shown, "hallpass spend: error:");
     let message = reply["error"]["message"].as_str().expect("message");
     assert_eq!(
@@ -171,9 +182,23 @@ fn an_error_without_a_headline_of_its_own_shows_its_message_first() {
 #[test]
 fn a_rehearsal_ledger_under_the_real_clock_gets_a_short_headline() {
     let case = Case::new();
-    let out = case.run(&["spend", "p.toml", "calls", "--to", TO], Some(NOW));
+    let out = case.run(
+        &["spend", "--pass", "p.toml", "calls", "--to", TO],
+        Some(NOW),
+    );
     assert_eq!(out.status.code(), Some(0), "{out:?}");
-    let (shown, reply) = case.both(&["--verbose", "spend", "p.toml", "calls", "--to", TO], None);
+    let (shown, reply) = case.both(
+        &[
+            "--verbose",
+            "spend",
+            "--pass",
+            "p.toml",
+            "calls",
+            "--to",
+            TO,
+        ],
+        None,
+    );
     let lines = error_lines(&shown, "hallpass spend: error:");
     assert_eq!(
         lines[0],
@@ -182,7 +207,7 @@ fn a_rehearsal_ledger_under_the_real_clock_gets_a_short_headline() {
     );
     assert_eq!(
         lines[1],
-        "Next: run `hallpass doctor p.toml`, which names the safe step"
+        "Next: run `hallpass doctor --pass p.toml`, which names the safe step"
     );
     assert_eq!(
         Some(joined(&lines[2..]).as_str()),
@@ -195,7 +220,10 @@ fn a_rehearsal_ledger_under_the_real_clock_gets_a_short_headline() {
 fn a_read_only_command_never_names_adopt_as_the_next_step() {
     let case = Case::new();
     for _ in 0..2 {
-        let out = case.run(&["spend", "p.toml", "calls", "--to", TO], Some(NOW));
+        let out = case.run(
+            &["spend", "--pass", "p.toml", "calls", "--to", TO],
+            Some(NOW),
+        );
         assert_eq!(out.status.code(), Some(0), "{out:?}");
     }
     // Put back an older ledger: one line fewer than the witness recorded.
@@ -203,14 +231,14 @@ fn a_read_only_command_never_names_adopt_as_the_next_step() {
     let text = fs::read_to_string(&ledger).expect("ledger");
     let cut: String = text.lines().take(2).flat_map(|l| [l, "\n"]).collect();
     fs::write(&ledger, cut).expect("cut");
-    let (shown, reply) = case.both(&["permits", "p.toml", "--to", TO], Some(NOW));
+    let (shown, reply) = case.both(&["permits", "--pass", "p.toml", "--to", TO], Some(NOW));
     let lines = error_lines(&shown, "hallpass permits: error:");
     assert!(
         lines[0].starts_with("hallpass permits: error: ledger-changed: "),
         "{shown}"
     );
     assert!(
-        lines[1].starts_with("Next: run `hallpass doctor p.toml`"),
+        lines[1].starts_with("Next: run `hallpass doctor --pass p.toml`"),
         "{shown}"
     );
     assert!(!shown.contains("adopt"), "{shown}");
@@ -226,14 +254,17 @@ fn a_read_only_command_never_names_adopt_as_the_next_step() {
 fn doctor_puts_the_headline_then_next_then_the_details() {
     let case = Case::new();
     for _ in 0..3 {
-        let out = case.run(&["spend", "p.toml", "calls", "--to", TO], Some(NOW));
+        let out = case.run(
+            &["spend", "--pass", "p.toml", "calls", "--to", TO],
+            Some(NOW),
+        );
         assert_eq!(out.status.code(), Some(0), "{out:?}");
     }
     // Damage a middle line.
     let ledger = case.path("p.toml.ledger");
     let text = fs::read_to_string(&ledger).expect("ledger");
     fs::write(&ledger, text.replacen("\"n\":1", "\"n\":0", 1)).expect("damage");
-    let (shown, reply) = case.both(&["--verbose", "doctor", "p.toml"], Some(NOW));
+    let (shown, reply) = case.both(&["--verbose", "doctor", "--pass", "p.toml"], Some(NOW));
     let lines: Vec<&str> = shown.lines().collect();
     assert!(
         lines[0].starts_with("BLOCKED: ledger-corrupt: the ledger is damaged at line "),
@@ -242,7 +273,7 @@ fn doctor_puts_the_headline_then_next_then_the_details() {
     assert!(lines[0].len() < 100, "{shown}");
     assert_eq!(
         lines[1],
-        "Next: hallpass compare-backups p.toml p.toml.ledger"
+        "Next: hallpass ledger backups --pass p.toml p.toml.ledger"
     );
     assert!(lines[2].starts_with("  Add each backup copy"), "{shown}");
     assert!(lines[3].starts_with("    - Restore that copy"), "{shown}");
@@ -264,7 +295,7 @@ fn doctor_puts_the_headline_then_next_then_the_details() {
         assert!(message.contains(step), "{step}: {message}");
     }
     assert!(
-        !rest.iter().any(|l| l.contains("compare-backups")),
+        !rest.iter().any(|l| l.contains("ledger backups")),
         "{shown}"
     );
     assert_eq!(

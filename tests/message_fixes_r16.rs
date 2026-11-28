@@ -1,5 +1,5 @@
 //! Three message fixes (bn-3bk7): a witness error is not wrapped twice, the
-//! compare-backups headline leads with a partial error, and a header-only
+//! ledger backups headline leads with a partial error, and a header-only
 //! ledger left by a failed first spend does not claim a pass came from
 //! another machine.
 #![cfg(feature = "cli")]
@@ -61,7 +61,15 @@ fn write_pass(dir: &Path, file: &str, body: &str) {
 fn spend(dir: &Path, file: &str) -> (i32, String) {
     run(
         dir,
-        &["spend", "--to", "192.0.2.10:5060/udp", "--", file, "calls"],
+        &[
+            "spend",
+            "--to",
+            "192.0.2.10:5060/udp",
+            "--pass",
+            file,
+            "--",
+            "calls",
+        ],
     )
 }
 
@@ -75,7 +83,16 @@ fn a_witness_error_in_diff_budget_impact_is_said_once() {
     let mut c = command(
         d,
         env!("CARGO_BIN_EXE_hallpass"),
-        &["--verbose", "diff", "p.toml", "new.toml", "--budget-impact"],
+        &[
+            "--verbose",
+            "pass",
+            "diff",
+            "--pass",
+            "new.toml",
+            "--against",
+            "p.toml",
+            "--budget-impact",
+        ],
     );
     c.env_remove("XDG_STATE_HOME").env("HOME", "rel");
     let (code, text) = finish(c);
@@ -99,7 +116,14 @@ fn compare_backups_text_leads_with_a_partial_error() {
     fs::write(d.join("bad.ledger"), "not a ledger\n").expect("bad");
     let (code, text) = run(
         d,
-        &["compare-backups", "p.toml", "good.ledger", "bad.ledger"],
+        &[
+            "ledger",
+            "backups",
+            "--pass",
+            "p.toml",
+            "good.ledger",
+            "bad.ledger",
+        ],
     );
     assert_eq!(code, 1, "{text}");
     let first = text.lines().next().expect("line");
@@ -112,7 +136,9 @@ fn compare_backups_text_leads_with_a_partial_error() {
         d,
         &[
             "--json",
-            "compare-backups",
+            "ledger",
+            "backups",
+            "--pass",
             "p.toml",
             "good.ledger",
             "bad.ledger",
@@ -121,7 +147,7 @@ fn compare_backups_text_leads_with_a_partial_error() {
     assert_eq!(code, 1);
     assert!(json.contains("\"result\":\"partial-error\""), "{json}");
     // Without a damaged candidate the headline is unchanged.
-    let (code, text) = run(d, &["compare-backups", "p.toml", "good.ledger"]);
+    let (code, text) = run(d, &["ledger", "backups", "--pass", "p.toml", "good.ledger"]);
     assert_eq!(code, 0, "{text}");
     assert!(text.starts_with("Backup assessment preserved."), "{text}");
 }
@@ -144,8 +170,9 @@ fn a_header_only_ledger_from_a_failed_first_spend_warns_of_nothing() {
             "spend",
             "--to",
             "192.0.2.10:5060/udp",
-            "--",
+            "--pass",
             "p.toml",
+            "--",
             "calls",
         ],
     ));

@@ -1,7 +1,7 @@
 //! Round 26 (bn-1oh4): the short doctor keeps the "give it its own id" stop
 //! condition for an id collision; spec.md lists `approval.reference` among
 //! the loosenings; the `--references` placeholder is `REFERENCES.json`; and
-//! the blank-tail repair and `reconcile-references` on a ledger with entries
+//! the blank-tail repair and `ledger references` on a ledger with entries
 //! but no witness say what to do, not `usage`.
 
 #![cfg(feature = "cli")]
@@ -130,13 +130,14 @@ fn a_reused_pass_id_keeps_the_give_it_its_own_id_stop_in_short_doctor() {
     );
     let (rc, text) = case.run(&[
         "spend",
+        "--pass",
         "eng-a/p.toml",
         "calls",
         "--to",
         "192.0.2.10:5060/udp",
     ]);
     assert_eq!(rc, 0, "{text}");
-    let (rc, text) = case.run(&["doctor", "eng-b/p.toml"]);
+    let (rc, text) = case.run(&["doctor", "--pass", "eng-b/p.toml"]);
     assert_eq!(rc, 2, "{text}");
     assert!(
         text.contains("give it its own id"),
@@ -178,7 +179,7 @@ fn the_spec_lists_a_changed_approval_reference_as_a_loosening() {
 #[test]
 fn the_references_placeholder_is_a_json_file_name() {
     let case = Case::new();
-    let (rc, help) = case.run(&["reconcile-references", "--help"]);
+    let (rc, help) = case.run(&["ledger", "references", "--help"]);
     assert_eq!(rc, 0, "{help}");
     assert!(help.contains("<REFERENCES.json>"), "{help}");
     assert!(!help.contains("<LIST>"), "{help}");
@@ -198,6 +199,7 @@ fn the_references_placeholder_is_a_json_file_name() {
 /// removes the blank tail (no line hallpass wrote changes), says to adopt
 /// next, and the pass stays refused until it is adopted.
 #[test]
+#[allow(clippy::too_many_lines)]
 fn a_blank_tail_on_an_unwitnessed_copy_is_repaired_and_adopt_is_the_next_step() {
     let case = Case::new();
     write_file(
@@ -209,6 +211,7 @@ fn a_blank_tail_on_an_unwitnessed_copy_is_repaired_and_adopt_is_the_next_step() 
         let caller = format!("r{i}");
         let (rc, text) = case.run(&[
             "spend",
+            "--pass",
             "p.toml",
             "calls",
             "--to",
@@ -239,7 +242,14 @@ fn a_blank_tail_on_an_unwitnessed_copy_is_repaired_and_adopt_is_the_next_step() 
     let (rc, preview) = case.json_in(
         &copy,
         &other_state,
-        &["repair", "p.toml", "--drop-blank-tail", "--preview"],
+        &[
+            "ledger",
+            "repair",
+            "--pass",
+            "p.toml",
+            "--drop-blank-tail",
+            "--preview",
+        ],
     );
     assert_eq!(rc, 0, "{preview}");
     assert!(preview["witness_seq"].is_null(), "{preview}");
@@ -250,7 +260,15 @@ fn a_blank_tail_on_an_unwitnessed_copy_is_repaired_and_adopt_is_the_next_step() 
             .env("HOME", case.path("home"))
             .env("XDG_STATE_HOME", &other_state)
             .env(CLOCK, NOW)
-            .args(["repair", "p.toml", "--drop-blank-tail", "--token", &token])
+            .args([
+                "ledger",
+                "repair",
+                "--pass",
+                "p.toml",
+                "--drop-blank-tail",
+                "--token",
+                &token,
+            ])
             .output()
             .expect("run");
         (
@@ -264,7 +282,7 @@ fn a_blank_tail_on_an_unwitnessed_copy_is_repaired_and_adopt_is_the_next_step() 
     };
     assert_eq!(rc, 0, "{text}");
     assert!(
-        text.contains("hallpass adopt"),
+        text.contains("hallpass ledger adopt"),
         "the next step is missing: {text}"
     );
     let after = fs::metadata(copy.join("p.toml.ledger"))
@@ -274,13 +292,20 @@ fn a_blank_tail_on_an_unwitnessed_copy_is_repaired_and_adopt_is_the_next_step() 
     let (rc, spend) = case.run_in(
         &copy,
         &other_state,
-        &["spend", "p.toml", "calls", "--to", "192.0.2.10:5060/udp"],
+        &[
+            "spend",
+            "--pass",
+            "p.toml",
+            "calls",
+            "--to",
+            "192.0.2.10:5060/udp",
+        ],
     );
     assert_eq!(rc, 1, "{spend}");
     assert!(spend.contains("ledger-unwitnessed"), "{spend}");
 }
 
-/// `reconcile-references` on a ledger with entries but no witness refuses as
+/// `ledger references` on a ledger with entries but no witness refuses as
 /// `ledger-unwitnessed`, not as a usage error.
 #[test]
 fn reconcile_references_on_an_unwitnessed_ledger_is_ledger_unwitnessed() {
@@ -294,6 +319,7 @@ fn reconcile_references_on_an_unwitnessed_ledger_is_ledger_unwitnessed() {
         let caller = format!("r{i}");
         let (rc, text) = case.run(&[
             "spend",
+            "--pass",
             "p.toml",
             "calls",
             "--to",
@@ -317,7 +343,9 @@ fn reconcile_references_on_an_unwitnessed_ledger_is_ledger_unwitnessed() {
         &copy,
         &other_state,
         &[
-            "reconcile-references",
+            "ledger",
+            "references",
+            "--pass",
             "p.toml",
             "--adoption",
             "1",

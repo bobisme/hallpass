@@ -27,10 +27,10 @@ caller.py reconcile-references JOURNAL PASS --reason TEXT [--also JOURNAL ...] [
 
 | Command | What it does | Exit |
 |---|---|---|
-| `pin` | Archives the reviewed pass with `hallpass archive` and journals its ID and digest. Later units pin this digest. With `--require-signature`, pins only a signed revision: see below. | 0 pinned, 1 error |
+| `pin` | Archives the reviewed pass with `hallpass pass archive` and journals its ID and digest. Later units pin this digest. With `--require-signature`, pins only a signed revision: see below. | 0 pinned, 1 error |
 | `run` | Performs one unit: see below. | 0 sent, 2 refused, 1 unknown or usage error |
-| `handoff` | Puts each reference in the journal beside the ledger, through `hallpass reconcile`, in manifests of at most 1,024 rows (hallpass's limit for one); a longer journal is asked in chunks and the rows are merged, so the output is the same as for one run. Other debits are counted, not judged: see below. | 0 nothing needs attention, 2 something does, 1 error |
-| `reconcile-references` | After an adoption that may have lost lines, records every reference in the journals with `hallpass reconcile-references`, so that guarded spends resume: see below. | 0 recorded, or nothing to reconcile; 1 error |
+| `handoff` | Puts each reference in the journal beside the ledger, through `hallpass audit manifest`, in manifests of at most 1,024 rows (hallpass's limit for one); a longer journal is asked in chunks and the rows are merged, so the output is the same as for one run. Other debits are counted, not judged: see below. | 0 nothing needs attention, 2 something does, 1 error |
+| `reconcile-references` | After an adoption that may have lost lines, records every reference in the journals with `hallpass ledger references`, so that guarded spends resume: see below. | 0 recorded, or nothing to reconcile; 1 error |
 
 The journal records each pass by its ID, its digest and its resolved path.
 `run`, `handoff` and `reconcile-references` match records to the pass by the ID
@@ -46,7 +46,7 @@ compares the file as written, so use one spelling within a run.
 Plain `pin` pins whatever is on disk when it runs. If an approval is signed
 (see [Signing and verifying an
 approval](../INTEGRATING.md#signing-and-verifying-an-approval)), an unsigned
-edit made after `verify-approval` would be pinned and spent under without a
+edit made after `pass verify` would be pinned and spent under without a
 word. It would show up only at audit time, as an `approval-unverified` gap.
 Ask `pin` to rest on the signature instead:
 
@@ -59,7 +59,7 @@ caller.py pin JOURNAL PASS ARCHIVE --require-signature owner@example.org \
 own trust file, kept apart from the pass and the signature. With
 `--require-signature` the caller:
 
-1. runs `hallpass verify-approval` itself with that signers file and the
+1. runs `hallpass pass verify` itself with that signers file and the
    principal, and publishes the verified bytes and their signature to
    `ARCHIVE`. Anything but `result = "verified"` for that principal stops the
    pin, and so does a `principal_match` of `pattern`: a key that the signers
@@ -67,11 +67,11 @@ own trust file, kept apart from the pass and the signature. With
    not say that the key is the owner's, because any key under the pattern
    could sign. Pass `--allow-pattern-principals` when pattern lines are what
    you intend;
-2. runs `hallpass archive` on the file as it is now. The reply must have
+2. runs `hallpass pass archive` on the file as it is now. The reply must have
    `provenance = "signature-recorded"`, the same principal in its `approval`
-   record, and the digest that `verify-approval` verified. A pass edited
+   record, and the digest that `pass verify` verified. A pass edited
    between the two calls archives as another digest, so the pin is refused;
-3. checks `hallpass digest` as before, and journals the pin with
+3. checks `hallpass pass digest` as before, and journals the pin with
    `signed_by` and the fingerprint of the signing key as `signing_key`.
 
 The pin rests on the signature that was verified, never on a record in the
@@ -209,7 +209,7 @@ by other callers or without a reference, not judged; use --all to list them.`
   Without it, a debit that carries your reference but is missing from your
   journal is not flagged. The prefix must not be empty.
 - `--since SEQ`: look only at ledger debits from sequence number `SEQ` on
-  (it uses `hallpass ledger --since`). It bounds the other-debit count and
+  (it uses `hallpass ledger show --since`). It bounds the other-debit count and
   the prefix check. Units in the journal are always judged, whatever their
   sequence number.
 - `--all`: list the other debits, as `other: not judged` rows.
@@ -220,7 +220,7 @@ by other callers or without a reference, not judged; use --all to list them.`
 not copied: a copy on an account with another state directory has no
 witness, so every `run` there stops at its first check (`hallpass
 permits`) with `hallpass error (ledger-unwitnessed)`, before anything is
-journaled, until `hallpass adopt`; and the old copy would stay spendable,
+journaled, until `hallpass ledger adopt`; and the old copy would stay spendable,
 so an adopted copy is a second budget.
 After a move, the old account is refused and must not run `adopt` or spend.
 [Step 9 of the walkthrough](../WALKTHROUGH.md#9-hand-the-pass-to-another-account)
@@ -237,10 +237,10 @@ spend again:
 caller.py reconcile-references JOURNAL PASS --reason TEXT [--also JOURNAL ...]
 ```
 
-It reads `unreconciled_adoption` from `hallpass ledger` (with none, it says
+It reads `unreconciled_adoption` from `hallpass ledger show` (with none, it says
 there is nothing to do and exits 0). It lists every reference in the
 journal for `PASS`, and in each `--also` journal, whatever the unit's
-outcome, and runs `hallpass reconcile-references` with that list and the
+outcome, and runs `hallpass ledger references` with that list and the
 reason. The ledger records both. hallpass then refuses each listed
 reference as `duplicate-reference` and accepts new ones. The caller
 journals a `reconcile-references` record with the adoption, the new ledger

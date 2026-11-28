@@ -378,7 +378,7 @@ fn every_command_that_loads_the_pass_refuses_a_bidi_control_in_a_comment() {
         &format!("{PASS}# owner also approved port 22 by phone \u{202e}\u{200b}\n"),
     );
     let good = case.file("good.toml", PASS);
-    let (code, out, err) = case.run("text", &["check", &file]);
+    let (code, out, err) = case.run("text", &["check", "--pass", &file]);
     assert_eq!(code, 1, "{out}{err}");
     for named in [
         "line 18, column 40 holds a bidirectional text control (U+202E)",
@@ -391,12 +391,25 @@ fn every_command_that_loads_the_pass_refuses_a_bidi_control_in_a_comment() {
         "{err}"
     );
     for args in [
-        vec!["status", file.as_str()],
-        vec!["permits", file.as_str(), "--to", "192.0.2.10:443/tcp"],
-        vec!["spend", file.as_str(), "calls"],
-        vec!["lint", file.as_str()],
-        vec!["digest", file.as_str()],
-        vec!["diff", good.as_str(), file.as_str()],
+        vec!["status", "--pass", file.as_str()],
+        vec![
+            "permits",
+            "--pass",
+            file.as_str(),
+            "--to",
+            "192.0.2.10:443/tcp",
+        ],
+        vec!["spend", "--pass", file.as_str(), "calls"],
+        vec!["pass", "lint", "--pass", file.as_str()],
+        vec!["pass", "digest", "--pass", file.as_str()],
+        vec![
+            "pass",
+            "diff",
+            "--pass",
+            file.as_str(),
+            "--against",
+            good.as_str(),
+        ],
     ] {
         let (code, value) = case.json(&args);
         assert_eq!(code, 1, "{args:?}: {value}");
@@ -408,9 +421,9 @@ fn every_command_that_loads_the_pass_refuses_a_bidi_control_in_a_comment() {
 
 /// The lint report's first line, its `findings` and its `warnings`.
 fn lint(case: &Case, file: &str) -> (String, usize, usize, String) {
-    let (code, out, err) = case.run("text", &["lint", file]);
+    let (code, out, err) = case.run("text", &["pass", "lint", "--pass", file]);
     assert_eq!(code, 0, "{out}{err}");
-    let (code, value) = case.json(&["lint", file]);
+    let (code, value) = case.json(&["pass", "lint", "--pass", file]);
     assert_eq!(code, 0, "{value}");
     let count = |key: &str| value[key].as_array().map_or(0, Vec::len);
     (
@@ -442,12 +455,12 @@ fn the_lint_count_agrees_with_what_lint_prints() {
     assert_eq!(first, "1 advisory finding(s) and 2 warning(s) for rules-1");
     assert_eq!((findings, warnings), (1, 2));
     assert_eq!(err.matches("hallpass: warning: ").count(), 2, "{err}");
-    let (_, out, _) = case.run("text", &["lint", &file]);
+    let (_, out, _) = case.run("text", &["pass", "lint", "--pass", &file]);
     assert!(
         out.contains("wide-port-grant: destination `web` grants every port, 1-65535, on tcp"),
         "{out}"
     );
-    let (_, value) = case.json(&["lint", &file]);
+    let (_, value) = case.json(&["pass", "lint", "--pass", &file]);
     assert_eq!(value["findings"][0]["code"], "wide-port-grant");
     assert_eq!(value["findings"][0]["port_count"], 65535);
     // A clean pass.
@@ -457,10 +470,10 @@ fn the_lint_count_agrees_with_what_lint_prints() {
     assert!(!err.contains("warning"), "{err}");
 }
 
-/// The JSON warnings of `approval-id` for `owner`, after checking that it
+/// The JSON warnings of `pass id` for `owner`, after checking that it
 /// still gives the id.
 fn id_warnings(case: &Case, owner: &str) -> (String, Vec<String>) {
-    let (code, value) = case.json(&["approval-id", "--owner", owner, "--reference", "CHG-1"]);
+    let (code, value) = case.json(&["pass", "id", "--owner", owner, "--reference", "CHG-1"]);
     assert_eq!(code, 0, "{value}");
     let warnings = value["warnings"]
         .as_array()
@@ -499,7 +512,8 @@ fn an_id_that_depends_on_invisible_spelling_comes_with_a_warning() {
     let (code, out, err) = case.run(
         "text",
         &[
-            "approval-id",
+            "pass",
+            "id",
             "--owner",
             "Pat Owner",
             "--reference",
@@ -523,7 +537,7 @@ fn check_and_lint_give_the_approval_text_warnings() {
         .replace("Pat Owner", "Rene\u{301} Owner")
         .replace("CHG-1", "CHG  1");
     let file = case.file("p.toml", &text);
-    let (code, value) = case.json(&["check", &file]);
+    let (code, value) = case.json(&["check", "--pass", &file]);
     assert_eq!(code, 0, "{value}");
     let warnings: Vec<&str> = value["warnings"]
         .as_array()
@@ -534,7 +548,7 @@ fn check_and_lint_give_the_approval_text_warnings() {
     assert_eq!(warnings.len(), 2, "{warnings:?}");
     assert!(warnings[0].starts_with("approval.owner holds a combining mark (U+0301)"));
     assert!(warnings[1].starts_with("approval.reference holds two or more spaces in a row"));
-    let (_, lint) = case.json(&["lint", &file]);
+    let (_, lint) = case.json(&["pass", "lint", "--pass", &file]);
     assert_eq!(lint["warnings"], value["warnings"], "{lint}");
     // The library gives the same advice, with the fields.
     let advice = review::approval_identity_warnings("Rene\u{301} Owner", "CHG  1");

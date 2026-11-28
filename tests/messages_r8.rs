@@ -95,7 +95,7 @@ fn stderr(out: &Output) -> String {
 #[test]
 fn a_bad_value_uses_the_usual_error_format() {
     let case = Case::new(PASS);
-    let out = case.run(&["spend", "p.toml", "calls", "--n", "1.5"]);
+    let out = case.run(&["spend", "--pass", "p.toml", "calls", "--n", "1.5"]);
     assert_eq!(out.status.code(), Some(1));
     assert_eq!(stdout(&out), "");
     assert_eq!(
@@ -103,7 +103,7 @@ fn a_bad_value_uses_the_usual_error_format() {
         "hallpass spend: error: usage: invalid value '1.5' for '--n <N>': N must be a positive integer, not `1.5`\nNothing was permitted.\n"
     );
 
-    let out = case.run(&["--json", "spend", "p.toml", "calls", "--n", "1.5"]);
+    let out = case.run(&["--json", "spend", "--pass", "p.toml", "calls", "--n", "1.5"]);
     assert_eq!(out.status.code(), Some(1));
     let v: Value = serde_json::from_slice(&out.stdout).expect("json");
     assert_eq!(v["error"]["code"], "usage");
@@ -116,7 +116,7 @@ fn a_bad_value_uses_the_usual_error_format() {
     // Help, version and other parse errors keep clap's behaviour.
     let out = case.run(&["spend", "--help"]);
     assert_eq!(out.status.code(), Some(0));
-    let out = case.run(&["spend", "p.toml", "calls", "--bogus"]);
+    let out = case.run(&["spend", "--pass", "p.toml", "calls", "--bogus"]);
     assert!(stderr(&out).starts_with("hallpass spend: error: usage: unexpected argument"));
 }
 
@@ -126,7 +126,7 @@ fn a_top_level_key_under_a_table_says_where_it_goes() {
         .replace("require_target_v1 = true\n", "")
         .replace("[ceilings]\n", "[ceilings]\nrequire_target_v1 = true\n");
     let case = Case::new(&moved);
-    let out = case.run(&["check", "p.toml"]);
+    let out = case.run(&["check", "--pass", "p.toml"]);
     let text = both(&out);
     assert!(
         text.contains(
@@ -141,7 +141,7 @@ fn a_top_level_key_under_a_table_says_where_it_goes() {
         .replace("require_target_v1 = true\n", "")
         .replace("[approval]\n", "[approval]\nrequire_target_v1 = true\n");
     let case = Case::new(&moved);
-    let text = both(&case.run(&["check", "p.toml"]));
+    let text = both(&case.run(&["check", "--pass", "p.toml"]));
     assert!(
         text.contains(
             "`require_target_v1` is a top-level key: top-level keys must come before the first `[table]` header; move `require_target_v1` up above it."
@@ -154,7 +154,15 @@ fn a_top_level_key_under_a_table_says_where_it_goes() {
 fn verify_checkpoint_counts_entries() {
     let case = Case::new(PASS);
     let spend = |n: &str| {
-        let out = case.run(&["spend", "p.toml", "calls", "--to", "192.0.2.10:5060/udp", n]);
+        let out = case.run(&[
+            "spend",
+            "--pass",
+            "p.toml",
+            "calls",
+            "--to",
+            "192.0.2.10:5060/udp",
+            n,
+        ]);
         assert_eq!(
             out.status.code(),
             Some(0),
@@ -164,11 +172,18 @@ fn verify_checkpoint_counts_entries() {
         );
     };
     spend("--n=1");
-    let checkpoint = case.run(&["checkpoint", "p.toml"]);
+    let checkpoint = case.run(&["ledger", "checkpoint", "--pass", "p.toml"]);
     fs::write(case.path("checkpoint.json"), &checkpoint.stdout).expect("checkpoint");
     spend("--n=1");
     spend("--n=1");
-    let out = case.run(&["verify-checkpoint", "p.toml.ledger", "checkpoint.json"]);
+    let out = case.run(&[
+        "ledger",
+        "verify",
+        "--pass",
+        "p.toml",
+        "--checkpoint",
+        "checkpoint.json",
+    ]);
     let text = stdout(&out);
     assert!(text.contains("extended (2 later entries)"), "{text}");
     assert!(!text.contains("later lines"), "{text}");
@@ -194,7 +209,14 @@ fn run_with_lock_held(case: &Case, args: &[&str], hold: Duration) -> Output {
 
 fn case_with_ledger() -> Case {
     let case = Case::new(PASS);
-    let out = case.run(&["spend", "p.toml", "calls", "--to", "192.0.2.10:5060/udp"]);
+    let out = case.run(&[
+        "spend",
+        "--pass",
+        "p.toml",
+        "calls",
+        "--to",
+        "192.0.2.10:5060/udp",
+    ]);
     assert_eq!(out.status.code(), Some(0));
     case
 }
@@ -202,7 +224,14 @@ fn case_with_ledger() -> Case {
 #[test]
 fn the_lock_wait_line_offers_the_flag_only_when_it_is_not_set() {
     let case = case_with_ledger();
-    let args = ["spend", "p.toml", "calls", "--to", "192.0.2.10:5060/udp"];
+    let args = [
+        "spend",
+        "--pass",
+        "p.toml",
+        "calls",
+        "--to",
+        "192.0.2.10:5060/udp",
+    ];
     let out = run_with_lock_held(&case, &args, Duration::from_millis(2600));
     assert_eq!(
         out.status.code(),

@@ -1,4 +1,4 @@
-//! `hallpass repair --restore-final-newline` adds the line end that a failed
+//! `hallpass ledger repair --restore-final-newline` adds the line end that a failed
 //! write left off a counted last ledger line, and refuses anything else
 //! (bn-ulz6). Also the minimal caller's COUNTER argument.
 
@@ -81,12 +81,19 @@ impl Case {
     }
 
     fn spend(&self) {
-        let (rc, v) = self.json(&["spend", "p.toml", "calls"]);
+        let (rc, v) = self.json(&["spend", "--pass", "p.toml", "calls"]);
         assert_eq!(rc, 0, "{v}");
     }
 
     fn preview(&self) -> (i32, Value) {
-        self.json(&["repair", "p.toml", "--restore-final-newline", "--preview"])
+        self.json(&[
+            "ledger",
+            "repair",
+            "--pass",
+            "p.toml",
+            "--restore-final-newline",
+            "--preview",
+        ])
     }
 
     fn drop_last_byte(&self) {
@@ -111,7 +118,7 @@ fn a_counted_last_line_gets_its_line_end_back_and_nothing_else_changes() {
     let whole = fs::read(case.ledger()).expect("ledger");
     case.drop_last_byte();
 
-    let (rc, v) = case.json(&["status", "p.toml"]);
+    let (rc, v) = case.json(&["status", "--pass", "p.toml"]);
     assert_eq!(rc, 1, "{v}");
     assert!(
         message(&v).contains("--restore-final-newline --preview"),
@@ -131,7 +138,14 @@ fn a_counted_last_line_gets_its_line_end_back_and_nothing_else_changes() {
     );
 
     // The old repair still refuses: the witness counted the line.
-    let (rc, v) = case.json(&["repair", "p.toml", "--drop-torn-tail", "--preview"]);
+    let (rc, v) = case.json(&[
+        "ledger",
+        "repair",
+        "--pass",
+        "p.toml",
+        "--drop-torn-tail",
+        "--preview",
+    ]);
     assert_eq!(rc, 1, "{v}");
     assert!(
         message(&v).contains("--restore-final-newline --preview"),
@@ -140,7 +154,9 @@ fn a_counted_last_line_gets_its_line_end_back_and_nothing_else_changes() {
 
     // A drop-torn-tail token is not accepted here.
     let (rc, v) = case.json(&[
+        "ledger",
         "repair",
+        "--pass",
         "p.toml",
         "--restore-final-newline",
         "--token",
@@ -149,7 +165,9 @@ fn a_counted_last_line_gets_its_line_end_back_and_nothing_else_changes() {
     assert_eq!(rc, 1, "{v}");
 
     let (rc, done) = case.json(&[
+        "ledger",
         "repair",
+        "--pass",
         "p.toml",
         "--restore-final-newline",
         "--token",
@@ -158,7 +176,7 @@ fn a_counted_last_line_gets_its_line_end_back_and_nothing_else_changes() {
     assert_eq!(rc, 0, "{done}");
     assert_eq!(done["result"], "repaired");
     assert_eq!(fs::read(case.ledger()).expect("ledger"), whole);
-    let (rc, v) = case.json(&["status", "p.toml"]);
+    let (rc, v) = case.json(&["status", "--pass", "p.toml"]);
     assert_eq!(rc, 0, "{v}");
     case.spend();
 
@@ -182,7 +200,9 @@ fn a_stale_token_is_refused() {
     bytes.push(b'\n');
     fs::write(case.ledger(), &bytes).expect("write");
     let (rc, v) = case.json(&[
+        "ledger",
         "repair",
+        "--pass",
         "p.toml",
         "--restore-final-newline",
         "--token",
@@ -254,10 +274,12 @@ fn no_witness_a_cut_line_and_a_damaged_chain_are_refused() {
 #[test]
 fn one_repair_flag_is_required_and_they_do_not_mix() {
     let case = Case::new();
-    let (rc, _) = case.json(&["repair", "p.toml", "--preview"]);
+    let (rc, _) = case.json(&["ledger", "repair", "--pass", "p.toml", "--preview"]);
     assert_eq!(rc, 1);
     let (rc, _) = case.json(&[
+        "ledger",
         "repair",
+        "--pass",
         "p.toml",
         "--preview",
         "--drop-torn-tail",

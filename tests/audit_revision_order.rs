@@ -137,7 +137,7 @@ impl Env {
     }
 
     /// Write `text` as `name`, sign it with `key`, and record the signature
-    /// with `verify-approval --archive` against `trust`. Returns the digest.
+    /// with `pass verify --archive` against `trust`. Returns the digest.
     fn sign(&self, name: &str, text: &str, key: &str, trust: &str) -> String {
         self.write(name, text);
         let signature = format!("{name}.sig");
@@ -154,7 +154,9 @@ impl Env {
         ]);
         let reply = self.json(
             &[
-                "verify-approval",
+                "pass",
+                "verify",
+                "--pass",
                 name,
                 "--signature",
                 &signature,
@@ -204,11 +206,14 @@ impl Env {
 
     /// Both audits, with the owner's trusted signers and principal.
     fn audits(&self, code: i32) -> [Value; 2] {
-        ["audit-receipts", "audit-charges"].map(|command| {
+        ["audit receipts", "audit charges"].map(|command| {
             self.json(
                 &[
-                    command,
+                    "audit",
+                    &command["audit ".len()..],
+                    "--pass",
                     "p.toml",
+                    "--archive",
                     "arch",
                     "--allowed-signers",
                     "trust",
@@ -223,8 +228,11 @@ impl Env {
     fn audit_text(&self, command: &str) -> String {
         let (code, out) = self.run(
             &[
-                command,
+                "audit",
+                &command["audit ".len()..],
+                "--pass",
                 "p.toml",
+                "--archive",
                 "arch",
                 "--allowed-signers",
                 "trust",
@@ -338,7 +346,7 @@ fn a_revision_used_again_after_a_later_one_is_a_gap_that_names_both() {
         // Both revisions verified: the gap is about their order alone.
         assert_eq!(audit["revisions"]["unverified"], 0, "{audit}");
     }
-    let text = env.audit_text("audit-receipts");
+    let text = env.audit_text("audit receipts");
     assert!(
         text.contains(&format!(
             "{a} 2 line(s). Sequences [3, 4]. Used again after {b}, first used at sequence 2"
@@ -380,7 +388,7 @@ fn work_after_a_signed_revocation_is_a_gap_until_the_owner_signs_again() {
     for audit in env.audits(2) {
         check(&audit, json!([2, 3]));
     }
-    let text = env.audit_text("audit-charges");
+    let text = env.audit_text("audit charges");
     assert!(
         text.contains(&format!(
             "Revoked by {revocation}, archived at 2026-11-20T09:30:00Z"
@@ -431,7 +439,10 @@ fn an_older_record_is_ordered_by_its_file_time() {
     // A version 3 record must say when; a version 2 record must not.
     record["version"] = json!(3);
     fs::write(&path, format!("{record}\n")).expect("damaged record");
-    let damaged = env.json(&["audit-receipts", "p.toml", "arch"], 2);
+    let damaged = env.json(
+        &["audit", "receipts", "--pass", "p.toml", "--archive", "arch"],
+        2,
+    );
     let warnings = damaged["warnings"].to_string();
     assert!(warnings.contains("needs `archived_at`"), "{damaged}");
     assert!(

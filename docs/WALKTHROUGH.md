@@ -14,7 +14,7 @@
 >    `valid_until` after now. In the amended pass, keep `valid_until` earlier
 >    than in the first pass, as the page narrows it.
 > 3. Leave out `--rehearsal` from the three `caller.py run` commands.
-> 4. The digests change with the window. In the `retrieve` command, use the
+> 4. The digests change with the window. In the `archive get` command, use the
 >    digest that `pin` printed for the first pass. The output blocks on this
 >    page then no longer match: they show the rehearsal dates and digests.
 
@@ -81,7 +81,7 @@ hallpass init engagement.pass.toml
 ```
 
 ```text
-Wrote engagement.pass.toml (mode 0600). It approves nothing: fill it in from the owner's written approval, then run `hallpass check engagement.pass.toml`.
+Wrote engagement.pass.toml (mode 0600). It approves nothing: fill it in from the owner's written approval, then run `hallpass check --pass engagement.pass.toml`.
 ```
 
 The template has two commented lines for owners who put conditions on every
@@ -121,7 +121,7 @@ names = ["app.example.org"]
 requests = 5
 bytes = 100
 PASS
-hallpass check engagement.pass.toml
+hallpass check --pass engagement.pass.toml
 ```
 
 ```text
@@ -149,7 +149,7 @@ python3 "$caller" pin shift.jsonl engagement.pass.toml approval-archive
 pinned web-2026-11 sha256:87d2830137b2c9dc893dfeda671aaff3bd71e3999c07cd33fc80a63ce3f6faf0
 ```
 
-`pin` runs `hallpass archive`, checks that the file did not change while it
+`pin` runs `hallpass pass archive`, checks that the file did not change while it
 was archived, and appends a `pin` record to the journal `shift.jsonl`. Every
 later unit sends this digest with `--digest`. If the pass changes, hallpass
 refuses the unit. The archive keeps the reviewed text for later audits:
@@ -160,8 +160,8 @@ refuses the unit. The archive keeps the reviewed text for later audits:
 A preview shows what would fit. It records nothing and reserves nothing.
 
 ```sh
-hallpass spend --dry-run --charge requests=1 --charge bytes=24 \
-    --to 192.0.2.10:443/tcp@app.example.org -- engagement.pass.toml
+hallpass spend --pass engagement.pass.toml --dry-run --charge requests=1 --charge bytes=24 \
+    --to 192.0.2.10:443/tcp@app.example.org
 ```
 
 ```text
@@ -275,10 +275,10 @@ Retrieve the bytes of the first pin from the archive and compare them with
 the new pass:
 
 ```sh
-hallpass --format text retrieve approval-archive \
+hallpass --format text archive get --archive approval-archive \
     sha256:87d2830137b2c9dc893dfeda671aaff3bd71e3999c07cd33fc80a63ce3f6faf0 > reviewed-1.toml
-hallpass diff --containment --at 2026-11-20T09:00:00Z reviewed-1.toml engagement.pass.toml
-hallpass status engagement.pass.toml
+hallpass pass diff --containment --at 2026-11-20T09:00:00Z --pass engagement.pass.toml --against reviewed-1.toml
+hallpass status --pass engagement.pass.toml
 ```
 
 ```text
@@ -334,7 +334,7 @@ shift-1/unit-3: debit seq 2 verified, unit sent, completion recorded
 ## 8. Hand off the shift
 
 The handoff puts each caller reference beside the ledger. It runs
-`hallpass reconcile` with a manifest built from the journal's intents, and
+`hallpass audit manifest` with a manifest built from the journal's intents, and
 counts the other debits on the ledger without judging them. It exits 0 when
 nothing needs attention and 2 when something does.
 
@@ -355,7 +355,7 @@ Each line rests on different records:
 
 | Line | Substantiated by | Where |
 |---|---|---|
-| A refusal (`shift-1/unit-2`) | The journal's `spend` record with `"outcome": "refused"` and its code. hallpass records nothing for a refusal, so `reconcile` reports the reference `absent`. | `shift.jsonl` |
+| A refusal (`shift-1/unit-2`) | The journal's `spend` record with `"outcome": "refused"` and its code. hallpass records nothing for a refusal, so `audit manifest` reports the reference `absent`. | `shift.jsonl` |
 | Each debit (`debit seq 1`, `debit seq 2`) | The ledger entry whose receipt holds the reference, the pinned digest, the charges and the checked target. | `engagement.pass.toml.ledger`, `approval-archive` |
 | Each completed callback (`sent`) | The journal's `callback-start` and `callback-done` records. A record kept by the target, here `outbox.jsonl`, can confirm it. hallpass cannot. | `shift.jsonl`, the target's own records |
 
@@ -363,8 +363,8 @@ Look up one debit by its reference, and replay every recorded target against
 the archived revision it was spent under:
 
 ```sh
-hallpass receipt engagement.pass.toml --caller-ref shift-1/unit-3
-hallpass audit-receipts engagement.pass.toml approval-archive || echo "exit $?"
+hallpass ledger receipt --pass engagement.pass.toml --caller-ref shift-1/unit-3
+hallpass audit receipts --pass engagement.pass.toml --archive approval-archive || echo "exit $?"
 ```
 
 ```text
@@ -375,7 +375,7 @@ corroborated 2
   #1 target 1 at 2026-11-20T09:00:00Z 192.0.2.10:443/tcp name app.example.org: recorded label web matches the archived revision, which no verified signature approved
   #2 target 1 at 2026-11-20T09:00:00Z 192.0.2.10:443/tcp name app.example.org: recorded label web matches the archived revision, which no verified signature approved
 mismatches 0
-Gap approval-unverified 2: decided under a revision that no verified signature approved in this archive; if the owner signed it, record the signature with verify-approval --archive. Sequences [1, 2]
+Gap approval-unverified 2: decided under a revision that no verified signature approved in this archive; if the owner signed it, record the signature with pass verify --archive. Sequences [1, 2]
   sha256:87d2830137b2c9dc893dfeda671aaff3bd71e3999c07cd33fc80a63ce3f6faf0 1 line(s). Sequences [1]
   sha256:27c3a869c61aab46b652d0b378fb969c1834c23e6d4798947ec1941ef64a3bdb 1 line(s). Sequences [2]
 Gap test-clock-entry 2: the line was recorded under a test clock (HALLPASS_UNSAFE_TEST_CLOCK), so it is a rehearsal and its time is not the real time; record live work with a release build, in a ledger of its own. Sequences [1, 2]
@@ -391,10 +391,10 @@ build wrote every line under the test clock, so each line carries
 `"test_clock":true` in the hash chain, `receipt` marks it `TEST CLOCK`, and
 the audit reports it as `test-clock-entry`. A rehearsal ledger is never
 `complete`. Second, this rehearsal archived each revision
-with `pin`, which runs `hallpass archive`, and the owner's emails carry no
+with `pin`, which runs `hallpass pass archive`, and the owner's emails carry no
 signature. So nothing in the archive shows that the owner approved those exact
 bytes, and the audit names both digests. On a live engagement, have the owner
-sign each revision and archive it with `verify-approval --archive`
+sign each revision and archive it with `pass verify --archive`
 ([Signing and verifying an approval](INTEGRATING.md#signing-and-verifying-an-approval)),
 and run the audit with `--allowed-signers`, your own trusted signers file,
 and `--principal` with the owner's principal, so that it verifies each
@@ -446,7 +446,7 @@ When the disk fills up during a spend, hallpass cuts the ledger back to how
 it was and replies `ledger-append-failed` with `recording` set to
 `not-recorded`: nothing was debited, and the unit can run again once there
 is space. A ledger left with a last line cut short (`ledger-corrupt` with
-`last_line` true) is repaired with `hallpass repair --drop-torn-tail`,
+`last_line` true) is repaired with `hallpass ledger repair --drop-torn-tail`,
 never by hand: [Recover from a failed write](EVIDENCE.md#recover-from-a-failed-write).
 
 Hand over the journal, the outbox, the pass with its ledger, the archive and
@@ -471,8 +471,8 @@ account that reads it:
 cd "$work"
 mkdir copy
 cp engagement.pass.toml engagement.pass.toml.ledger copy/
-(cd copy && XDG_STATE_HOME="$work/colleague-state" hallpass status engagement.pass.toml | tail -n 1)
-hallpass status engagement.pass.toml | tail -n 1
+(cd copy && XDG_STATE_HOME="$work/colleague-state" hallpass status --pass engagement.pass.toml | tail -n 1)
+hallpass status --pass engagement.pass.toml | tail -n 1
 rm -r copy
 ```
 
@@ -502,7 +502,7 @@ is refused: its witness remembers two ledger lines, and hallpass
 will not count from zero:
 
 ```sh
-if hallpass --verbose status engagement.pass.toml >refusal.txt 2>&1; then echo "still spendable"; else echo "refused, exit $?"; fi
+if hallpass --verbose status --pass engagement.pass.toml >refusal.txt 2>&1; then echo "still spendable"; else echo "refused, exit $?"; fi
 grep -o -e 'the ledger [^ ]* for pass `[^`]*` is missing' -e 'says its last logical ledger sequence was [0-9]* (spent: [^)]*)' -e 'hallpass will not count from zero\.' refusal.txt
 ```
 
@@ -513,7 +513,7 @@ says its last logical ledger sequence was 2 (spent: bytes 48, requests 2)
 hallpass will not count from zero.
 ```
 
-Leave it like that. The full message (`--verbose` prints it) also offers `hallpass adopt` for a
+Leave it like that. The full message (`--verbose` prints it) also offers `hallpass ledger adopt` for a
 ledger that is "really lost", and says that a ledger moved to another
 account on purpose must not be adopted there. This ledger is not lost, it
 moved. An
@@ -547,9 +547,9 @@ conditions). The adoption keeps every line and carries nothing, and it
 records the reason in the ledger:
 
 ```sh
-hallpass adopt engagement.pass.toml --preview 2>/dev/null | sed 's/Token: .*/Token: TOKEN/'
-token=$(hallpass --format json adopt engagement.pass.toml --preview 2>/dev/null | python3 -c 'import json, sys; print(json.load(sys.stdin)["token"])')
-hallpass adopt engagement.pass.toml --reason "pass moved to the colleague's account" --token "$token" 2>/dev/null
+hallpass ledger adopt --pass engagement.pass.toml --preview 2>/dev/null | sed 's/Token: .*/Token: TOKEN/'
+token=$(hallpass --format json ledger adopt --pass engagement.pass.toml --preview 2>/dev/null | python3 -c 'import json, sys; print(json.load(sys.stdin)["token"])')
+hallpass ledger adopt --pass engagement.pass.toml --reason "pass moved to the colleague's account" --token "$token" 2>/dev/null
 ```
 
 ```text
@@ -565,7 +565,7 @@ ADOPTED: engagement.pass.toml.ledger for pass web-2026-11 (the ledger had no wit
 ```
 
 The colleague now spends from the same count, and the adoption is entry 3
-in the ledger: `hallpass ledger` and the audits show the arrival. The
+in the ledger: `hallpass ledger show` and the audits show the arrival. The
 refused unit was never journaled, so it runs now with its own reference:
 
 ```sh

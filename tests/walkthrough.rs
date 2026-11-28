@@ -176,7 +176,14 @@ fn the_walkthrough_runs_as_written() {
         .join("colleague-state");
     let home = dir.path().join("home");
     let ledger = Command::new(BIN)
-        .args(["--format", "json", "ledger", "engagement.pass.toml"])
+        .args([
+            "--format",
+            "json",
+            "ledger",
+            "show",
+            "--pass",
+            "engagement.pass.toml",
+        ])
         .current_dir(work)
         .env("HOME", &home)
         .env("XDG_STATE_HOME", &state)

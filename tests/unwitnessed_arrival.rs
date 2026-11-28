@@ -120,7 +120,7 @@ impl Site {
     }
 
     fn spend(&self, extra: &[&str]) -> (i32, Value) {
-        let mut args = vec!["spend", "p.toml", "calls", "--to", TO];
+        let mut args = vec!["spend", "--pass", "p.toml", "calls", "--to", TO];
         args.extend_from_slice(extra);
         self.json(&args)
     }
@@ -159,6 +159,7 @@ fn copy_of_an_old_backup(root: &Path) -> Site {
 }
 
 #[test]
+#[allow(clippy::too_many_lines)]
 fn a_copied_old_backup_is_refused_until_it_is_adopted() {
     let root = tempfile::tempdir().expect("tempdir");
     let b = copy_of_an_old_backup(root.path());
@@ -188,38 +189,45 @@ fn a_copied_old_backup_is_refused_until_it_is_adopted() {
 
     // The preflights agree with spend.
     for args in [
-        &["permits", "p.toml", "--to", TO][..],
-        &["capacity", "p.toml", "calls"],
+        &["permits", "--pass", "p.toml", "--to", TO][..],
+        &["pass", "capacity", "--pass", "p.toml", "calls"],
     ] {
         let (rc, reply) = b.json(args);
         assert_eq!(rc, 1, "{args:?}: {reply}");
         assert_unwitnessed(&reply, args[0]);
         // A command that only reads never names adopt.
         let message = reply["error"]["message"].as_str().expect("message");
-        assert!(!message.contains("hallpass adopt"), "{message}");
+        assert!(!message.contains("hallpass ledger adopt"), "{message}");
         assert!(message.contains("hallpass doctor"), "{message}");
     }
 
     // status answers, and says that spends are refused.
-    let (rc, reply) = b.json(&["status", "p.toml"]);
+    let (rc, reply) = b.json(&["status", "--pass", "p.toml"]);
     assert_eq!(rc, 0, "{reply}");
     assert_eq!(reply["ledger"]["witness"], "missing", "{reply}");
     let warning = reply["warnings"][0].as_str().expect("warning");
     assert!(warning.contains("ledger-unwitnessed"), "{warning}");
-    let (_, stdout, _) = b.text(&["status", "p.toml"]);
+    let (_, stdout, _) = b.text(&["status", "--pass", "p.toml"]);
     assert!(
         stdout.contains("NO WITNESS here, so spends are refused"),
         "{stdout}"
     );
 
     // doctor blocks with the adoption preview as its step.
-    let (rc, reply) = b.json(&["doctor", "p.toml"]);
+    let (rc, reply) = b.json(&["doctor", "--pass", "p.toml"]);
     assert_eq!(rc, 2, "{reply}");
     assert_eq!(reply["result"], "blocked", "{reply}");
     assert_eq!(reply["problem"], "ledger-unwitnessed", "{reply}");
     assert_eq!(
         reply["next"],
-        json!(["hallpass", "adopt", "p.toml", "--preview"])
+        json!([
+            "hallpass",
+            "ledger",
+            "adopt",
+            "--pass",
+            "p.toml",
+            "--preview"
+        ])
     );
     let step = reply["next_step"].as_str().expect("step");
     assert!(step.contains("two budgets"), "{step}");
@@ -230,13 +238,15 @@ fn a_copied_old_backup_is_refused_until_it_is_adopted() {
     assert!(!b.witness().exists(), "doctor recorded a witness");
 
     // The adoption records the arrival as a line; then spends go on.
-    let (rc, preview) = b.json(&["adopt", "p.toml", "--preview"]);
+    let (rc, preview) = b.json(&["ledger", "adopt", "--pass", "p.toml", "--preview"]);
     assert_eq!(rc, 0, "{preview}");
     assert_eq!(preview["case"], "no-witness", "{preview}");
     assert_eq!(preview["carried"], json!({}), "{preview}");
     let token = preview["token"].as_str().expect("token").to_owned();
     let (rc, adopted) = b.json(&[
+        "ledger",
         "adopt",
+        "--pass",
         "p.toml",
         "--reason",
         "checked out on the CI runner",
@@ -245,7 +255,7 @@ fn a_copied_old_backup_is_refused_until_it_is_adopted() {
     ]);
     assert_eq!(rc, 0, "{adopted}");
     assert_eq!(adopted["seq"], 4, "{adopted}");
-    let (rc, ledger) = b.json(&["ledger", "p.toml"]);
+    let (rc, ledger) = b.json(&["ledger", "show", "--pass", "p.toml"]);
     assert_eq!(rc, 0, "{ledger}");
     let adoptions = ledger["adoptions"].as_array().expect("adoptions");
     assert_eq!(adoptions.len(), 1, "{ledger}");
@@ -253,12 +263,19 @@ fn a_copied_old_backup_is_refused_until_it_is_adopted() {
     assert_eq!(adoptions[0]["reason"], "checked out on the CI runner");
     assert_eq!(adoptions[0]["carried"], json!({}));
     assert_eq!(ledger["witness"], "matches", "{ledger}");
-    let (_, stdout, _) = b.text(&["receipt", "p.toml", "--caller-ref", "r/1"]);
+    let (_, stdout, _) = b.text(&[
+        "ledger",
+        "receipt",
+        "--pass",
+        "p.toml",
+        "--caller-ref",
+        "r/1",
+    ]);
     assert!(stdout.contains("Adoptions 1."), "{stdout}");
 
     let (rc, reply) = b.guarded("r/6");
     assert_eq!((rc, &reply["seq"]), (0, &json!(5)), "{reply}");
-    let (rc, reply) = b.json(&["doctor", "p.toml"]);
+    let (rc, reply) = b.json(&["doctor", "--pass", "p.toml"]);
     assert_eq!((rc, &reply["result"]), (0, &json!("healthy")), "{reply}");
 }
 
@@ -267,12 +284,20 @@ fn the_default_texts_are_short_and_keep_the_stop_conditions() {
     let root = tempfile::tempdir().expect("tempdir");
     let b = copy_of_an_old_backup(root.path());
     for args in [
-        &["spend", "p.toml", "calls", "--to", TO][..],
-        &["spend", "p.toml", "calls", "--to", TO, "--dry-run"],
-        &["permits", "p.toml", "--to", TO],
-        &["capacity", "p.toml", "calls"],
-        &["doctor", "p.toml"],
-        &["adopt", "p.toml", "--preview"],
+        &["spend", "--pass", "p.toml", "calls", "--to", TO][..],
+        &[
+            "spend",
+            "--pass",
+            "p.toml",
+            "calls",
+            "--to",
+            TO,
+            "--dry-run",
+        ],
+        &["permits", "--pass", "p.toml", "--to", TO],
+        &["pass", "capacity", "--pass", "p.toml", "calls"],
+        &["doctor", "--pass", "p.toml"],
+        &["ledger", "adopt", "--pass", "p.toml", "--preview"],
     ] {
         let (_, stdout, stderr) = b.text(args);
         let all = format!("{stdout}{stderr}");
@@ -310,7 +335,7 @@ fn an_adoption_preview_prints_at_most_three_warning_sentences() {
         assert_eq!(a.guarded(&format!("r/{i}")).0, 0);
     }
     fs::remove_file(a.ledger()).expect("lose the ledger");
-    let (rc, stdout, stderr) = a.text(&["adopt", "p.toml", "--preview"]);
+    let (rc, stdout, stderr) = a.text(&["ledger", "adopt", "--pass", "p.toml", "--preview"]);
     assert_eq!(rc, 0, "{stdout}{stderr}");
     assert!(
         stdout.starts_with("ADOPTION PREVIEW: ledger-missing"),
@@ -336,18 +361,24 @@ fn an_adoption_preview_prints_at_most_three_warning_sentences() {
     );
 
     // --verbose and JSON keep every word.
-    let (_, _, verbose) = a.text(&["--verbose", "adopt", "p.toml", "--preview"]);
+    let (_, _, verbose) = a.text(&[
+        "--verbose",
+        "ledger",
+        "adopt",
+        "--pass",
+        "p.toml",
+        "--preview",
+    ]);
     assert!(verbose.len() > stderr.len(), "{verbose}");
     assert!(
         verbose.contains("Compare them with your run records"),
         "{verbose}"
     );
-    let (_, reply) = a.json(&["adopt", "p.toml", "--preview"]);
+    let (_, reply) = a.json(&["ledger", "adopt", "--pass", "p.toml", "--preview"]);
     let all = reply["warnings"].as_array().expect("warnings");
     assert!(
-        all.iter().any(|w| w
-            .as_str()
-            .is_some_and(|w| w.contains("reconcile-references"))),
+        all.iter()
+            .any(|w| w.as_str().is_some_and(|w| w.contains("ledger references"))),
         "{reply}"
     );
 }
@@ -370,13 +401,13 @@ fn a_ledger_with_no_entries_still_starts_a_witness() {
     )
     .expect("header");
     fs::set_permissions(header.ledger(), fs::Permissions::from_mode(0o600)).expect("chmod");
-    let (rc, reply) = header.json(&["permits", "p.toml", "--to", TO]);
+    let (rc, reply) = header.json(&["permits", "--pass", "p.toml", "--to", TO]);
     assert_eq!(rc, 0, "{reply}");
     let (rc, reply) = header.spend(&[]);
     assert_eq!(rc, 0, "{reply}");
     assert_eq!(reply["seq"], 1, "{reply}");
     assert!(header.witness().is_file());
-    let (rc, reply) = header.json(&["doctor", "p.toml"]);
+    let (rc, reply) = header.json(&["doctor", "--pass", "p.toml"]);
     assert_eq!((rc, &reply["result"]), (0, &json!("healthy")), "{reply}");
 }
 

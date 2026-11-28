@@ -66,8 +66,9 @@ fn oversized_n_states_the_real_bound() {
         WEB,
         "--n",
         "18446744073709551616",
-        "--",
+        "--pass",
         pass,
+        "--",
         "requests",
     ]);
     assert_ne!(code, Some(0));
@@ -89,7 +90,7 @@ fn oversized_charge_states_the_real_bound() {
         WEB,
         "--charge",
         "requests=18446744073709551616",
-        "--",
+        "--pass",
         pass,
     ]);
     assert_ne!(code, Some(0));
@@ -104,7 +105,7 @@ fn repeated_format_is_a_usage_error() {
     let pass = f.pass.to_str().expect("utf-8 path");
     for args in [
         vec![
-            "--format", "json", "--format", "text", "permits", "--to", WEB, "--", pass,
+            "--format", "json", "--format", "text", "permits", "--to", WEB, "--pass", pass,
         ],
         vec![
             "--format=json",
@@ -113,7 +114,7 @@ fn repeated_format_is_a_usage_error() {
             "permits",
             "--to",
             WEB,
-            "--",
+            "--pass",
             pass,
         ],
     ] {
@@ -132,7 +133,7 @@ fn repeated_format_is_a_usage_error() {
 fn repeated_json_is_a_usage_error() {
     let f = Fixture::new();
     let pass = f.pass.to_str().expect("utf-8 path");
-    let (code, reply) = f.json(&["--json", "--json", "permits", "--to", WEB, "--", pass]);
+    let (code, reply) = f.json(&["--json", "--json", "permits", "--to", WEB, "--pass", pass]);
     assert_ne!(code, Some(0));
     assert_eq!(reply["error"]["code"], "usage");
     let message = reply["error"]["message"].as_str().expect("message");
@@ -146,7 +147,7 @@ fn repeated_json_is_a_usage_error() {
 fn environment_format_with_one_flag_is_allowed() {
     let f = Fixture::new();
     let pass = f.pass.to_str().expect("utf-8 path");
-    let tail = ["permits", "--to", WEB, "--", pass];
+    let tail = ["permits", "--to", WEB, "--pass", pass];
 
     // The flag overrides the variable: text output, not JSON.
     let mut args = vec!["--format", "text"];

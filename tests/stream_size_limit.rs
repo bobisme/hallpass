@@ -93,8 +93,9 @@ fn a_reply_past_the_size_limit_exits_1_and_says_the_debit_is_recorded() {
             "--caller-ref",
             "r-1",
             "--require-new-ref",
-            "--",
+            "--pass",
             &pass,
+            "--",
             "requests",
         ])
         .env("OUT", &out)
@@ -108,7 +109,7 @@ fn a_reply_past_the_size_limit_exits_1_and_says_the_debit_is_recorded() {
     assert!(stderr.contains("the debit IS recorded"), "{stderr}");
     assert_eq!(fs::metadata(&out).expect("meta").len(), 3000);
     let found = Command::new(BIN)
-        .args(["receipt", &pass, "--caller-ref", "r-1"])
+        .args(["ledger", "receipt", "--pass", &pass, "--caller-ref", "r-1"])
         .env("XDG_STATE_HOME", dir.path().join("state"))
         .output()
         .expect("receipt");
@@ -119,7 +120,10 @@ fn a_reply_past_the_size_limit_exits_1_and_says_the_debit_is_recorded() {
 fn messages_past_the_size_limit_do_not_kill_the_process() {
     let (dir, _pass) = setup();
     let missing = dir.path().join("none.toml");
-    let (code, _out, err) = run(dir.path(), &["check", missing.to_str().expect("utf8")]);
+    let (code, _out, err) = run(
+        dir.path(),
+        &["check", "--pass", missing.to_str().expect("utf8")],
+    );
     assert_eq!(code, Some(1), "killed by a signal? {err}");
     assert_eq!(err.len(), 3000, "nothing may be appended past the limit");
 }

@@ -38,7 +38,9 @@ impl Fixture {
 
     fn command(&self, name: &str) -> Command {
         let mut cmd = Command::new(env!("CARGO_BIN_EXE_hallpass"));
-        cmd.args(["--format", "json", name])
+        cmd.args(["--format", "json"])
+            .args(name.split(' '))
+            .arg("--pass")
             .arg(&self.pass)
             .env("HALLPASS_UNSAFE_TEST_CLOCK", NOW)
             .env("XDG_STATE_HOME", self.dir.path().join("state"));
@@ -218,7 +220,7 @@ fn unknown_references_are_refused_without_an_anchor_until_adopted() {
     }
 
     reply(
-        &f.command("adopt")
+        &f.command("ledger adopt")
             .args(["--reason", "accept imported accounting"])
             .output()
             .expect("adopt"),

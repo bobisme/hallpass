@@ -71,7 +71,7 @@ impl Fixture {
 
     fn run_raw(&self, command: &str, args: &[&str]) -> (i32, String, Value) {
         let out = Command::new(env!("CARGO_BIN_EXE_hallpass"))
-            .args(["--format", "json", command])
+            .args(["--format", "json", command, "--pass"])
             .arg(&self.pass)
             .args(args)
             .env("HALLPASS_UNSAFE_TEST_CLOCK", NOW)
@@ -93,7 +93,7 @@ impl Fixture {
 
     fn text(&self, command: &str) -> (i32, String) {
         let out = Command::new(env!("CARGO_BIN_EXE_hallpass"))
-            .args([command])
+            .args([command, "--pass"])
             .arg(&self.pass)
             .env("HALLPASS_UNSAFE_TEST_CLOCK", NOW)
             .env("XDG_STATE_HOME", self.dir.path().join("state"))

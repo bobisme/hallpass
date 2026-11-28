@@ -68,7 +68,10 @@ impl Env {
     }
 
     fn spend(&self, clock: Option<&str>) -> (i32, Value, String) {
-        self.run(&["spend", "p.toml", "requests", "--to", TARGET], clock)
+        self.run(
+            &["spend", "--pass", "p.toml", "requests", "--to", TARGET],
+            clock,
+        )
     }
 }
 
@@ -92,9 +95,19 @@ fn a_rehearsal_ledger_on_the_real_clock_is_refused_by_every_preflight() {
     assert_eq!(code, 1);
     assert_eq!(code_of(&spend), "ledger-clock-mix");
     for args in [
-        vec!["spend", "--dry-run", "p.toml", "requests", "--to", TARGET],
-        vec!["permits", "p.toml", "--to", TARGET],
-        vec!["capacity", "p.toml", "requests", "--to", TARGET],
+        vec![
+            "spend",
+            "--dry-run",
+            "--pass",
+            "p.toml",
+            "requests",
+            "--to",
+            TARGET,
+        ],
+        vec!["permits", "--pass", "p.toml", "--to", TARGET],
+        vec![
+            "pass", "capacity", "--pass", "p.toml", "requests", "--to", TARGET,
+        ],
     ] {
         let (code, v, text) = env.run(&args, None);
         assert_eq!(code, 1, "{args:?}: {text}");
@@ -110,9 +123,19 @@ fn a_live_ledger_under_the_test_clock_is_refused_by_every_preflight() {
     assert_eq!(env.spend(None).0, 0, "the live spend");
     let clock = rehearsal_clock();
     for args in [
-        vec!["spend", "--dry-run", "p.toml", "requests", "--to", TARGET],
-        vec!["permits", "p.toml", "--to", TARGET],
-        vec!["capacity", "p.toml", "requests", "--to", TARGET],
+        vec![
+            "spend",
+            "--dry-run",
+            "--pass",
+            "p.toml",
+            "requests",
+            "--to",
+            TARGET,
+        ],
+        vec!["permits", "--pass", "p.toml", "--to", TARGET],
+        vec![
+            "pass", "capacity", "--pass", "p.toml", "requests", "--to", TARGET,
+        ],
     ] {
         let (code, v, text) = env.run(&args, Some(&clock));
         assert_eq!(code, 1, "{args:?}: {text}");
@@ -125,7 +148,7 @@ fn status_warns_and_names_doctor_but_keeps_its_exit_code() {
     let env = Env::new();
     let clock = rehearsal_clock();
     assert_eq!(env.spend(Some(&clock)).0, 0);
-    let (code, v, _) = env.run(&["status", "p.toml"], None);
+    let (code, v, _) = env.run(&["status", "--pass", "p.toml"], None);
     assert_eq!(code, 0);
     let warnings = v["warnings"].as_array().expect("warnings");
     let warning = warnings
@@ -133,7 +156,10 @@ fn status_warns_and_names_doctor_but_keeps_its_exit_code() {
         .filter_map(Value::as_str)
         .find(|w| w.contains("ledger-clock-mix"))
         .unwrap_or_else(|| panic!("no clock-mix warning in {warnings:?}"));
-    assert!(warning.contains("hallpass doctor \"p.toml\""), "{warning}");
+    assert!(
+        warning.contains("hallpass doctor --pass \"p.toml\""),
+        "{warning}"
+    );
     assert!(warning.len() <= 600, "{warning}");
 }
 
@@ -143,22 +169,27 @@ fn matching_clocks_stay_quiet_and_answer_as_before() {
     let clock = rehearsal_clock();
     assert_eq!(env.spend(Some(&clock)).0, 0);
     // Same kind of clock as the ledger: the reads work.
-    let (code, v, _) = env.run(&["permits", "p.toml", "--to", TARGET], Some(&clock));
-    assert_eq!(code, 0, "{v}");
     let (code, v, _) = env.run(
-        &["capacity", "p.toml", "requests", "--to", TARGET],
+        &["permits", "--pass", "p.toml", "--to", TARGET],
         Some(&clock),
     );
     assert_eq!(code, 0, "{v}");
-    let (_, v, _) = env.run(&["status", "p.toml"], Some(&clock));
+    let (code, v, _) = env.run(
+        &[
+            "pass", "capacity", "--pass", "p.toml", "requests", "--to", TARGET,
+        ],
+        Some(&clock),
+    );
+    assert_eq!(code, 0, "{v}");
+    let (_, v, _) = env.run(&["status", "--pass", "p.toml"], Some(&clock));
     assert!(
         !v["warnings"].to_string().contains("ledger-clock-mix"),
         "{v}"
     );
     // A fresh pass with no ledger is not a mix.
     let fresh = Env::new();
-    let (code, _, _) = fresh.run(&["permits", "p.toml", "--to", TARGET], None);
+    let (code, _, _) = fresh.run(&["permits", "--pass", "p.toml", "--to", TARGET], None);
     assert_eq!(code, 0);
-    let (_, v, _) = fresh.run(&["status", "p.toml"], None);
+    let (_, v, _) = fresh.run(&["status", "--pass", "p.toml"], None);
     assert!(!v["warnings"].to_string().contains("ledger-clock-mix"));
 }

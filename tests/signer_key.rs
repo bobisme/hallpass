@@ -3,10 +3,10 @@
 //!
 //! bn-2xsn: a trusted signers line `*@example.org <intern key>` let the
 //! intern's signature verify as owner@example.org, and no reply or record
-//! named the key, so an auditor could not tell. Now `verify-approval` and
+//! named the key, so an auditor could not tell. Now `pass verify` and
 //! the audits report the key's fingerprint from ssh-keygen, the archive's
 //! record keeps it (version 2), and a key that the file holds for the
-//! principal only on a pattern line is a warning in `verify-approval` and a
+//! principal only on a pattern line is a warning in `pass verify` and a
 //! `signer-matched-by-pattern` gap in the audits, unless
 //! `--allow-pattern-principals` accepts it.
 //!
@@ -28,7 +28,7 @@ const NOW: &str = "2026-11-20T09:00:00Z";
 const OWNER: &str = "owner@example.org";
 const INTERN: &str = "intern@example.org";
 const WEB: &str = "192.0.2.10:443/tcp@app.example.com";
-const AUDITS: [&str; 2] = ["audit-receipts", "audit-charges"];
+const AUDITS: [&str; 2] = ["audit receipts", "audit charges"];
 const NS: &str = "hallpass-approval-v1";
 
 fn pass() -> String {
@@ -154,7 +154,9 @@ impl Env {
     fn verify_args<'a>(principal: &'a str, extra: &[&'a str]) -> Vec<&'a str> {
         [
             &[
-                "verify-approval",
+                "pass",
+                "verify",
+                "--pass",
                 "p.toml",
                 "--signature",
                 "p.toml.sig",
@@ -182,8 +184,11 @@ impl Env {
 fn audit_args<'a>(command: &'a str, extra: &[&'a str]) -> Vec<&'a str> {
     [
         &[
-            command,
+            "audit",
+            &command["audit ".len()..],
+            "--pass",
             "p.toml",
+            "--archive",
             "arch",
             "--allowed-signers",
             "signers",
@@ -425,7 +430,7 @@ fn older_records_read_and_a_forged_key_is_rejected() {
     assert_eq!(env.record(&digest)["version"], 1);
     assert_eq!(env.record(&digest).get("key"), None);
 
-    // verify-approval keeps the older record of the same signature, and
+    // pass verify keeps the older record of the same signature, and
     // says nothing about it.
     let again = env.json(&Env::verify_args(OWNER, &["--archive", "arch"]), 0);
     assert_eq!(again["key"], owner_key.as_str(), "{again}");
@@ -433,12 +438,15 @@ fn older_records_read_and_a_forged_key_is_rejected() {
     assert_eq!(again["warnings"], json!([]));
 
     env.spend();
-    let audit = env.json(&audit_args("audit-receipts", &[]), 0);
+    let audit = env.json(&audit_args("audit receipts", &[]), 0);
     assert_eq!(audit["result"], "complete", "{audit}");
     let row = &audit["revisions"]["details"][0];
     assert_eq!(row["approval"]["key"], Value::Null);
     assert_eq!(row["signer_key"], owner_key.as_str());
-    let (text, _) = env.text(&["audit-receipts", "p.toml", "arch"], 2);
+    let (text, _) = env.text(
+        &["audit", "receipts", "--pass", "p.toml", "--archive", "arch"],
+        2,
+    );
     assert!(text.contains("recorded with trusted signers"), "{text}");
     assert!(text.contains("and an unknown key"), "{text}");
 
@@ -449,12 +457,12 @@ fn older_records_read_and_a_forged_key_is_rejected() {
     record["key"] = json!(other_key);
     fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).expect("writable");
     fs::write(&path, format!("{record}\n")).expect("forge");
-    let forged = env.json(&audit_args("audit-receipts", &[]), 2);
+    let forged = env.json(&audit_args("audit receipts", &[]), 2);
     assert_eq!(
         forged["revisions"]["details"][0]["reason"], "recorded-key-mismatch",
         "{forged}"
     );
-    let (text, _) = env.text(&audit_args("audit-receipts", &[]), 2);
+    let (text, _) = env.text(&audit_args("audit receipts", &[]), 2);
     assert!(text.contains("its record names another key"), "{text}");
 
     // A version 2 record without a key, or a version 1 record with one, is damaged.
@@ -467,7 +475,10 @@ fn older_records_read_and_a_forged_key_is_rejected() {
             key => record["key"] = key,
         }
         fs::write(&path, format!("{record}\n")).expect("damage");
-        let damaged = env.json(&["audit-receipts", "p.toml", "arch"], 1);
+        let damaged = env.json(
+            &["audit", "receipts", "--pass", "p.toml", "--archive", "arch"],
+            1,
+        );
         assert_eq!(damaged["error"]["code"], "archive-corrupt", "{damaged}");
     }
 }

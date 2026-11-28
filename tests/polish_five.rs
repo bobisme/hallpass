@@ -100,13 +100,27 @@ fn audit_commands_print_the_no_witness_warning_once() {
     let archive = case.path("archive");
     fs::create_dir(&archive).expect("mkdir");
     fs::set_permissions(&archive, fs::Permissions::from_mode(0o700)).expect("chmod");
-    let out = case.run(&["archive", s(&pass), s(&archive)]);
+    let out = case.run(&[
+        "pass",
+        "archive",
+        "--pass",
+        s(&pass),
+        "--archive",
+        s(&archive),
+    ]);
     assert_eq!(out.status.code(), Some(0), "{}", text(&out));
-    let out = case.run(&["spend", s(&pass), "req"]);
+    let out = case.run(&["spend", "--pass", s(&pass), "req"]);
     assert_eq!(out.status.code(), Some(0), "{}", text(&out));
     fs::remove_dir_all(case.path("home/state")).expect("drop the witness");
-    for command in ["audit-charges", "audit-receipts"] {
-        let out = case.run(&[command, s(&pass), s(&archive)]);
+    for command in ["charges", "receipts"] {
+        let out = case.run(&[
+            "audit",
+            command,
+            "--pass",
+            s(&pass),
+            "--archive",
+            s(&archive),
+        ]);
         let all = text(&out);
         let warnings: Vec<&str> = all.lines().filter(|l| l.starts_with("Warning:")).collect();
         eprintln!("{command}: {all}");
@@ -127,11 +141,11 @@ fn over_ceiling_status_states_what_is_known_and_offers_a_lowered_ceiling_as_one_
     let case = Case::new();
     let pass = case.pass();
     for _ in 0..2 {
-        let out = case.run(&["spend", s(&pass), "req"]);
+        let out = case.run(&["spend", "--pass", s(&pass), "req"]);
         assert_eq!(out.status.code(), Some(0), "{}", text(&out));
     }
     case.pass_with(&PASS.replace("req = 5", "req = 1"));
-    let out = case.run(&["status", s(&pass)]);
+    let out = case.run(&["status", "--pass", s(&pass)]);
     let all = text(&out);
     assert!(all.contains("OVER by 1"), "{all}");
     assert!(
@@ -153,7 +167,7 @@ fn a_ledger_that_is_a_directory_gets_advice_that_fits_a_ledger() {
     let case = Case::new();
     let pass = case.pass();
     fs::create_dir(case.path("pass.toml.ledger")).expect("ledger directory");
-    let out = case.run(&["ledger", s(&pass)]);
+    let out = case.run(&["ledger", "show", "--pass", s(&pass)]);
     let all = text(&out);
     assert_eq!(out.status.code(), Some(1), "{all}");
     assert!(all.contains("is not a regular file"), "{all}");
@@ -237,7 +251,14 @@ fn the_minimal_caller_leaves_no_bytecode_in_the_docs_tree() {
 fn an_empty_name_after_at_says_how_to_fix_it() {
     let case = Case::new();
     let pass = case.pass();
-    let out = case.run(&["spend", s(&pass), "req", "--to", "192.0.2.10:443/tcp@"]);
+    let out = case.run(&[
+        "spend",
+        "--pass",
+        s(&pass),
+        "req",
+        "--to",
+        "192.0.2.10:443/tcp@",
+    ]);
     let all = text(&out);
     assert!(all.contains("the name after `@` is empty"), "{all}");
     assert!(all.contains("drop the `@`"), "{all}");
@@ -250,10 +271,17 @@ fn an_empty_name_after_at_says_how_to_fix_it() {
 fn a_missing_ledger_says_not_to_adopt_one_that_moved() {
     let case = Case::new();
     let pass = case.pass();
-    let spent = case.run(&["spend", s(&pass), "req", "--to", "192.0.2.10:443/tcp"]);
+    let spent = case.run(&[
+        "spend",
+        "--pass",
+        s(&pass),
+        "req",
+        "--to",
+        "192.0.2.10:443/tcp",
+    ]);
     assert_eq!(spent.status.code(), Some(0), "{}", text(&spent));
     fs::rename(case.path("pass.toml.ledger"), case.path("moved.ledger")).expect("move");
-    let refused = case.run(&["--verbose", "status", s(&pass)]);
+    let refused = case.run(&["--verbose", "status", "--pass", s(&pass)]);
     assert_eq!(refused.status.code(), Some(1));
     let message = text(&refused);
     assert!(

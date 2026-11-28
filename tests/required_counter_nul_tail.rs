@@ -108,7 +108,7 @@ impl Case {
 
     fn spend(&self, times: usize) {
         for _ in 0..times {
-            let (rc, text) = self.run(&["spend", "p.toml", "calls"]);
+            let (rc, text) = self.run(&["spend", "--pass", "p.toml", "calls"]);
             assert_eq!(rc, 0, "{text}");
         }
     }
@@ -128,11 +128,11 @@ fn a_required_counter_at_its_ceiling_blocks_doctor() {
         "bytes=10",
         "--to",
         "192.0.2.10:5060/udp",
-        "--",
+        "--pass",
         "p.toml",
     ]);
     assert_eq!(rc, 0, "{text}");
-    let (rc, text) = case.run(&["--verbose", "doctor", "p.toml"]);
+    let (rc, text) = case.run(&["--verbose", "doctor", "--pass", "p.toml"]);
     assert_eq!(rc, 2, "{text}");
     assert!(
         text.starts_with("BLOCKED: ceiling-reached: required counter bytes"),
@@ -140,11 +140,13 @@ fn a_required_counter_at_its_ceiling_blocks_doctor() {
     );
     assert!(text.contains("required_counters_v1"), "{text}");
     assert!(!text.contains("HEALTHY"), "{text}");
-    let (rc, v) = case.json(&["doctor", "p.toml"]);
+    let (rc, v) = case.json(&["doctor", "--pass", "p.toml"]);
     assert_eq!(rc, 2, "{v}");
     assert_eq!(v["result"], "blocked");
     let (rc, text) = case.run(&[
+        "pass",
         "capacity",
+        "--pass",
         "p.toml",
         "--charge",
         "calls=1",
@@ -163,7 +165,7 @@ fn a_required_counter_with_a_ceiling_of_zero_blocks_doctor() {
         "required_counters_v1 = [\"calls\", \"bytes\"]",
         "calls = 5\nbytes = 0",
     );
-    let (rc, text) = case.run(&["doctor", "p.toml"]);
+    let (rc, text) = case.run(&["doctor", "--pass", "p.toml"]);
     assert_eq!(rc, 2, "{text}");
     assert!(text.contains("required counter bytes"), "{text}");
 }
@@ -171,7 +173,7 @@ fn a_required_counter_with_a_ceiling_of_zero_blocks_doctor() {
 #[test]
 fn an_optional_counter_at_its_ceiling_stays_healthy() {
     let case = Case::new("required_counters_v1 = [\"calls\"]", "calls = 5\nbytes = 0");
-    let (rc, text) = case.run(&["doctor", "p.toml"]);
+    let (rc, text) = case.run(&["doctor", "--pass", "p.toml"]);
     assert_eq!(rc, 0, "{text}");
     assert!(text.starts_with("HEALTHY"), "{text}");
 }
@@ -192,19 +194,34 @@ fn crash_with(case: &Case, tail: impl Fn(&[u8]) -> Vec<u8>) -> Vec<u8> {
 }
 
 fn repair(case: &Case) -> (i32, Value) {
-    let (rc, preview) = case.json(&["repair", "p.toml", "--drop-torn-tail", "--preview"]);
+    let (rc, preview) = case.json(&[
+        "ledger",
+        "repair",
+        "--pass",
+        "p.toml",
+        "--drop-torn-tail",
+        "--preview",
+    ]);
     if rc != 0 {
         return (rc, preview);
     }
     let token = preview["token"].as_str().expect("token").to_owned();
-    case.json(&["repair", "p.toml", "--drop-torn-tail", "--token", &token])
+    case.json(&[
+        "ledger",
+        "repair",
+        "--pass",
+        "p.toml",
+        "--drop-torn-tail",
+        "--token",
+        &token,
+    ])
 }
 
 #[test]
 fn a_nul_filled_last_line_is_dropped_and_its_bytes_kept() {
     let case = Case::new("", "calls = 10");
     let last = crash_with(&case, |last| vec![0; last.len()]);
-    let (rc, text) = case.run(&["doctor", "p.toml"]);
+    let (rc, text) = case.run(&["doctor", "--pass", "p.toml"]);
     assert_eq!(rc, 2, "{text}");
     assert!(text.contains("--drop-torn-tail --preview"), "{text}");
     assert!(text.contains("NUL bytes"), "{text}");
@@ -216,7 +233,7 @@ fn a_nul_filled_last_line_is_dropped_and_its_bytes_kept() {
     let copy = fs::read(case.path(done["copy"].as_str().expect("copy"))).expect("copy");
     assert_eq!(copy, vec![0; last.len()]);
     case.spend(1);
-    assert_eq!(case.run(&["doctor", "p.toml"]).0, 0);
+    assert_eq!(case.run(&["doctor", "--pass", "p.toml"]).0, 0);
 }
 
 #[test]
@@ -255,7 +272,14 @@ fn a_nul_tail_the_witness_counted_is_refused() {
     let mut damaged = bytes[..cut].to_vec();
     damaged.extend_from_slice(&vec![0; bytes.len() - cut]);
     fs::write(case.ledger(), &damaged).expect("write");
-    let (rc, v) = case.json(&["repair", "p.toml", "--drop-torn-tail", "--preview"]);
+    let (rc, v) = case.json(&[
+        "ledger",
+        "repair",
+        "--pass",
+        "p.toml",
+        "--drop-torn-tail",
+        "--preview",
+    ]);
     assert_ne!(rc, 0, "{v}");
     assert_eq!(fs::read(case.ledger()).expect("ledger"), damaged);
 }
@@ -268,11 +292,25 @@ fn mixed_bytes_and_a_whole_line_with_nuls_are_still_refused() {
         v.extend_from_slice(b"\0\0\n");
         v
     });
-    let (rc, v) = case.json(&["repair", "p.toml", "--drop-torn-tail", "--preview"]);
+    let (rc, v) = case.json(&[
+        "ledger",
+        "repair",
+        "--pass",
+        "p.toml",
+        "--drop-torn-tail",
+        "--preview",
+    ]);
     assert_ne!(rc, 0, "{v}");
     let case = Case::new("", "calls = 10");
     crash_with(&case, |_| b"x\0\0".to_vec());
-    let (rc, v) = case.json(&["repair", "p.toml", "--drop-torn-tail", "--preview"]);
+    let (rc, v) = case.json(&[
+        "ledger",
+        "repair",
+        "--pass",
+        "p.toml",
+        "--drop-torn-tail",
+        "--preview",
+    ]);
     assert_ne!(rc, 0, "{v}");
 }
 
@@ -284,7 +322,7 @@ fn a_nul_line_names_the_torn_tail_repair() {
     bytes.extend_from_slice(&[0u8; 40]);
     bytes.push(b'\n');
     fs::write(case.ledger(), bytes).expect("write ledger");
-    let (rc, text) = case.run(&["spend", "p.toml", "calls"]);
+    let (rc, text) = case.run(&["spend", "--pass", "p.toml", "calls"]);
     assert_ne!(rc, 0, "{text}");
     assert!(text.contains("holds only NUL bytes"), "{text}");
     assert!(text.contains("--drop-torn-tail --preview"), "{text}");

@@ -49,55 +49,135 @@ const INVOCATIONS: &[&[&str]] = &[
     &["help", "status"],
     &["version"],
     &["init", "new.toml"],
-    &["check", "@p.toml"],
-    &["rehearse", "@p.toml", "@scenario.toml"],
-    &["capacity", "@p.toml", "calls"],
-    &["status", "@p.toml"],
-    &["doctor", "@p.toml"],
-    &["permits", "@p.toml", "--to", TARGET],
-    &["spend", "@p.toml", "calls", "--to", TARGET, "--dry-run"],
+    &["check", "--pass", "@p.toml"],
+    &["pass", "rehearse", "--pass", "@p.toml", "@scenario.toml"],
+    &["pass", "capacity", "--pass", "@p.toml", "calls"],
+    &["status", "--pass", "@p.toml"],
+    &["doctor", "--pass", "@p.toml"],
+    &["permits", "--pass", "@p.toml", "--to", TARGET],
     &[
         "spend",
+        "--pass",
+        "@p.toml",
+        "calls",
+        "--to",
+        TARGET,
+        "--dry-run",
+    ],
+    &[
+        "spend",
+        "--pass",
         "@p.toml",
         "--charge",
         "calls=1",
         "--caller-ref",
         "run-2",
     ],
-    &["digest", "@p.toml"],
-    &["ledger", "@p.toml"],
-    &["archive", "@p.toml", "archive"],
-    &["retrieve", "archive", "DIGEST", "--output", "out.toml"],
-    &["receipt", "@p.toml", "--caller-ref", "run-1"],
+    &["pass", "digest", "--pass", "@p.toml"],
+    &["ledger", "show", "--pass", "@p.toml"],
     &[
-        "audit-receipts",
+        "pass",
+        "archive",
+        "--pass",
         "@p.toml",
+        "--archive",
+        "archive",
+    ],
+    &[
+        "archive",
+        "get",
+        "--archive",
+        "archive",
+        "DIGEST",
+        "--output",
+        "out.toml",
+    ],
+    &["archive", "list", "--archive", "archive"],
+    &[
+        "ledger",
+        "receipt",
+        "--pass",
+        "@p.toml",
+        "--caller-ref",
+        "run-1",
+    ],
+    &[
+        "audit",
+        "receipts",
+        "--pass",
+        "@p.toml",
+        "--archive",
         "archive",
         "--allowed-signers",
         "@signers",
     ],
     &[
-        "audit-charges",
+        "audit",
+        "charges",
+        "--pass",
         "@p.toml",
+        "--archive",
         "archive",
         "--allowed-signers",
         "@signers",
     ],
-    &["reconcile", "@p.toml", "@manifest.json"],
+    &["audit", "manifest", "--pass", "@p.toml", "@manifest.json"],
     &[
-        "compare-backups",
+        "ledger",
+        "backups",
+        "--pass",
         "@p.toml",
         "@backup.ledger",
         "@p.toml.ledger",
     ],
-    &["compare-backups", "@p.toml", "--ancestry", "@backup.ledger"],
-    &["checkpoint", "@p.toml"],
-    &["verify-checkpoint", "@p.toml.ledger", "@checkpoint.json"],
-    &["adopt", "@p.toml", "--preview"],
-    &["adopt", "@p.toml", "--reason", "restored from backup"],
-    &["repair", "@p.toml", "--drop-torn-tail", "--preview"],
     &[
-        "reconcile-references",
+        "ledger",
+        "backups",
+        "--pass",
+        "@p.toml",
+        "--ancestry",
+        "@backup.ledger",
+    ],
+    &["ledger", "checkpoint", "--pass", "@p.toml"],
+    &[
+        "ledger",
+        "verify",
+        "--pass",
+        "p.toml",
+        "--checkpoint",
+        "@checkpoint.json",
+    ],
+    &[
+        "ledger",
+        "verify",
+        "--pass",
+        "p.toml",
+        "--ledger",
+        "@p.toml.ledger",
+        "--checkpoint",
+        "@checkpoint.json",
+    ],
+    &["ledger", "adopt", "--pass", "@p.toml", "--preview"],
+    &[
+        "ledger",
+        "adopt",
+        "--pass",
+        "@p.toml",
+        "--reason",
+        "restored from backup",
+    ],
+    &[
+        "ledger",
+        "repair",
+        "--pass",
+        "@p.toml",
+        "--drop-torn-tail",
+        "--preview",
+    ],
+    &[
+        "ledger",
+        "references",
+        "--pass",
         "@p.toml",
         "--adoption",
         "1",
@@ -107,7 +187,9 @@ const INVOCATIONS: &[&[&str]] = &[
         "every reference in the run journal",
     ],
     &[
-        "verify-approval",
+        "pass",
+        "verify",
+        "--pass",
         "@p.toml",
         "--signature",
         "@p.toml.sig",
@@ -116,13 +198,29 @@ const INVOCATIONS: &[&[&str]] = &[
         "--principal",
         "owner@example.org",
     ],
-    &["diff", "@p.toml", "@q.toml"],
-    &["diff", "@p.toml", "@q.toml", "--budget-impact"],
-    &["consumer-coverage", "@p.toml", "--can", "endpoints"],
-    &["lint", "@p.toml"],
-    &["test-pass", "@p.toml", "@suite.toml"],
+    &["pass", "diff", "--pass", "@q.toml", "--against", "@p.toml"],
     &[
-        "approval-id",
+        "pass",
+        "diff",
+        "--pass",
+        "@q.toml",
+        "--against",
+        "@p.toml",
+        "--budget-impact",
+    ],
+    &[
+        "pass",
+        "coverage",
+        "--pass",
+        "@p.toml",
+        "--can",
+        "endpoints",
+    ],
+    &["pass", "lint", "--pass", "@p.toml"],
+    &["pass", "test", "--pass", "@p.toml", "@suite.toml"],
+    &[
+        "pass",
+        "id",
         "--owner",
         "Example Corp",
         "--reference",
@@ -147,6 +245,7 @@ impl Case {
         case.private("q.toml", PASS);
         let spent = case.run(&[
             "spend",
+            "--pass",
             "p.toml",
             "calls",
             "--to",
@@ -156,9 +255,16 @@ impl Case {
         ]);
         assert_eq!(spent.status.code(), Some(0), "{}", text(&spent));
         fs::copy(case.path("p.toml.ledger"), case.path("backup.ledger")).expect("backup");
-        let archived = case.run(&["archive", "p.toml", "archive"]);
+        let archived = case.run(&[
+            "pass",
+            "archive",
+            "--pass",
+            "p.toml",
+            "--archive",
+            "archive",
+        ]);
         assert_eq!(archived.status.code(), Some(0), "{}", text(&archived));
-        let checkpoint = case.run(&["checkpoint", "p.toml"]);
+        let checkpoint = case.run(&["ledger", "checkpoint", "--pass", "p.toml"]);
         assert_eq!(checkpoint.status.code(), Some(0), "{}", text(&checkpoint));
         fs::write(case.path("checkpoint.json"), &checkpoint.stdout).expect("checkpoint");
         let manifest = serde_json::json!({
@@ -284,16 +390,41 @@ fn argv(invocation: &[&str], fifo: Option<usize>) -> Vec<String> {
     args
 }
 
+/// The nouns, whose verbs are commands of their own.
+const NOUNS: &[&str] = &["pass", "ledger", "audit", "archive"];
+
+/// The command an invocation runs: its first word, with the verb after a
+/// noun (`ledger adopt`).
+fn command_name(invocation: &[&str]) -> String {
+    if NOUNS.contains(&invocation[0]) {
+        format!("{} {}", invocation[0], invocation[1])
+    } else {
+        invocation[0].to_owned()
+    }
+}
+
+/// The names `help` lists for `topic` (the root when empty), with a noun's
+/// verbs in place of the noun.
+fn listed_commands(case: &Case, topic: &[&str]) -> BTreeSet<String> {
+    let args = [&["--json", "help"][..], topic].concat();
+    let out = case.run(&args);
+    let mut listed = BTreeSet::new();
+    for c in reply(&args, &out)["commands"].as_array().expect("commands") {
+        let name = c["name"].as_str().expect("name");
+        let path = [topic, &[name][..]].concat();
+        if topic.is_empty() && NOUNS.contains(&name) {
+            listed.extend(listed_commands(case, &path));
+        } else {
+            listed.insert(path.join(" "));
+        }
+    }
+    listed
+}
+
 #[test]
 fn every_command_has_an_invocation_here() {
-    let out = Case::new().run(&["--json", "help"]);
-    let listed: BTreeSet<String> = reply(&["help"], &out)["commands"]
-        .as_array()
-        .expect("commands")
-        .iter()
-        .map(|c| c["name"].as_str().expect("name").to_owned())
-        .collect();
-    let covered: BTreeSet<String> = INVOCATIONS.iter().map(|i| i[0].to_owned()).collect();
+    let listed = listed_commands(&Case::new(), &[]);
+    let covered: BTreeSet<String> = INVOCATIONS.iter().map(|i| command_name(i)).collect();
     assert_eq!(
         listed, covered,
         "add an invocation for each new command, marking every file it reads with @"
@@ -311,7 +442,7 @@ fn a_fifo_is_refused_at_once_for_every_file_input_and_blocks_nothing() {
         let args: Vec<&str> = args.iter().map(String::as_str).collect();
         let out = case.run(&args);
         let v = reply(&args, &out);
-        assert_eq!(v["command"], invocation[0], "{args:?}: {v}");
+        assert_eq!(v["command"], command_name(invocation), "{args:?}: {v}");
         assert_ne!(v["error"]["code"], "not-regular-file", "{args:?}: {v}");
         for (i, arg) in invocation.iter().enumerate().skip(1) {
             if arg.starts_with('-') {
@@ -346,16 +477,18 @@ fn a_fifo_in_place_of_the_ledger_is_refused_at_once() {
         .expect("mkfifo");
     assert!(made.success());
     for args in [
-        vec!["--json", "status", "f.toml"],
-        vec!["--json", "permits", "f.toml", "--to", TARGET],
-        vec!["--json", "ledger", "f.toml"],
-        vec!["--json", "spend", "f.toml", "calls"],
-        vec!["--json", "spend", "f.toml", "calls", "--dry-run"],
-        vec!["--json", "checkpoint", "f.toml"],
-        vec!["--json", "adopt", "f.toml", "--preview"],
+        vec!["--json", "status", "--pass", "f.toml"],
+        vec!["--json", "permits", "--pass", "f.toml", "--to", TARGET],
+        vec!["--json", "ledger", "show", "--pass", "f.toml"],
+        vec!["--json", "spend", "--pass", "f.toml", "calls"],
+        vec!["--json", "spend", "--pass", "f.toml", "calls", "--dry-run"],
+        vec!["--json", "ledger", "checkpoint", "--pass", "f.toml"],
+        vec!["--json", "ledger", "adopt", "--pass", "f.toml", "--preview"],
         vec![
             "--json",
+            "ledger",
             "repair",
+            "--pass",
             "f.toml",
             "--drop-torn-tail",
             "--preview",
@@ -373,7 +506,9 @@ fn a_backup_that_is_not_a_regular_file_refuses_the_comparison() {
     let case = Case::new();
     let args = [
         "--json",
-        "compare-backups",
+        "ledger",
+        "backups",
+        "--pass",
         "p.toml",
         "backup.ledger",
         "fifo",
@@ -386,7 +521,9 @@ fn a_backup_that_is_not_a_regular_file_refuses_the_comparison() {
     // A directory too; a missing file or a damaged copy is still a row.
     let dir = [
         "--json",
-        "compare-backups",
+        "ledger",
+        "backups",
+        "--pass",
         "p.toml",
         "backup.ledger",
         "archive",
@@ -397,7 +534,9 @@ fn a_backup_that_is_not_a_regular_file_refuses_the_comparison() {
     );
     let missing = [
         "--json",
-        "compare-backups",
+        "ledger",
+        "backups",
+        "--pass",
         "p.toml",
         "backup.ledger",
         "gone.ledger",

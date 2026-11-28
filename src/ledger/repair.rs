@@ -1,4 +1,4 @@
-//! `hallpass repair --drop-torn-tail`: remove a final ledger line that a
+//! `hallpass ledger repair --drop-torn-tail`: remove a final ledger line that a
 //! failed write cut short, when the witness proves that line was never
 //! counted.
 //!
@@ -22,7 +22,7 @@
 //! the witness saw this ledger file, and the line is not whole (then
 //! `--restore-final-newline` keeps it). The ledger is then behind its
 //! witness (`ledger-changed`), so nothing can be spent until an adoption in
-//! place (`hallpass adopt --preview`, then `--token`) carries the counted
+//! place (`hallpass ledger adopt --preview`, then `--token`) carries the counted
 //! line from the witness. The adoption keeps every complete line as a
 //! receipt and never lowers a total.
 //!
@@ -43,7 +43,7 @@ use crate::witness::{StateDir, Witnessed, ledger_identity};
 
 /// The advice for every refusal that only a backup can fix.
 pub(super) const BACKUP: &str =
-    "Restore the ledger from a backup: `hallpass compare-backups` shows which copy is the good one";
+    "Restore the ledger from a backup: `hallpass ledger backups` shows which copy is the good one";
 
 /// The token prefix: a repair token is never mistaken for an adoption token.
 const TOKEN_PREFIX: &str = "tail1:";
@@ -104,7 +104,7 @@ pub fn preview_drop_counted_torn_tail(
 ) -> Result<TornTail, Error> {
     if super::newline::preview_restore_final_newline(pass_path, state).is_ok() {
         return Err(Error::Usage(format!(
-            "the last line of the ledger is whole and is the line the witness recorded; only its line end is missing. Nothing was changed. Run `hallpass repair {} --restore-final-newline --preview`: it adds the line end and keeps the line",
+            "the last line of the ledger is whole and is the line the witness recorded; only its line end is missing. Nothing was changed. Run `hallpass ledger repair --pass {} --restore-final-newline --preview`: it adds the line end and keeps the line",
             pass_path.display()
         )));
     }
@@ -134,7 +134,7 @@ fn preview(pass_path: &Path, state: &StateDir, counted: bool) -> Result<TornTail
 /// It is [`Error::last_resort`], except that a cut-short last line the witness
 /// counted, after complete lines that verify, is
 /// [`LastResort::DropCountedTail`](crate::LastResort::DropCountedTail).
-/// `hallpass doctor`, `compare-backups` and a refused spend all name this
+/// `hallpass doctor`, `ledger backups` and a refused spend all name this
 /// one. Reads only.
 #[must_use]
 pub fn last_resort_for(
@@ -215,7 +215,7 @@ fn drop_tail(
     )?;
     if loaded.pass.id != id || torn.token != token {
         return Err(Error::Usage(format!(
-            "the repair token is stale: the pass, the ledger or the witness changed since that preview (or it is the token of the other form, with or without --counted); nothing was changed. Run `hallpass repair {} --drop-torn-tail{} --preview` again and use the new token",
+            "the repair token is stale: the pass, the ledger or the witness changed since that preview (or it is the token of the other form, with or without --counted); nothing was changed. Run `hallpass ledger repair --pass {} --drop-torn-tail{} --preview` again and use the new token",
             pass_path.display(),
             if counted { " --counted" } else { "" }
         )));
@@ -241,7 +241,7 @@ fn check_token_shape(token: &str, pass_path: &Path) -> Result<(), Error> {
         return Ok(());
     }
     Err(Error::Usage(format!(
-        "{} is not a repair token (a token looks like {TOKEN_PREFIX}sha256:<64 hex digits>); nothing was changed. Run `hallpass repair {} --drop-torn-tail --preview` and use the token it prints",
+        "{} is not a repair token (a token looks like {TOKEN_PREFIX}sha256:<64 hex digits>); nothing was changed. Run `hallpass ledger repair --pass {} --drop-torn-tail --preview` and use the token it prints",
         super::display_quoted(token),
         pass_path.display()
     )))
@@ -251,7 +251,7 @@ fn check_token_shape(token: &str, pass_path: &Path) -> Result<(), Error> {
 pub(super) fn open_ledger(pass_path: &Path, path: &Path, write: bool) -> Result<File, Error> {
     if !exists(path)? {
         return Err(Error::Usage(format!(
-            "there is no ledger at {}, so there is no cut-short line to drop; nothing was changed. Run `hallpass status {}` to see the state of the pass",
+            "there is no ledger at {}, so there is no cut-short line to drop; nothing was changed. Run `hallpass status --pass {}` to see the state of the pass",
             path.display(),
             pass_path.display()
         )));
@@ -279,7 +279,7 @@ fn inspect(
     };
     let refuse = |problem: String, action: &str| Error::Usage(refuse_text(problem, action));
     let status = format!(
-        "Run `hallpass status {}` to see whether the ledger is damaged",
+        "Run `hallpass status --pass {}` to see whether the ledger is damaged",
         pass_path.display()
     );
     let len = file.metadata().map_err(|e| Error::io(path, &e))?.len();
@@ -326,7 +326,7 @@ fn inspect(
     ) {
         Ok((WitnessStatus::Matches | WitnessStatus::Extended { .. }, _)) if counted => {
             return Err(Error::Usage(format!(
-                "the witness recorded sequence {}, which the complete lines of the ledger hold, so it never counted the cut-short line. Nothing was changed. Run `hallpass repair {} --drop-torn-tail --preview` without --counted: it removes the line and needs no adoption",
+                "the witness recorded sequence {}, which the complete lines of the ledger hold, so it never counted the cut-short line. Nothing was changed. Run `hallpass ledger repair --pass {} --drop-torn-tail --preview` without --counted: it removes the line and needs no adoption",
                 witness.seq,
                 pass_path.display()
             )));
@@ -353,14 +353,14 @@ fn inspect(
                 ),
                 &if witness.seq == parsed.seq + 1 {
                     format!(
-                        "If that line is whole and only its line end is missing, `hallpass repair {0} --restore-final-newline --preview` checks it against the witness and adds the line end. Otherwise: {1}. With no backup, the last resort keeps the {2} complete lines: `hallpass repair {0} --drop-torn-tail --counted --preview` removes the cut-short line (keeping a copy), and then `hallpass adopt {0} --preview` adopts the ledger in place and carries the counted line from the witness",
+                        "If that line is whole and only its line end is missing, `hallpass ledger repair --pass {0} --restore-final-newline --preview` checks it against the witness and adds the line end. Otherwise: {1}. With no backup, the last resort keeps the {2} complete lines: `hallpass ledger repair --pass {0} --drop-torn-tail --counted --preview` removes the cut-short line (keeping a copy), and then `hallpass ledger adopt --pass {0} --preview` adopts the ledger in place and carries the counted line from the witness",
                         pass_path.display(),
                         BACKUP.replacen('R', "r", 1),
                         parsed.seq
                     )
                 } else {
                     format!(
-                        "If that line is whole and only its line end is missing, `hallpass repair {0} --restore-final-newline --preview` checks it against the witness and adds the line end. Otherwise: {1}. With no backup, the last resort is to move the ledger aside (keep it) and run `hallpass adopt {0} --preview`, then `hallpass adopt {0} --reason \"...\" --token TOKEN`: the pass is then ledger-missing, and the adoption starts a new ledger that carries the witness totals. The receipts in the moved ledger are not in the new chain",
+                        "If that line is whole and only its line end is missing, `hallpass ledger repair --pass {0} --restore-final-newline --preview` checks it against the witness and adds the line end. Otherwise: {1}. With no backup, the last resort is to move the ledger aside (keep it) and run `hallpass ledger adopt --pass {0} --preview`, then `hallpass ledger adopt --pass {0} --reason \"...\" --token TOKEN`: the pass is then ledger-missing, and the adoption starts a new ledger that carries the witness totals. The receipts in the moved ledger are not in the new chain",
                         pass_path.display(),
                         BACKUP.replacen('R', "r", 1)
                     )

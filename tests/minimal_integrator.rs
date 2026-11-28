@@ -136,7 +136,7 @@ fn a_reviewed_digest_replaces_the_one_the_preflight_saw() {
     // The pass was reviewed at this digest, then edited.
     let reviewed = {
         let output = Command::new(BIN)
-            .args(["--format", "json", "digest", "--", PASSFILE])
+            .args(["--format", "json", "pass", "digest", "--pass", PASSFILE])
             .current_dir(root)
             .env("HOME", root.join("home"))
             .env("XDG_STATE_HOME", root.join("home/state"))

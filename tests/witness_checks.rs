@@ -5,7 +5,7 @@
 //!   sequence make the witness damaged, as one that does not parse;
 //! - a ledger from before an adoption is named as a different history from
 //!   the adoption's sequence, not as an older copy;
-//! - `compare-backups --ancestry` leads with its conclusion, and the adoption
+//! - `ledger backups --ancestry` leads with its conclusion, and the adoption
 //!   preview's warnings are whole sentences;
 //! - a pass rewritten in place, not replaced by a rename, is warned about.
 
@@ -115,7 +115,7 @@ impl Case {
     }
 
     fn spend(&self) -> (i32, Value) {
-        self.json(&["spend", "p.toml", "calls", "--to", TO])
+        self.json(&["spend", "--pass", "p.toml", "calls", "--to", TO])
     }
 
     fn spends(&self, n: usize) {
@@ -150,17 +150,17 @@ fn all_text(reply: &Value) -> String {
 /// refuses as for a damaged witness; nothing is recorded.
 fn assert_damaged(case: &Case, recorded: &str, verified: &str) {
     let ledger = fs::read(case.ledger()).expect("ledger");
-    let (rc, status) = case.json(&["status", "p.toml"]);
+    let (rc, status) = case.json(&["status", "--pass", "p.toml"]);
     assert_eq!(rc, 0, "{status}");
     assert_eq!(status["ledger"]["witness"], "not-checked", "{status}");
     let why = format!(
-        "is damaged (it records spent: {recorded} at sequence 3, but the verified ledger has spent: {verified} there); move it aside and run `hallpass adopt` to record a new one"
+        "is damaged (it records spent: {recorded} at sequence 3, but the verified ledger has spent: {verified} there); move it aside and run `hallpass ledger adopt` to record a new one"
     );
     assert!(all_text(&status).contains(&why), "{status}");
     let (rc, out) = case.spend();
     assert_eq!((rc, error_code(&out)), (1, "witness-unavailable"), "{out}");
     assert!(all_text(&out).contains(&why), "{out}");
-    let (rc, out) = case.json(&["permits", "p.toml", "--to", TO]);
+    let (rc, out) = case.json(&["permits", "--pass", "p.toml", "--to", TO]);
     assert_eq!(rc, 0, "{out}");
     assert!(all_text(&out).contains(&why), "{out}");
     assert_eq!(fs::read(case.ledger()).expect("ledger"), ledger);
@@ -195,7 +195,7 @@ fn a_counter_removed_from_or_added_to_the_witness_is_damage() {
     // A counter recorded with 0 counts nothing: the witness still matches.
     fs::write(case.witness(), &good).expect("restore");
     case.edit_totals(&serde_json::json!({"calls": 3, "minutes": 0}));
-    let (_, status) = case.json(&["status", "p.toml"]);
+    let (_, status) = case.json(&["status", "--pass", "p.toml"]);
     assert_eq!(status["ledger"]["witness"], "matches", "{status}");
 }
 
@@ -208,7 +208,7 @@ fn a_ledger_ahead_of_the_witness_is_checked_at_the_witnessed_sequence() {
     // A crash between the ledger append and the witness update: the
     // witness is behind, and its totals are those at its own sequence.
     fs::write(case.witness(), &behind).expect("witness behind");
-    let (_, status) = case.json(&["status", "p.toml"]);
+    let (_, status) = case.json(&["status", "--pass", "p.toml"]);
     assert_eq!(status["ledger"]["witness"], "extended", "{status}");
     let (rc, out) = case.spend();
     assert_eq!(rc, 0, "{out}");
@@ -225,7 +225,7 @@ fn compare_backups_warns_of_a_witness_whose_totals_differ() {
     case.spends(3);
     fs::copy(case.ledger(), case.path("backup.ledger")).expect("backup");
     case.edit_totals(&serde_json::json!({"calls": 1}));
-    let (_, out) = case.json(&["compare-backups", "p.toml", "backup.ledger"]);
+    let (_, out) = case.json(&["ledger", "backups", "--pass", "p.toml", "backup.ledger"]);
     assert!(
         all_text(&out).contains("is damaged (it records spent: calls 1 at sequence 3"),
         "{out}"
@@ -237,7 +237,7 @@ fn an_adoption_preview_says_carried_totals_come_from_the_witness_alone() {
     let case = Case::new();
     case.spends(3);
     fs::rename(case.ledger(), case.path("lost.ledger")).expect("lose ledger");
-    let (rc, out) = case.json(&["adopt", "p.toml", "--preview"]);
+    let (rc, out) = case.json(&["ledger", "adopt", "--pass", "p.toml", "--preview"]);
     assert_eq!(rc, 0, "{out}");
     let warnings = out["warnings"].as_array().expect("warnings");
     assert!(
@@ -257,7 +257,7 @@ fn forked() -> Case {
     case.spends(3);
     fs::copy(case.ledger(), case.path("at5.ledger")).expect("at5");
     fs::copy(case.path("at2.ledger"), case.ledger()).expect("restore at2");
-    let (rc, out) = case.json(&["adopt", "p.toml", "--preview"]);
+    let (rc, out) = case.json(&["ledger", "adopt", "--pass", "p.toml", "--preview"]);
     assert_eq!(rc, 0, "{out}");
     // Every preview warning is a whole sentence.
     for w in out["warnings"].as_array().expect("warnings") {
@@ -265,7 +265,9 @@ fn forked() -> Case {
     }
     let token = out["token"].as_str().expect("token").to_owned();
     let (rc, out) = case.json(&[
+        "ledger",
         "adopt",
+        "--pass",
         "p.toml",
         "--reason",
         "restored from backup at2",
@@ -284,7 +286,7 @@ fn a_shorter_ledger_from_before_an_adoption_is_named_a_different_history() {
     // The other backup goes back: shorter than the witness (6), and
     // different from sequence 3, where the adoption is.
     fs::copy(case.path("at5.ledger"), case.ledger()).expect("put back at5");
-    let (rc, out) = case.json(&["status", "p.toml"]);
+    let (rc, out) = case.json(&["status", "--pass", "p.toml"]);
     assert_eq!((rc, error_code(&out)), (1, "ledger-changed"), "{out}");
     let message = out["error"]["message"].as_str().expect("message");
     assert!(
@@ -299,7 +301,7 @@ fn a_shorter_ledger_from_before_an_adoption_is_named_a_different_history() {
 
     // Without the note, hallpass cannot tell, and says what it said before.
     fs::remove_file(case.state().join("hallpass/acme-2026-11.forks")).expect("note");
-    let (_, out) = case.json(&["status", "p.toml"]);
+    let (_, out) = case.json(&["status", "--pass", "p.toml"]);
     let message = out["error"]["message"].as_str().expect("message");
     assert!(message.contains("or this is an older copy"), "{message}");
 }
@@ -310,7 +312,7 @@ fn a_longer_ledger_from_before_an_adoption_is_named_a_different_history() {
     // The witness is at 4; the other backup has 5 lines, with a different
     // line at 4 because it leaves the current history at 3.
     fs::copy(case.path("at5.ledger"), case.ledger()).expect("put back at5");
-    let (rc, out) = case.json(&["status", "p.toml"]);
+    let (rc, out) = case.json(&["status", "--pass", "p.toml"]);
     assert_eq!((rc, error_code(&out)), (1, "ledger-changed"), "{out}");
     let message = out["error"]["message"].as_str().expect("message");
     assert!(
@@ -329,7 +331,9 @@ fn compare_backups_ancestry_leads_with_its_conclusion() {
     case.spends(3);
     fs::copy(case.ledger(), case.path("at5.ledger")).expect("at5");
     let out = case.run(&[
-        "compare-backups",
+        "ledger",
+        "backups",
+        "--pass",
         "p.toml",
         "at2.ledger",
         "at5.ledger",
@@ -350,12 +354,16 @@ fn compare_backups_ancestry_leads_with_its_conclusion() {
     fs::copy(case.ledger(), case.path("a.ledger")).expect("a");
     fs::copy(case.path("at5.ledger"), case.ledger()).expect("rewind");
     fs::write(case.witness(), &witness).expect("rewind witness");
-    let (rc, out) = case.json(&["spend", "p.toml", "calls", "--to", TO, "--note", "other"]);
+    let (rc, out) = case.json(&[
+        "spend", "--pass", "p.toml", "calls", "--to", TO, "--note", "other",
+    ]);
     assert_eq!(rc, 0, "{out}");
     fs::copy(case.ledger(), case.path("b.ledger")).expect("b");
     fs::write(case.witness(), &witness).expect("rewind witness");
     let out = case.run(&[
-        "compare-backups",
+        "ledger",
+        "backups",
+        "--pass",
         "p.toml",
         "a.ledger",
         "b.ledger",
@@ -379,12 +387,16 @@ fn a_pass_rewritten_in_place_is_warned_about_once() {
     // The first spend makes the state directory and notes the file; a
     // read then finds the same file with the same contents.
     case.spends(1);
-    assert!(!case.stderr(&["status", "p.toml"]).contains(IN_PLACE));
+    assert!(
+        !case
+            .stderr(&["status", "--pass", "p.toml"])
+            .contains(IN_PLACE)
+    );
     let before = inode(&pass);
     fs::write(&pass, PASS.replace("calls = 10", "calls = 12")).expect("in place");
     backdate(&pass);
     assert_eq!(inode(&pass), before);
-    let warned = case.stderr(&["permits", "p.toml", "--to", TO]);
+    let warned = case.stderr(&["permits", "--pass", "p.toml", "--to", TO]);
     assert!(
         warned.contains("the pass file \"p.toml\" was changed in place since hallpass last read it: the same file was rewritten, not replaced."),
         "{warned}"
@@ -395,7 +407,11 @@ fn a_pass_rewritten_in_place_is_warned_about_once() {
     );
     assert!(warned.contains("(`--digest`)."), "{warned}");
     // Noted once: the next read of the same contents is quiet.
-    assert!(!case.stderr(&["status", "p.toml"]).contains(IN_PLACE));
+    assert!(
+        !case
+            .stderr(&["status", "--pass", "p.toml"])
+            .contains(IN_PLACE)
+    );
 
     // A spend sees it too, and is not refused for it.
     fs::write(&pass, PASS.replace("calls = 10", "calls = 14")).expect("in place");
@@ -403,7 +419,7 @@ fn a_pass_rewritten_in_place_is_warned_about_once() {
     let (rc, out) = case.spend();
     assert_eq!(rc, 0, "{out}");
     assert!(all_text(&out).contains(IN_PLACE), "{out}");
-    let (_, status) = case.json(&["status", "p.toml"]);
+    let (_, status) = case.json(&["status", "--pass", "p.toml"]);
     assert!(!all_text(&status).contains(IN_PLACE), "{status}");
 }
 
@@ -424,7 +440,7 @@ fn a_pass_replaced_by_rename_or_only_touched_is_not_warned_about() {
     assert!(!all_text(&out).contains(IN_PLACE), "{out}");
     assert!(
         !case
-            .stderr(&["permits", "p.toml", "--to", TO])
+            .stderr(&["permits", "--pass", "p.toml", "--to", TO])
             .contains(IN_PLACE)
     );
 
@@ -435,7 +451,11 @@ fn a_pass_replaced_by_rename_or_only_touched_is_not_warned_about() {
         .expect("open")
         .set_modified(SystemTime::now() - Duration::from_secs(30))
         .expect("touch");
-    assert!(!case.stderr(&["status", "p.toml"]).contains(IN_PLACE));
+    assert!(
+        !case
+            .stderr(&["status", "--pass", "p.toml"])
+            .contains(IN_PLACE)
+    );
 }
 
 /// Repro 21: the witness is edited, `status` notices, then the ledger is
@@ -445,17 +465,24 @@ fn damage_seen_before_the_ledger_is_lost_stops_the_adoption() {
     let case = Case::new();
     case.spends(3);
     case.edit_totals(&serde_json::json!({"calls": 1}));
-    let (_, status) = case.json(&["status", "p.toml"]);
+    let (_, status) = case.json(&["status", "--pass", "p.toml"]);
     assert_eq!(status["ledger"]["witness"], "not-checked", "{status}");
     fs::rename(case.ledger(), case.path("lost.ledger")).expect("lose ledger");
 
-    let refused = "is damaged: a command found that it records spent: calls 1 at sequence 3, while the verified ledger had spent: calls 3 there, and an adoption would carry those totals. Put the ledger back beside the pass, or a backup that holds sequence 3. If no copy is left, run `hallpass adopt p.toml --preview --carry-noted-totals`, review it, then `hallpass adopt p.toml --reason \"...\" --carry-noted-totals --token TOKEN`: it carries, per counter, the higher of the two totals.";
-    let (rc, out) = case.json(&["adopt", "p.toml", "--preview"]);
+    let refused = "is damaged: a command found that it records spent: calls 1 at sequence 3, while the verified ledger had spent: calls 3 there, and an adoption would carry those totals. Put the ledger back beside the pass, or a backup that holds sequence 3. If no copy is left, run `hallpass ledger adopt --pass p.toml --preview --carry-noted-totals`, review it, then `hallpass ledger adopt --pass p.toml --reason \"...\" --carry-noted-totals --token TOKEN`: it carries, per counter, the higher of the two totals.";
+    let (rc, out) = case.json(&["ledger", "adopt", "--pass", "p.toml", "--preview"]);
     assert_eq!((rc, error_code(&out)), (1, "witness-unavailable"), "{out}");
     let message = out["error"]["message"].as_str().expect("message");
     assert!(message.contains(refused), "{message}");
     assert!(!message.contains("move it aside"), "{message}");
-    let (rc, out) = case.json(&["adopt", "p.toml", "--reason", "ledger lost"]);
+    let (rc, out) = case.json(&[
+        "ledger",
+        "adopt",
+        "--pass",
+        "p.toml",
+        "--reason",
+        "ledger lost",
+    ]);
     assert_eq!((rc, error_code(&out)), (1, "witness-unavailable"), "{out}");
     assert!(
         !case.ledger().exists(),
@@ -466,7 +493,14 @@ fn damage_seen_before_the_ledger_is_lost_stops_the_adoption() {
 
     // The owner accepts carrying the verified totals: never lower than
     // either record.
-    let (rc, out) = case.json(&["adopt", "p.toml", "--preview", "--carry-noted-totals"]);
+    let (rc, out) = case.json(&[
+        "ledger",
+        "adopt",
+        "--pass",
+        "p.toml",
+        "--preview",
+        "--carry-noted-totals",
+    ]);
     assert_eq!(rc, 0, "{out}");
     assert_eq!(out["carried"], serde_json::json!({"calls": 3}), "{out}");
     assert_eq!(out["from_note"], serde_json::json!({"calls": 3}), "{out}");
@@ -482,7 +516,14 @@ fn damage_seen_before_the_ledger_is_lost_stops_the_adoption() {
         "{out}"
     );
     assert!(!all_text(&out).contains("from the witness alone"), "{out}");
-    let shown = case.run(&["adopt", "p.toml", "--preview", "--carry-noted-totals"]);
+    let shown = case.run(&[
+        "ledger",
+        "adopt",
+        "--pass",
+        "p.toml",
+        "--preview",
+        "--carry-noted-totals",
+    ]);
     assert!(
         String::from_utf8_lossy(&shown.stdout).contains(
             "Carry: calls 3 (the higher of the witness's and the noted verified totals; from the note: calls 3).\n  - Projected: calls 3."
@@ -492,7 +533,9 @@ fn damage_seen_before_the_ledger_is_lost_stops_the_adoption() {
     );
     let token = out["token"].as_str().expect("token").to_owned();
     let (rc, out) = case.json(&[
+        "ledger",
         "adopt",
+        "--pass",
         "p.toml",
         "--reason",
         "ledger lost; owner accepts the noted totals",
@@ -502,10 +545,17 @@ fn damage_seen_before_the_ledger_is_lost_stops_the_adoption() {
     ]);
     assert_eq!(rc, 0, "{out}");
     assert_eq!(out["from_note"], serde_json::json!({"calls": 3}), "{out}");
-    let (_, status) = case.json(&["status", "p.toml"]);
+    let (_, status) = case.json(&["status", "--pass", "p.toml"]);
     assert_eq!(status["counters"][0]["spent"], 3, "{status}");
     // The new witness is not the damaged one: no note applies any more.
-    let (rc, out) = case.json(&["adopt", "p.toml", "--preview", "--carry-noted-totals"]);
+    let (rc, out) = case.json(&[
+        "ledger",
+        "adopt",
+        "--pass",
+        "p.toml",
+        "--preview",
+        "--carry-noted-totals",
+    ]);
     assert_eq!(rc, 1, "{out}");
 }
 
@@ -517,14 +567,23 @@ fn noted_totals_never_lower_a_count() {
     let (rc, out) = case.spend();
     assert_eq!((rc, error_code(&out)), (1, "witness-unavailable"), "{out}");
     fs::rename(case.ledger(), case.path("lost.ledger")).expect("lose ledger");
-    let (rc, out) = case.json(&["adopt", "p.toml", "--preview", "--carry-noted-totals"]);
+    let (rc, out) = case.json(&[
+        "ledger",
+        "adopt",
+        "--pass",
+        "p.toml",
+        "--preview",
+        "--carry-noted-totals",
+    ]);
     assert_eq!(rc, 0, "{out}");
     assert_eq!(out["carried"], serde_json::json!({"calls": 5}), "{out}");
     // The witness's own total is the higher: nothing came from the note.
     assert_eq!(out["from_note"], serde_json::json!({}), "{out}");
     let token = out["token"].as_str().expect("token").to_owned();
     let shown = case.run(&[
+        "ledger",
         "adopt",
+        "--pass",
         "p.toml",
         "--reason",
         "lost",
@@ -546,18 +605,25 @@ fn without_a_damage_note_adoption_is_as_before() {
     case.edit_totals(&serde_json::json!({"calls": 1}));
     // No command compared the witness with the ledger before it was lost.
     fs::rename(case.ledger(), case.path("lost.ledger")).expect("lose ledger");
-    let (rc, out) = case.json(&["adopt", "p.toml", "--preview"]);
+    let (rc, out) = case.json(&["ledger", "adopt", "--pass", "p.toml", "--preview"]);
     assert_eq!(rc, 0, "{out}");
     assert_eq!(out["carried"], serde_json::json!({"calls": 1}), "{out}");
-    let (rc, out) = case.json(&["adopt", "p.toml", "--preview", "--carry-noted-totals"]);
+    let (rc, out) = case.json(&[
+        "ledger",
+        "adopt",
+        "--pass",
+        "p.toml",
+        "--preview",
+        "--carry-noted-totals",
+    ]);
     assert_eq!((rc, error_code(&out)), (1, "usage"), "{out}");
     // A note for other witness bytes does not apply either.
     fs::rename(case.path("lost.ledger"), case.ledger()).expect("back");
-    let (_, status) = case.json(&["status", "p.toml"]);
+    let (_, status) = case.json(&["status", "--pass", "p.toml"]);
     assert_eq!(status["ledger"]["witness"], "not-checked", "{status}");
     case.edit_totals(&serde_json::json!({"calls": 2}));
     fs::rename(case.ledger(), case.path("lost.ledger")).expect("lose ledger");
-    let (rc, out) = case.json(&["adopt", "p.toml", "--preview"]);
+    let (rc, out) = case.json(&["ledger", "adopt", "--pass", "p.toml", "--preview"]);
     assert_eq!(rc, 0, "{out}");
     assert_eq!(out["carried"], serde_json::json!({"calls": 2}), "{out}");
 }
@@ -567,13 +633,22 @@ fn the_adopted_line_names_the_counters_carried_from_the_note() {
     let case = Case::new();
     case.spends(3);
     case.edit_totals(&serde_json::json!({"calls": 1}));
-    let (_, status) = case.json(&["status", "p.toml"]);
+    let (_, status) = case.json(&["status", "--pass", "p.toml"]);
     assert_eq!(status["ledger"]["witness"], "not-checked", "{status}");
     fs::rename(case.ledger(), case.path("lost.ledger")).expect("lose ledger");
-    let (_, preview) = case.json(&["adopt", "p.toml", "--preview", "--carry-noted-totals"]);
+    let (_, preview) = case.json(&[
+        "ledger",
+        "adopt",
+        "--pass",
+        "p.toml",
+        "--preview",
+        "--carry-noted-totals",
+    ]);
     let token = preview["token"].as_str().expect("token").to_owned();
     let shown = case.run(&[
+        "ledger",
         "adopt",
+        "--pass",
         "p.toml",
         "--reason",
         "lost",

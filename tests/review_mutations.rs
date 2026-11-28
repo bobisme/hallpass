@@ -1,4 +1,4 @@
-//! Loosening mutations in `test-pass --strength`: networks, protocols,
+//! Loosening mutations in `pass test --strength`: networks, protocols,
 //! windows and the ceilings that a case cannot observe.
 #![cfg(feature = "cli")]
 
@@ -129,7 +129,7 @@ fn text_output_is_one_readable_line_per_mutation() {
     fs::write(&suite, STRONG).expect("suite");
     let out = Command::new(env!("CARGO_BIN_EXE_hallpass"))
         .current_dir(dir.path())
-        .args(["test-pass", "p.toml", "s.toml", "--strength"])
+        .args(["pass", "test", "--pass", "p.toml", "s.toml", "--strength"])
         .output()
         .expect("run");
     let text = String::from_utf8(out.stdout).expect("utf8");

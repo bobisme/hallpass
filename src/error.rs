@@ -151,7 +151,7 @@ pub enum Error {
     LedgerElsewhere(Box<ElsewhereLedger>),
     /// The ledger does not contain the line the witness recorded.
     #[error(
-        "the ledger {} was changed outside hallpass: {detail} (witness: {}). hallpass will not trust its count. Restore the ledger hallpass last wrote (from a backup); if this ledger is the one to keep, run `hallpass adopt {2} --preview`, review what it carries, then `hallpass adopt {2} --reason \"...\" --token TOKEN`, which records the adoption in the ledger and never lowers a count below what the witness recorded. {3}",
+        "the ledger {} was changed outside hallpass: {detail} (witness: {}). hallpass will not trust its count. Restore the ledger hallpass last wrote (from a backup); if this ledger is the one to keep, run `hallpass ledger adopt --pass {2} --preview`, review what it carries, then `hallpass ledger adopt --pass {2} --reason \"...\" --token TOKEN`, which records the adoption in the ledger and never lowers a count below what the witness recorded. {3}",
         path.display(),
         witness.display(),
         pass.display(),
@@ -170,7 +170,7 @@ pub enum Error {
     /// The ledger has entries, but there is no witness for it in this state
     /// directory and no sign that one was lost here: it was copied or moved
     /// here from another machine, account or state directory. Nothing is
-    /// recorded on it until `hallpass adopt` records its arrival.
+    /// recorded on it until `hallpass ledger adopt` records its arrival.
     #[error("{}", unwitnessed_message(path, pass, pass_id, *seq))]
     LedgerUnwitnessed {
         /// The ledger file.
@@ -268,7 +268,7 @@ fn unwitnessed_message(
     seq: u64,
 ) -> String {
     format!(
-        "the ledger {} for pass `{id}` has entries (last logical sequence {seq}) but no witness in this state directory: it was copied or moved here. hallpass cannot tell whether it is the whole history, so nothing is recorded on it until it is adopted. If it is the whole history, run `hallpass adopt {} --preview`, then adopt with a reason and the token. {COPY_IN_USE} {MOVED_ON_PURPOSE}",
+        "the ledger {} for pass `{id}` has entries (last logical sequence {seq}) but no witness in this state directory: it was copied or moved here. hallpass cannot tell whether it is the whole history, so nothing is recorded on it until it is adopted. If it is the whole history, run `hallpass ledger adopt --pass {} --preview`, then adopt with a reason and the token. {COPY_IN_USE} {MOVED_ON_PURPOSE}",
         path.display(),
         pass.display()
     )
@@ -280,7 +280,7 @@ fn clock_mix_message(path: &std::path::Path, seq: u64, rehearsal: bool) -> Strin
         let mut aside = path.as_os_str().to_owned();
         aside.push(".rehearsal");
         format!(
-            "the ledger {} is a rehearsal ledger: entry {seq} was recorded under a test clock (HALLPASS_UNSAFE_TEST_CLOCK), and this command uses the real clock. Rehearsal and live lines must not mix in one ledger, so nothing was recorded. To go on rehearsing, use a debug build with HALLPASS_UNSAFE_TEST_CLOCK set. To go live with this pass, move the rehearsal ledger aside and keep it (`mv -n {} {}`), then run `hallpass adopt {} --preview --drop-rehearsal {}`: when that file proves that every entry the witness counts was a rehearsal, the adoption starts a live ledger that carries nothing. If it refuses, use a pass with a new id, with no ledger yet.",
+            "the ledger {} is a rehearsal ledger: entry {seq} was recorded under a test clock (HALLPASS_UNSAFE_TEST_CLOCK), and this command uses the real clock. Rehearsal and live lines must not mix in one ledger, so nothing was recorded. To go on rehearsing, use a debug build with HALLPASS_UNSAFE_TEST_CLOCK set. To go live with this pass, move the rehearsal ledger aside and keep it (`mv -n {} {}`), then run `hallpass ledger adopt --pass {} --preview --drop-rehearsal {}`: when that file proves that every entry the witness counts was a rehearsal, the adoption starts a live ledger that carries nothing. If it refuses, use a pass with a new id, with no ledger yet.",
             path.display(),
             crate::witness::quote_path(path),
             crate::witness::quote_path(&aside),
@@ -331,7 +331,7 @@ impl Error {
     }
 
     /// The message for a command that cannot write. It never advises
-    /// `hallpass adopt`: a read-only command that sends the reader to adopt a
+    /// `hallpass ledger adopt`: a read-only command that sends the reader to adopt a
     /// copy can fork the ledger of a live pass.
     #[must_use]
     pub fn read_only_message(&self) -> String {
@@ -362,7 +362,7 @@ impl Error {
                     .find(" If it is the whole history")
                     .unwrap_or(text.len());
                 format!(
-                    "{} {COPY_IN_USE} This command only reads and changed nothing; run `hallpass doctor {}`, which names the safe step.",
+                    "{} {COPY_IN_USE} This command only reads and changed nothing; run `hallpass doctor --pass {}`, which names the safe step.",
                     &text[..from],
                     shell_word(&pass.display().to_string())
                 )
@@ -382,7 +382,7 @@ impl Error {
                 }
             }
             Self::WitnessUnavailable { .. } => text.replace(
-                "; move it aside and run `hallpass adopt` to record a new one",
+                "; move it aside and run `hallpass ledger adopt` to record a new one",
                 "; this command only reads and changed nothing",
             ),
             _ => text,
@@ -406,7 +406,7 @@ impl Error {
     /// path), the next step when there is one, then the full message as
     /// detail lines. An error with no headline of its own uses the first
     /// line of its message, and the detail is the rest. The read-only form
-    /// never advises `hallpass adopt`.
+    /// never advises `hallpass ledger adopt`.
     #[must_use]
     pub fn summary(&self, read_only: bool) -> Summary {
         let mut detail = self.message_lines(read_only);
@@ -434,7 +434,7 @@ impl Error {
     fn headline(&self, read_only: bool) -> Option<(String, Option<String>)> {
         let doctor = |pass: &std::path::Path| {
             Some(format!(
-                "run `hallpass doctor {}`, which names the safe step",
+                "run `hallpass doctor --pass {}`, which names the safe step",
                 shell_word(&pass.display().to_string())
             ))
         };
@@ -461,7 +461,7 @@ impl Error {
                     doctor(pass)
                 } else {
                     Some(format!(
-                        "run `hallpass adopt {} --preview`, which records nothing",
+                        "run `hallpass ledger adopt --pass {} --preview`, which records nothing",
                         shell_word(&pass.display().to_string())
                     ))
                 },
@@ -510,7 +510,7 @@ impl Error {
                     doctor(&pass_of(path))
                 } else {
                     Some(format!(
-                        "restore the ledger from a backup: `hallpass compare-backups {} {} BACKUP...` shows the good copy",
+                        "restore the ledger from a backup: `hallpass ledger backups --pass {} {} BACKUP...` shows the good copy",
                         shell_word(&pass_of(path).display().to_string()),
                         shell_word(&path.display().to_string())
                     ))
@@ -564,7 +564,7 @@ impl Error {
                 Some(room_step(detail, path).unwrap_or_else(|| {
                     if detail.contains("No space left") {
                         format!(
-                            "the disk is full: free space, then run `hallpass doctor {}`",
+                            "the disk is full: free space, then run `hallpass doctor --pass {}`",
                             shell_word(&pass_of(path).display().to_string())
                         )
                     } else {
@@ -612,7 +612,7 @@ impl Error {
                     "give the pass file (the TOML file), not this file".to_owned()
                 } else {
                     format!(
-                        "fix each problem below, then run `hallpass check {}`",
+                        "fix each problem below, then run `hallpass check --pass {}`",
                         shell_word(&path.display().to_string())
                     )
                 }),
@@ -636,7 +636,7 @@ impl Error {
             | Self::TornLineCounted(_) => return None,
             Self::ArchiveCorrupt(why) if why.starts_with("signature record") => (
                 "a signature record in the archive is damaged".into(),
-                Some("restore that record from a copy, or remove it and its .sig, then run `hallpass verify-approval` with --archive again".into()),
+                Some("restore that record from a copy, or remove it and its .sig, then run `hallpass pass verify` with --archive again".into()),
             ),
             Self::ArchiveCorrupt(why) if why.starts_with("archive counter") => (
                 "the archive cannot number a new entry, because its counter is at the largest number".into(),
@@ -753,7 +753,7 @@ impl Error {
 ///
 /// [`Error::last_resort`] picks it by why the ledger cannot be used. The
 /// message of the error, `hallpass doctor` and the `last-resort` advice of `hallpass
-/// compare-backups` all name this one, so a reader is sent the same way by
+/// ledger backups` all name this one, so a reader is sent the same way by
 /// each.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
@@ -770,7 +770,7 @@ pub enum LastResort {
     MoveAside,
     /// The last line is cut short and the witness counted it, and the
     /// complete lines before it verify: remove the cut-short line with
-    /// `hallpass repair --drop-torn-tail --counted` (a copy is kept), then
+    /// `hallpass ledger repair --drop-torn-tail --counted` (a copy is kept), then
     /// adopt the ledger in place. The adoption keeps the complete lines as
     /// receipts and carries the counted line from the witness.
     /// [`last_resort_for`](crate::last_resort_for) picks it; [`Error::last_resort`]
@@ -811,15 +811,15 @@ impl LastResort {
     pub fn steps(self, pass: &str, ledger: &str, aside: &str, entries: Option<u64>) -> String {
         match self {
             Self::AdoptInPlace => format!(
-                " If no backup copy exists, the last resort is to adopt this ledger where it is: `hallpass adopt {pass} --preview` shows what the adoption carries from the witness and prints its token, and `hallpass adopt {pass} --reason \"...\" --token TOKEN` records it. {}",
+                " If no backup copy exists, the last resort is to adopt this ledger where it is: `hallpass ledger adopt --pass {pass} --preview` shows what the adoption carries from the witness and prints its token, and `hallpass ledger adopt --pass {pass} --reason \"...\" --token TOKEN` records it. {}",
                 self.receipts(entries)
             ),
             Self::MoveAside => format!(
-                " If no backup copy exists, the last resort is to move this ledger aside (keep it) with `mv -n {ledger} {aside}`, then run doctor again: it shows the adoption preview (`hallpass adopt {pass} --preview`), and `hallpass adopt {pass} --reason \"...\"` with the token starts a new ledger that carries the witness totals. {}",
+                " If no backup copy exists, the last resort is to move this ledger aside (keep it) with `mv -n {ledger} {aside}`, then run doctor again: it shows the adoption preview (`hallpass ledger adopt --pass {pass} --preview`), and `hallpass ledger adopt --pass {pass} --reason \"...\"` with the token starts a new ledger that carries the witness totals. {}",
                 self.receipts(entries)
             ),
             Self::DropCountedTail => format!(
-                " If no backup copy exists, the last resort is to keep the complete lines: `hallpass repair {pass} --drop-torn-tail --counted --preview` prints the token to remove the cut-short line the witness counted (a copy of it is kept), and then `hallpass adopt {pass} --preview` shows an adoption in place that carries that line from the witness. {}",
+                " If no backup copy exists, the last resort is to keep the complete lines: `hallpass ledger repair --pass {pass} --drop-torn-tail --counted --preview` prints the token to remove the cut-short line the witness counted (a copy of it is kept), and then `hallpass ledger adopt --pass {pass} --preview` shows an adoption in place that carries that line from the witness. {}",
                 self.receipts(entries)
             ),
         }
@@ -924,12 +924,12 @@ impl std::fmt::Display for MissingLedger {
             self.updated,
             if self.rehearsal {
                 format!(
-                    "if it is really lost, run `hallpass adopt {} --preview --carry-rehearsal`, which carries those totals: the witness marks them as a rehearsal's. If it is a rehearsal ledger you moved aside, use `--drop-rehearsal FILE` with that file instead: hallpass checks it, then carries nothing",
+                    "if it is really lost, run `hallpass ledger adopt --pass {} --preview --carry-rehearsal`, which carries those totals: the witness marks them as a rehearsal's. If it is a rehearsal ledger you moved aside, use `--drop-rehearsal FILE` with that file instead: hallpass checks it, then carries nothing",
                     self.pass.display()
                 )
             } else {
                 format!(
-                    "if it is really lost, run `hallpass adopt {0} --preview`, review what it carries, then `hallpass adopt {0} --reason \"...\" --token TOKEN`, which starts a new ledger that carries those totals",
+                    "if it is really lost, run `hallpass ledger adopt --pass {0} --preview`, review what it carries, then `hallpass ledger adopt --pass {0} --reason \"...\" --token TOKEN`, which starts a new ledger that carries those totals",
                     self.pass.display()
                 )
             },
@@ -1081,7 +1081,7 @@ impl ElsewhereLedger {
             "If this pass file is a different approval that reused the id, give it its own id."
                 .to_owned(),
         );
-        out.push("Do not run `hallpass adopt` on this pass file: the ledger is not lost, and adopting would fork it into a second ledger for this id.".to_owned());
+        out.push("Do not run `hallpass ledger adopt` on this pass file: the ledger is not lost, and adopting would fork it into a second ledger for this id.".to_owned());
         out
     }
 }
@@ -1127,10 +1127,10 @@ fn witness_advice(detail: &str) -> &'static str {
         "is a symbolic link; hallpass does not follow",
         "--carry-noted-totals",
         "so the witness was lost,",
-        "move it aside and run `hallpass adopt`",
+        "move it aside and run `hallpass ledger adopt`",
         "run `chmod ",
         "ask the approval owner",
-        "run `hallpass adopt` again",
+        "run `hallpass ledger adopt` again",
         "was recorded in the ledger",
     ];
     if OWN_STEP.iter().any(|marker| detail.contains(marker)) {
@@ -1164,7 +1164,7 @@ fn room_step(detail: &str, ledger: &std::path::Path) -> Option<String> {
         dir,
         crate::MOVE_LEDGER,
         &format!(
-            "run `hallpass doctor {}`",
+            "run `hallpass doctor --pass {}`",
             shell_word(&pass_of(ledger).display().to_string())
         ),
     )
@@ -1202,7 +1202,7 @@ fn counted_backup(pass: &str, backup: &str) -> String {
     backup.replacen(
         with,
         &format!(
-            "{with}, when the witness counted the cut-short line (the repair refuses it as torn-line-counted), `hallpass repair {pass} --drop-torn-tail --counted --preview`, then an adoption in place from `hallpass adopt {pass} --preview`, which keeps the complete lines as receipts. Otherwise it is"
+            "{with}, when the witness counted the cut-short line (the repair refuses it as torn-line-counted), `hallpass ledger repair --pass {pass} --drop-torn-tail --counted --preview`, then an adoption in place from `hallpass ledger adopt --pass {pass} --preview`, which keeps the complete lines as receipts. Otherwise it is"
         ),
         1,
     )
@@ -1218,7 +1218,7 @@ fn corrupt_advice(
 ) -> String {
     let pass = pass_of(path).display().to_string();
     let backup = format!(
-        "Restore the ledger from a backup: `hallpass compare-backups` shows which copy is the good one. With no backup, the last resort is to move the ledger aside (keep it) and run `hallpass adopt {pass} --preview`, then `hallpass adopt {pass} --reason \"...\" --token TOKEN`: the pass is then ledger-missing, and the adoption starts a new ledger that carries the witness totals, but the receipts in the moved ledger are not in the new chain."
+        "Restore the ledger from a backup: `hallpass ledger backups` shows which copy is the good one. With no backup, the last resort is to move the ledger aside (keep it) and run `hallpass ledger adopt --pass {pass} --preview`, then `hallpass ledger adopt --pass {pass} --reason \"...\" --token TOKEN`: the pass is then ledger-missing, and the adoption starts a new ledger that carries the witness totals, but the receipts in the moved ledger are not in the new chain."
     );
     let backup = backup.as_str();
     if complete {
@@ -1227,17 +1227,17 @@ fn corrupt_advice(
         )
     } else if detail == BLANK_LINE && line > 1 {
         format!(
-            "a blank line is not a line hallpass wrote (for example `echo >> ledger` adds one). Do not edit the ledger by hand: if everything from that line on is blank and the line before it is the one the witness recorded, `hallpass repair {pass} --drop-blank-tail --preview` removes the blank lines and changes nothing else. If it refuses, {}",
+            "a blank line is not a line hallpass wrote (for example `echo >> ledger` adds one). Do not edit the ledger by hand: if everything from that line on is blank and the line before it is the one the witness recorded, `hallpass ledger repair --pass {pass} --drop-blank-tail --preview` removes the blank lines and changes nothing else. If it refuses, {}",
             backup.replacen('R', "r", 1)
         )
     } else if last && line > 1 && detail == NUL_LINE {
         format!(
-            "a crash can leave NUL bytes where a line was being written (the file grew but its data never reached the disk). Do not edit the ledger by hand: `hallpass repair {pass} --drop-torn-tail --preview` checks that the witness proves the line was never counted, and then the repair removes the NUL bytes and keeps a copy. If it refuses, {}",
+            "a crash can leave NUL bytes where a line was being written (the file grew but its data never reached the disk). Do not edit the ledger by hand: `hallpass ledger repair --pass {pass} --drop-torn-tail --preview` checks that the witness proves the line was never counted, and then the repair removes the NUL bytes and keeps a copy. If it refuses, {}",
             counted_backup(&pass, backup)
         )
     } else if last && line > 1 && detail == CUT_SHORT {
         format!(
-            "if a write failed while it recorded that line (for example on a full disk), the line was never confirmed. Do not edit the ledger by hand: `hallpass repair {pass} --drop-torn-tail --preview` checks that the witness proves the line was never counted, and then the repair removes it and keeps a copy. If the line is whole and only its line end is missing, and the witness recorded that line, `hallpass repair {pass} --restore-final-newline --preview` adds the line end and drops nothing. If both refuse, {}",
+            "if a write failed while it recorded that line (for example on a full disk), the line was never confirmed. Do not edit the ledger by hand: `hallpass ledger repair --pass {pass} --drop-torn-tail --preview` checks that the witness proves the line was never counted, and then the repair removes it and keeps a copy. If the line is whole and only its line end is missing, and the witness recorded that line, `hallpass ledger repair --pass {pass} --restore-final-newline --preview` adds the line end and drops nothing. If both refuse, {}",
             counted_backup(&pass, backup)
         )
     } else if last {
@@ -1259,7 +1259,7 @@ mod tests {
             witness: "w".into(),
             detail: "x".into(),
         };
-        assert!(changed.to_string().contains("hallpass adopt"));
+        assert!(changed.to_string().contains("hallpass ledger adopt"));
         assert!(!changed.read_only_message().contains("adopt"));
         let unwitnessed = Error::LedgerUnwitnessed {
             path: "p.toml.ledger".into(),
@@ -1267,15 +1267,16 @@ mod tests {
             pass_id: "a".into(),
             seq: 3,
         };
-        assert!(unwitnessed.to_string().contains("hallpass adopt"));
+        assert!(unwitnessed.to_string().contains("hallpass ledger adopt"));
         let text = unwitnessed.read_only_message();
-        assert!(!text.contains("hallpass adopt"), "{text}");
+        assert!(!text.contains("hallpass ledger adopt"), "{text}");
         assert!(text.contains(COPY_IN_USE), "{text}");
         let damaged = Error::WitnessUnavailable {
             pass_id: "a".into(),
             dir: None,
-            detail: "w is damaged; move it aside and run `hallpass adopt` to record a new one"
-                .into(),
+            detail:
+                "w is damaged; move it aside and run `hallpass ledger adopt` to record a new one"
+                    .into(),
         };
         assert!(!damaged.read_only_message().contains("adopt"));
     }

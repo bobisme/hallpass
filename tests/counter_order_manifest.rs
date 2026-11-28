@@ -125,7 +125,14 @@ fn a_misspelt_counter_is_unknown_before_the_missing_required_counter() {
     let file = case.pass("rc.toml", METERED_SCANS);
     // `scan` is a typo for `scans`; the request has no `bytes` either.
     let (rc, out) = json(
-        &["spend", s(&file), "scan", "--to", "192.0.2.10:443/tcp"],
+        &[
+            "spend",
+            "--pass",
+            s(&file),
+            "scan",
+            "--to",
+            "192.0.2.10:443/tcp",
+        ],
         Some(NOW),
     );
     assert_eq!(rc, 2, "{out}");
@@ -148,6 +155,7 @@ fn a_misspelt_counter_in_a_multi_charge_dry_run_is_unknown() {
     let (rc, out) = json(
         &[
             "spend",
+            "--pass",
             s(&file),
             "--dry-run",
             "--charge",
@@ -175,7 +183,14 @@ fn a_valid_counter_without_the_required_one_is_still_refused() {
     let file = case.pass("rc.toml", METERED_SCANS);
     // Every name is a ceiling, but `bytes` is missing.
     let (rc, out) = json(
-        &["spend", s(&file), "requests", "--to", "192.0.2.10:443/tcp"],
+        &[
+            "spend",
+            "--pass",
+            s(&file),
+            "requests",
+            "--to",
+            "192.0.2.10:443/tcp",
+        ],
         Some(NOW),
     );
     assert_eq!(rc, 2, "{out}");
@@ -196,6 +211,7 @@ fn a_known_counter_set_with_every_required_counter_is_allowed() {
     let (rc, out) = json(
         &[
             "spend",
+            "--pass",
             s(&file),
             "--charge",
             "requests=1",
@@ -221,7 +237,10 @@ fn reconcile_refusal(case: &Case, units: &Value) -> String {
     let body = serde_json::json!({"version": 1, "pass_id": "metered-scans", "units": units});
     fs::write(&manifest, body.to_string()).expect("manifest");
     fs::set_permissions(&manifest, fs::Permissions::from_mode(0o600)).expect("chmod");
-    let output = run(&["reconcile", s(&pass), s(&manifest)], Some(NOW));
+    let output = run(
+        &["audit", "manifest", "--pass", s(&pass), s(&manifest)],
+        Some(NOW),
+    );
     assert_eq!(code(&output), 1, "a manifest error is a usage error");
     format!(
         "{}{}",

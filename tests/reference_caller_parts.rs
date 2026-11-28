@@ -1,5 +1,5 @@
 #![cfg(feature = "cli")]
-//! The reference caller's `reconcile-references` splits a list above hallpass's
+//! The reference caller's `ledger references` splits a list above hallpass's
 //! limit into parts, and refuses to record when the journals show fewer debits
 //! than the adoption carried. The minimal caller names the unset clock variable.
 
@@ -26,7 +26,7 @@ impl Shift {
         let shift = Self {
             root: tempfile::tempdir().expect("directory"),
         };
-        for dir in ["archive", "home"] {
+        for dir in ["pass", "archive", "--pass", "home"] {
             fs::create_dir(shift.path(dir)).expect("directory");
             fs::set_permissions(shift.path(dir), fs::Permissions::from_mode(0o700))
                 .expect("private directory");
@@ -120,10 +120,18 @@ impl Shift {
             self.path("lost.ledger"),
         )
         .expect("lose the ledger");
-        let (_, preview) = self.hallpass(&["adopt", &pass, "--preview"]);
+        let (_, preview) = self.hallpass(&["ledger", "adopt", "--pass", &pass, "--preview"]);
         let token = preview["token"].as_str().expect("token").to_owned();
-        let (code, adopted) =
-            self.hallpass(&["adopt", &pass, "--reason", "ledger lost", "--token", &token]);
+        let (code, adopted) = self.hallpass(&[
+            "ledger",
+            "adopt",
+            "--pass",
+            &pass,
+            "--reason",
+            "ledger lost",
+            "--token",
+            &token,
+        ]);
         assert_eq!(code, Some(0), "{adopted}");
     }
 }
@@ -210,7 +218,7 @@ fn a_list_above_the_limit_is_recorded_in_parts_in_order() {
     assert!(stdout.contains("part 1 of 2: 10000 references"), "{stdout}");
     assert!(stdout.contains("part 2 of 2: 2 references"), "{stdout}");
     assert!(stdout.contains("reconciled 10002 references"), "{stdout}");
-    let (_, ledger) = shift.hallpass(&["ledger", &pass]);
+    let (_, ledger) = shift.hallpass(&["ledger", "show", "--pass", &pass]);
     let parts = ledger["reference_reconciliations"]
         .as_array()
         .expect("list");
@@ -229,12 +237,12 @@ fn hallpass_says_how_to_split_a_long_list() {
     let shift = Shift::new();
     let pass = shift.pass_arg();
     shift.lossy_adoption(false);
-    let (_, ledger) = shift.hallpass(&["ledger", &pass]);
+    let (_, ledger) = shift.hallpass(&["ledger", "show", "--pass", &pass]);
     let refs: Vec<String> = (1..=10_001).map(|n| format!("u-{n}")).collect();
     let list = json!({"version": 1, "pass_id": ledger["pass_id"], "references": refs});
     fs::write(shift.path("all.json"), list.to_string()).expect("list");
     let out = Command::new(env!("CARGO_BIN_EXE_hallpass"))
-        .args(["reconcile-references", &pass, "--adoption", "1"])
+        .args(["ledger", "references", "--pass", &pass, "--adoption", "1"])
         .args(["--references", "all.json", "--reason", "all"])
         .current_dir(shift.root.path())
         .env("XDG_STATE_HOME", shift.path("home/state"))

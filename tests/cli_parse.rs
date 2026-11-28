@@ -33,7 +33,7 @@ fn keys(value: &Value) -> BTreeSet<String> {
 fn parse_errors_have_the_usage_error_shape() {
     let (out, _h) = hallpass(
         &[
-            "--format", "json", "spend", "p.toml", "calls", "--to", "bad",
+            "--format", "json", "spend", "--pass", "p.toml", "calls", "--to", "bad",
         ],
         &[],
     );
@@ -45,6 +45,7 @@ fn parse_errors_have_the_usage_error_shape() {
                 "--format",
                 "json",
                 "spend",
+                "--pass",
                 "p.toml",
                 "calls",
                 "--n",
@@ -55,7 +56,7 @@ fn parse_errors_have_the_usage_error_shape() {
             Some("spend"),
         ),
         (
-            vec!["--format", "json", "spend", "p.toml", "--nope"],
+            vec!["--format", "json", "spend", "--pass", "p.toml", "--nope"],
             Some("spend"),
         ),
         (vec!["--format", "json", "frobnicate"], None),
@@ -139,7 +140,10 @@ fn the_spec_describes_parser_failures_as_they_behave() {
         .collect::<Vec<_>>()
         .join(" ");
 
-    let (out, _h) = hallpass(&["--format", "json", "spend", "p.toml", "--nope"], &[]);
+    let (out, _h) = hallpass(
+        &["--format", "json", "spend", "--pass", "p.toml", "--nope"],
+        &[],
+    );
     let recognized = reply(&out);
     assert_eq!(out.stderr, b"");
     assert_eq!(recognized["command"], "spend");

@@ -10,6 +10,8 @@ mod cli_evidence;
 mod cli_help;
 mod cli_repair;
 mod cli_short;
+#[cfg(test)]
+mod command_mentions;
 mod readable;
 
 use std::ffi::{OsStr, OsString};
@@ -72,8 +74,8 @@ enum Format {
 enum Command {
     /// Discover commands, arguments, examples and the agent workflow.
     Help {
-        /// Command to inspect (omit for the command directory).
-        topic: Option<String>,
+        /// Command to inspect, such as `spend` or `ledger adopt` (omit for the command directory).
+        topic: Vec<String>,
     },
     /// Report the installed CLI version.
     Version,
@@ -84,39 +86,20 @@ enum Command {
     },
     /// Validate a pass and list every problem.
     Check {
-        /// The pass file.
-        file: PathBuf,
-    },
-    /// Simulate ordered debits against one verified accounting snapshot.
-    Rehearse {
-        /// The pass file supplying policy, ledger and witness identity.
-        file: PathBuf,
-        /// Local version 1 TOML scenario with ordered steps, explicit instants and charge lists.
-        scenario: PathBuf,
         #[command(flatten)]
-        lock: LockArgs,
-    },
-    /// Count identical debit units that fit the current budgets.
-    #[command(
-        override_usage = "hallpass capacity [OPTIONS] <FILE> <COUNTER> [--n N]\n       hallpass capacity [OPTIONS] <FILE> --charge COUNTER=N [--charge COUNTER=N ...]"
-    )]
-    Capacity {
-        #[command(flatten)]
-        unit: cli_debit::DebitUnit,
-        #[command(flatten)]
-        lock: LockArgs,
+        pass: PassArg,
     },
     /// Show who approved, the window, destinations and ceilings.
     Status {
-        /// The pass file.
-        file: PathBuf,
+        #[command(flatten)]
+        pass: PassArg,
         #[command(flatten)]
         lock: LockArgs,
     },
     /// Say whether a destination is permitted right now.
     Permits {
-        /// The pass file.
-        file: PathBuf,
+        #[command(flatten)]
+        pass: PassArg,
         /// Repeat for each endpoint (up to 64). For example `192.0.2.10:5060/udp` or `[2001:db8::1]:443/tcp`.
         #[arg(long, required = true, value_name = "ADDR:PORT/PROTO[@NAME]")]
         to: Vec<String>,
@@ -138,7 +121,7 @@ enum Command {
     /// destination now, and count it": the destination, the window and the
     /// ceiling are decided together, and a refusal records nothing.
     #[command(
-        override_usage = "hallpass spend [OPTIONS] <FILE> <COUNTER> [--n N]\n       hallpass spend [OPTIONS] <FILE> --charge COUNTER=N [--charge COUNTER=N ...]"
+        override_usage = "hallpass spend [OPTIONS] --pass <PASS> <COUNTER> [--n N]\n       hallpass spend [OPTIONS] --pass <PASS> --charge COUNTER=N [--charge COUNTER=N ...]"
     )]
     Spend {
         #[command(flatten)]
@@ -152,7 +135,7 @@ enum Command {
         /// Refuse a caller reference already present in the local ledger, or whose absence is inconclusive.
         #[arg(long, requires = "caller_ref")]
         require_new_ref: bool,
-        /// Retain the checked literal target, request name and matched destination label (the endpoint evidence that audit-receipts replays).
+        /// Retain the checked literal target, request name and matched destination label (the endpoint evidence that `audit receipts` replays).
         #[arg(long, requires = "to")]
         record_target: bool,
         /// Assess what would fit without recording anything or reserving budget.
@@ -169,26 +152,149 @@ enum Command {
     /// the real paths, or nothing to do, and other findings. It never
     /// writes or creates anything.
     Doctor {
-        /// The pass file.
-        file: PathBuf,
+        #[command(flatten)]
+        pass: PassArg,
         /// Also check that this archive directory holds this revision of the pass.
         #[arg(long, value_name = "DIR")]
         archive: Option<PathBuf>,
-        /// Also compare the ledger with this retained checkpoint JSON file, as verify-checkpoint does; a ledger behind it, or another history, blocks.
+        /// Also compare the ledger with this retained checkpoint JSON file, as `ledger verify` does; a ledger behind it, or another history, blocks.
         #[arg(long, value_name = "CHECKPOINT")]
         checkpoint: Option<PathBuf>,
         #[command(flatten)]
         lock: LockArgs,
     },
-    /// Print the digest of the pass (SHA-256 of its bytes).
-    Digest {
-        /// The pass file.
-        file: PathBuf,
+    /// The approval itself: digest, review, test, sign-off and archive a pass.
+    #[command(subcommand_value_name = "VERB", subcommand_help_heading = "Verbs")]
+    Pass {
+        #[command(subcommand)]
+        verb: Option<PassVerb>,
     },
-    /// List the ledger of a pass: every spend, the totals, and whether the chain verified.
+    /// The spend record: show it, find receipts, and recover a damaged or lost ledger.
+    #[command(subcommand_value_name = "VERB", subcommand_help_heading = "Verbs")]
     Ledger {
-        /// The pass file.
-        file: PathBuf,
+        #[command(subcommand)]
+        verb: Option<LedgerVerb>,
+    },
+    /// Evidence: replay recorded spends against archived passes and your own records.
+    #[command(subcommand_value_name = "VERB", subcommand_help_heading = "Verbs")]
+    Audit {
+        #[command(subcommand)]
+        verb: Option<AuditVerb>,
+    },
+    /// Retained pass bytes: get one revision back, or list what an archive holds.
+    #[command(subcommand_value_name = "VERB", subcommand_help_heading = "Verbs")]
+    Archive {
+        #[command(subcommand)]
+        verb: Option<ArchiveVerb>,
+    },
+}
+
+/// `--pass PASS`: the pass file a command works on.
+#[derive(clap::Args)]
+struct PassArg {
+    /// The pass file.
+    #[arg(long = "pass", value_name = "PASS")]
+    file: PathBuf,
+}
+
+#[derive(Subcommand)]
+enum PassVerb {
+    /// Print the digest (SHA-256 of the bytes) to pin with --digest after review.
+    Digest {
+        #[command(flatten)]
+        pass: PassArg,
+    },
+    /// Derive the pass id from the owner and reference, before you write the pass.
+    Id {
+        /// Owner identity from the written approval.
+        #[arg(long)]
+        owner: String,
+        /// Stable written approval reference.
+        #[arg(long)]
+        reference: String,
+    },
+    /// Before approval: report name overlaps, wide port grants and hosts on network edges.
+    Lint {
+        #[command(flatten)]
+        pass: PassArg,
+    },
+    /// Before a run: count identical debit units that fit the current budgets.
+    #[command(
+        override_usage = "hallpass pass capacity [OPTIONS] --pass <PASS> <COUNTER> [--n N]\n       hallpass pass capacity [OPTIONS] --pass <PASS> --charge COUNTER=N [--charge COUNTER=N ...]"
+    )]
+    Capacity {
+        #[command(flatten)]
+        unit: cli_debit::DebitUnit,
+        #[command(flatten)]
+        lock: LockArgs,
+    },
+    /// When a new revision arrives: compare it with the one reviewed before, without authorizing either.
+    Diff(DiffArgs),
+    /// Before approval: replay a bounded, offline TOML case suite.
+    Test {
+        #[command(flatten)]
+        pass: PassArg,
+        /// TOML suite with version = 1 and dated `[[case]]` examples.
+        suite: PathBuf,
+        /// Replay the suite against bounded in-memory loosened-rule mutations.
+        #[arg(long)]
+        strength: bool,
+    },
+    /// Before a run: simulate ordered debits against one verified accounting snapshot.
+    Rehearse {
+        #[command(flatten)]
+        pass: PassArg,
+        /// Local version 1 TOML scenario with ordered steps, explicit instants and charge lists.
+        scenario: PathBuf,
+        #[command(flatten)]
+        lock: LockArgs,
+    },
+    /// When you build a consumer: compare the whole approval with the features it declares.
+    Coverage {
+        #[command(flatten)]
+        pass: PassArg,
+        /// Repeat for endpoints, names, live-window, target-on-every-debit and charge:COUNTER, or use none alone.
+        #[arg(long, required = true, value_name = "CAPABILITY")]
+        can: Vec<String>,
+    },
+    /// After the owner signs: verify the detached SSH signature over the exact pass.
+    Verify {
+        #[command(flatten)]
+        pass: PassArg,
+        /// Detached signature produced by the owner.
+        #[arg(long)]
+        signature: PathBuf,
+        /// Trusted OpenSSH allowed-signers file supplied independently by the verifier.
+        #[arg(long)]
+        allowed_signers: PathBuf,
+        /// Expected signer identity selected by the verifier.
+        #[arg(long)]
+        principal: String,
+        /// Retain the exact verified pass bytes in this private archive.
+        #[arg(long, value_name = "DIR")]
+        archive: Option<PathBuf>,
+        /// Verify as of this RFC 3339 instant instead of now, such as the time a revision was first used. A key the trusted signers file limits with valid-after or valid-before counts only inside that window.
+        #[arg(long, value_name = "TIME")]
+        at: Option<String>,
+        #[command(flatten)]
+        key: cli_verify::SignerKeyArgs,
+    },
+    /// After review: retain the exact pass bytes in a private archive directory.
+    Archive {
+        #[command(flatten)]
+        pass: PassArg,
+        /// Existing private archive directory (mode 0700).
+        #[arg(long, value_name = "DIR")]
+        archive: PathBuf,
+    },
+}
+
+#[derive(Subcommand)]
+enum LedgerVerb {
+    /// Any time: list every spend, the totals, and whether the chain verified.
+    Show {
+        #[command(flatten)]
+        pass: PassArg,
         /// Show only this counter.
         #[arg(long, value_name = "NAME")]
         counter: Option<String>,
@@ -201,106 +307,65 @@ enum Command {
         #[command(flatten)]
         lock: LockArgs,
     },
-    /// Retain the exact validated pass bytes in a private archive directory.
-    Archive {
-        /// Validated pass to retain.
-        file: PathBuf,
-        /// Existing private archive directory (mode 0700).
-        directory: PathBuf,
-    },
-    /// Print an archived pass byte-for-byte by its full digest.
-    Retrieve {
-        /// Private directory populated by archive.
-        directory: PathBuf,
-        /// Full sha256 digest from archive or a ledger entry.
-        digest: String,
-        /// Write the bytes to this new file (mode 0600) instead of printing
-        /// them. Refuses an existing file or a link.
-        #[arg(long, value_name = "FILE")]
-        output: Option<PathBuf>,
-    },
-    /// Find retained debit receipts for one exact caller reference across revisions.
+    /// After a lost spend reply: find the debits recorded for one exact caller reference.
     Receipt {
-        /// Pass whose available ledger history to search.
-        file: PathBuf,
+        #[command(flatten)]
+        pass: PassArg,
         /// Exact, case-sensitive opaque reference supplied at debit time.
         #[arg(long, value_name = "TEXT")]
         caller_ref: String,
         #[command(flatten)]
         lock: LockArgs,
     },
-    /// Replay retained endpoint decisions using their exact archived passes.
-    AuditReceipts {
-        /// Pass identifying the ledger to verify.
-        file: PathBuf,
-        /// Private directory populated by archive.
-        directory: PathBuf,
+    /// When the last ledger line is damaged: remove it, or add its missing line end.
+    ///
+    /// --drop-torn-tail removes a last line that is cut short, when the
+    /// witness proves it was never counted; the removed bytes are kept in a
+    /// new file beside the ledger (LEDGER.torn-N). --restore-final-newline
+    /// adds the missing line end to a last line that is whole, chains, and is
+    /// the line the witness recorded. --drop-blank-tail removes empty lines
+    /// (or white space) after the last line, when the witness recorded that
+    /// last line. --drop-torn-tail --counted removes a cut-short last line
+    /// that the witness counted, when no backup holds it: the ledger is then
+    /// one line behind its witness until `hallpass ledger adopt` adopts it in
+    /// place, which keeps the complete lines as receipts and carries the
+    /// counted line from the witness. Anything else is refused and nothing
+    /// is changed.
+    #[command(
+        group(clap::ArgGroup::new("repair_check").required(true).args(["preview", "token"])),
+        group(clap::ArgGroup::new("repair_kind").required(true).args(["drop_torn_tail", "restore_final_newline", "drop_blank_tail"]))
+    )]
+    Repair {
         #[command(flatten)]
-        signatures: cli_verify::SignatureArgs,
-        #[command(flatten)]
-        lock: LockArgs,
-    },
-    /// Audit historical charges against archived pass revisions.
-    AuditCharges {
-        /// Pass identifying the ledger to verify.
-        file: PathBuf,
-        /// Private directory populated by archive.
-        directory: PathBuf,
-        #[command(flatten)]
-        signatures: cli_verify::SignatureArgs,
-        #[command(flatten)]
-        lock: LockArgs,
-    },
-    /// Reconcile expected debits from a local JSON manifest.
-    Reconcile {
-        /// Pass identifying the ledger.
-        file: PathBuf,
-        /// Versioned JSON manifest.
-        manifest: PathBuf,
-        #[command(flatten)]
-        lock: LockArgs,
-    },
-    /// Compare explicit ledger backups against a single local witness.
-    CompareBackups {
-        /// Pass identifying the local witness. The live ledger may be missing.
-        file: PathBuf,
-        /// One to 32 ledger files, in the order to report.
-        #[arg(required = true, num_args = 1.., value_name = "CANDIDATE")]
-        candidates: Vec<PathBuf>,
-        /// Verify prefix relationships between witnessed extensions.
+        pass: PassArg,
+        /// Remove the cut-short last line.
         #[arg(long)]
-        ancestry: bool,
+        drop_torn_tail: bool,
+        /// With --drop-torn-tail: the witness counted the cut-short line; remove it anyway, then adopt the ledger in place.
+        #[arg(long, requires = "drop_torn_tail")]
+        counted: bool,
+        /// Add the missing line end to a whole last line that the witness recorded.
+        #[arg(long)]
+        restore_final_newline: bool,
+        /// Remove empty lines or white space after the last line, which the witness recorded.
+        #[arg(long)]
+        drop_blank_tail: bool,
+        /// Show what would be removed, and the token, without changing anything.
+        #[arg(long)]
+        preview: bool,
+        /// The token the preview printed; the repair runs only if nothing changed since.
+        #[arg(long, value_name = "TOKEN", conflicts_with = "preview")]
+        token: Option<String>,
         #[command(flatten)]
         lock: LockArgs,
     },
-    /// Export a checkpoint to retain separately from the ledger.
-    Checkpoint {
-        /// Pass with an existing ledger to checkpoint.
-        file: PathBuf,
-        /// Write the checkpoint to this new file (mode 0600) instead of
-        /// printing it. Refuses an existing file or a link. Checkpoint inputs
-        /// refuse a file that group or others can write.
-        #[arg(long, value_name = "FILE")]
-        output: Option<PathBuf>,
-        #[command(flatten)]
-        lock: LockArgs,
-    },
-    /// Verify a ledger against a retained checkpoint JSON file.
-    VerifyCheckpoint {
-        /// Ledger file itself (typically FILE.ledger).
-        ledger: PathBuf,
-        /// Retained JSON from the checkpoint command.
-        checkpoint: PathBuf,
-        #[command(flatten)]
-        lock: LockArgs,
-    },
-    /// Accept a ledger that was lost, changed outside hallpass, or has no witness, and record why.
+    /// When the ledger was lost, changed outside hallpass, or has no witness: accept it and record why.
     ///
     /// The adoption is written into the ledger. A lost or rewound ledger
     /// keeps the count its witness recorded: adoption never lowers a count.
     Adopt {
-        /// The pass file.
-        file: PathBuf,
+        #[command(flatten)]
+        pass: PassArg,
         /// Why (one line; it is recorded in the ledger).
         #[arg(long, value_name = "TEXT", required_unless_present = "preview")]
         reason: Option<String>,
@@ -340,58 +405,54 @@ enum Command {
         #[command(flatten)]
         lock: LockArgs,
     },
-    /// Repair a last ledger line that a failed write left damaged: remove it, or add its missing line end.
-    ///
-    /// --drop-torn-tail removes a last line that is cut short, when the
-    /// witness proves it was never counted; the removed bytes are kept in a
-    /// new file beside the ledger (LEDGER.torn-N). --restore-final-newline
-    /// adds the missing line end to a last line that is whole, chains, and is
-    /// the line the witness recorded. --drop-blank-tail removes empty lines
-    /// (or white space) after the last line, when the witness recorded that
-    /// last line. --drop-torn-tail --counted removes a cut-short last line
-    /// that the witness counted, when no backup holds it: the ledger is then
-    /// one line behind its witness until `hallpass adopt` adopts it in
-    /// place, which keeps the complete lines as receipts and carries the
-    /// counted line from the witness. Anything else is refused and nothing
-    /// is changed.
-    #[command(
-        group(clap::ArgGroup::new("repair_check").required(true).args(["preview", "token"])),
-        group(clap::ArgGroup::new("repair_kind").required(true).args(["drop_torn_tail", "restore_final_newline", "drop_blank_tail"]))
-    )]
-    Repair {
-        /// The pass file.
-        file: PathBuf,
-        /// Remove the cut-short last line.
+    /// Before restoring a ledger: compare backup copies against the local witness.
+    Backups {
+        #[command(flatten)]
+        pass: PassArg,
+        /// One to 32 ledger files, in the order to report.
+        #[arg(required = true, num_args = 1.., value_name = "CANDIDATE")]
+        candidates: Vec<PathBuf>,
+        /// Verify prefix relationships between witnessed extensions.
         #[arg(long)]
-        drop_torn_tail: bool,
-        /// With --drop-torn-tail: the witness counted the cut-short line; remove it anyway, then adopt the ledger in place.
-        #[arg(long, requires = "drop_torn_tail")]
-        counted: bool,
-        /// Add the missing line end to a whole last line that the witness recorded.
-        #[arg(long)]
-        restore_final_newline: bool,
-        /// Remove empty lines or white space after the last line, which the witness recorded.
-        #[arg(long)]
-        drop_blank_tail: bool,
-        /// Show what would be removed, and the token, without changing anything.
-        #[arg(long)]
-        preview: bool,
-        /// The token the preview printed; the repair runs only if nothing changed since.
-        #[arg(long, value_name = "TOKEN", conflicts_with = "preview")]
-        token: Option<String>,
+        ancestry: bool,
         #[command(flatten)]
         lock: LockArgs,
     },
-    /// After an adoption that may have lost lines, record which caller references may be in them, so guarded spends resume.
+    /// After spends: export a checkpoint to keep apart from the ledger.
+    Checkpoint {
+        #[command(flatten)]
+        pass: PassArg,
+        /// Write the checkpoint to this new file (mode 0600) instead of
+        /// printing it. Refuses an existing file or a link. Checkpoint inputs
+        /// refuse a file that group or others can write.
+        #[arg(long, value_name = "FILE")]
+        output: Option<PathBuf>,
+        #[command(flatten)]
+        lock: LockArgs,
+    },
+    /// Later: check the ledger against a checkpoint you kept.
+    Verify {
+        #[command(flatten)]
+        pass: PassArg,
+        /// Retained JSON from `hallpass ledger checkpoint`.
+        #[arg(long, value_name = "CHECKPOINT")]
+        checkpoint: PathBuf,
+        /// Check this ledger file (such as a backup copy) instead of the one beside the pass.
+        #[arg(long, value_name = "FILE")]
+        ledger: Option<PathBuf>,
+        #[command(flatten)]
+        lock: LockArgs,
+    },
+    /// After an adoption that may have lost lines: record which caller references may be in them, so guarded spends resume.
     ///
     /// The reconciliation is written into the ledger. From it on, a spend
     /// with --require-new-ref refuses a listed reference as a duplicate and
     /// checks any other reference against the ledger, until another
     /// adoption may lose lines.
-    ReconcileReferences {
-        /// The pass file.
-        file: PathBuf,
-        /// The sequence number of the latest adoption that may have lost lines (`unreconciled_adoption` in `hallpass ledger`).
+    References {
+        #[command(flatten)]
+        pass: PassArg,
+        /// The sequence number of the latest adoption that may have lost lines (`unreconciled_adoption` in `hallpass ledger show`).
         #[arg(long, value_name = "SEQ", value_parser = cli_debit::sequence)]
         adoption: u64,
         /// JSON file with `version` 1, the `pass_id` and the `references`: every caller reference that may be in the lost lines.
@@ -403,62 +464,67 @@ enum Command {
         #[command(flatten)]
         lock: LockArgs,
     },
-    /// Verify an owner's detached SSH signature over the exact validated pass.
-    VerifyApproval {
-        /// Signed pass file.
-        file: PathBuf,
-        /// Detached signature produced by the owner.
-        #[arg(long)]
-        signature: PathBuf,
-        /// Trusted OpenSSH allowed-signers file supplied independently by the verifier.
-        #[arg(long)]
-        allowed_signers: PathBuf,
-        /// Expected signer identity selected by the verifier.
-        #[arg(long)]
-        principal: String,
-        /// Retain the exact verified pass bytes in this private archive.
-        #[arg(long, value_name = "DIR")]
-        archive: Option<PathBuf>,
-        /// Verify as of this RFC 3339 instant instead of now, such as the time a revision was first used. A key the trusted signers file limits with valid-after or valid-before counts only inside that window.
-        #[arg(long, value_name = "TIME")]
-        at: Option<String>,
+}
+
+#[derive(Subcommand)]
+enum AuditVerb {
+    /// After a run: replay recorded endpoint decisions against their exact archived passes.
+    Receipts {
         #[command(flatten)]
-        key: cli_verify::SignerKeyArgs,
+        pass: PassArg,
+        /// Private directory populated by `hallpass pass archive`.
+        #[arg(long, value_name = "DIR")]
+        archive: PathBuf,
+        #[command(flatten)]
+        signatures: cli_verify::SignatureArgs,
+        #[command(flatten)]
+        lock: LockArgs,
     },
-    /// Compare two pass revisions without authorizing either one.
-    Diff(DiffArgs),
-    /// Compare an entire approval with a consumer's declared features.
-    ConsumerCoverage {
-        /// Pass whose enforced terms should be covered.
-        file: PathBuf,
-        /// Repeat for endpoints, names, live-window, target-on-every-debit and charge:COUNTER, or use none alone.
-        #[arg(long, required = true, value_name = "CAPABILITY")]
-        can: Vec<String>,
+    /// After a run: replay recorded charges against their archived pass revisions.
+    Charges {
+        #[command(flatten)]
+        pass: PassArg,
+        /// Private directory populated by `hallpass pass archive`.
+        #[arg(long, value_name = "DIR")]
+        archive: PathBuf,
+        #[command(flatten)]
+        signatures: cli_verify::SignatureArgs,
+        #[command(flatten)]
+        lock: LockArgs,
     },
-    /// Report name-restriction overlaps, wide port grants and hosts on network edges as advisory findings.
-    Lint {
-        /// Pass whose destination rules should be reviewed.
-        file: PathBuf,
+    /// After a run: reconcile the debits you expected, from a local JSON manifest, with the ledger.
+    Manifest {
+        #[command(flatten)]
+        pass: PassArg,
+        /// Versioned JSON manifest.
+        manifest: PathBuf,
+        #[command(flatten)]
+        lock: LockArgs,
     },
-    /// Replay a bounded, offline TOML case suite.
-    #[command(name = "test-pass", alias = "cases")]
-    Cases {
-        /// Validated approval to evaluate.
-        file: PathBuf,
-        /// TOML suite with version = 1 and dated `[[case]]` examples.
-        cases: PathBuf,
-        /// Replay the suite against bounded in-memory loosened-rule mutations.
-        #[arg(long)]
-        strength: bool,
+}
+
+#[derive(Subcommand)]
+enum ArchiveVerb {
+    /// When you need an approved text again: print an archived pass byte for byte by its digest.
+    Get {
+        /// Private directory populated by `hallpass pass archive`.
+        #[arg(long, value_name = "DIR")]
+        archive: PathBuf,
+        /// Full sha256 digest from `hallpass pass archive` or a ledger entry.
+        digest: String,
+        /// Write the bytes to this new file (mode 0600) instead of printing
+        /// them. Refuses an existing file or a link.
+        #[arg(long, value_name = "FILE")]
+        output: Option<PathBuf>,
     },
-    /// Derive a stable ID from an owner's written approval identity.
-    ApprovalId {
-        /// Owner identity from the written approval.
-        #[arg(long)]
-        owner: String,
-        /// Stable written approval reference.
-        #[arg(long)]
-        reference: String,
+    /// To see what an archive holds: list each retained revision, its pass id and provenance.
+    List {
+        /// Private directory populated by `hallpass pass archive`.
+        #[arg(long, value_name = "DIR")]
+        archive: PathBuf,
+        /// List only revisions of the pass with this id.
+        #[arg(long, value_name = "ID")]
+        pass_id: Option<String>,
     },
 }
 
@@ -466,11 +532,13 @@ enum Command {
 #[allow(clippy::struct_excessive_bools)]
 #[derive(clap::Args)]
 struct DiffArgs {
-    /// Previously reviewed pass.
-    old: PathBuf,
     /// Proposed replacement pass.
+    #[arg(long = "pass", value_name = "PASS")]
     new: PathBuf,
-    /// Project balances under both revisions using the live ledger: the one beside NEW, else the one beside OLD.
+    /// Previously reviewed pass to compare it with.
+    #[arg(long = "against", value_name = "OLD")]
+    old: PathBuf,
+    /// Project balances under both revisions using the live ledger: the one beside PASS, else the one beside OLD.
     #[arg(long)]
     budget_impact: bool,
     /// Sample changed destination decisions at the supplied review instant.
@@ -485,7 +553,7 @@ struct DiffArgs {
     /// RFC 3339 instant for --examples or --containment.
     #[arg(long, value_name = "TIMESTAMP")]
     at: Option<String>,
-    /// With --budget-impact, maximum milliseconds to wait for the ledger lock while another process holds it. Zero tries once; without it, diff waits as long as it takes.
+    /// With --budget-impact, maximum milliseconds to wait for the ledger lock while another process holds it. Zero tries once; without it, `pass diff` waits as long as it takes.
     #[arg(long, value_name = "MILLISECONDS", requires = "budget_impact", value_parser = cli_debit::milliseconds)]
     lock_timeout_ms: Option<u64>,
 }
@@ -498,79 +566,107 @@ struct LockArgs {
     lock_timeout_ms: Option<u64>,
 }
 
+/// The nouns, which group the commands off the hot path.
+const NOUNS: &[&str] = &["pass", "ledger", "audit", "archive"];
+
 impl Command {
+    /// The command's name as it is typed after `hallpass`, such as `spend`
+    /// or `ledger adopt`; a noun alone is its own name.
     const fn name(&self) -> &'static str {
         match self {
             Self::Help { .. } => "help",
             Self::Version => "version",
             Self::Init { .. } => "init",
             Self::Check { .. } => "check",
-            Self::Rehearse { .. } => "rehearse",
-            Self::Capacity { .. } => "capacity",
             Self::Status { .. } => "status",
             Self::Permits { .. } => "permits",
             Self::Spend { .. } => "spend",
             Self::Doctor { .. } => "doctor",
-            Self::Digest { .. } => "digest",
-            Self::Ledger { .. } => "ledger",
-            Self::Adopt { .. } => "adopt",
-            Self::Repair { .. } => "repair",
-            Self::ReconcileReferences { .. } => "reconcile-references",
-            Self::Archive { .. } => "archive",
-            Self::Retrieve { .. } => "retrieve",
-            Self::Receipt { .. } => "receipt",
-            Self::AuditReceipts { .. } => "audit-receipts",
-            Self::AuditCharges { .. } => "audit-charges",
-            Self::Reconcile { .. } => "reconcile",
-            Self::CompareBackups { .. } => "compare-backups",
-            Self::Checkpoint { .. } => "checkpoint",
-            Self::VerifyCheckpoint { .. } => "verify-checkpoint",
-            Self::VerifyApproval { .. } => "verify-approval",
-            Self::Diff(_) => "diff",
-            Self::ConsumerCoverage { .. } => "consumer-coverage",
-            Self::Lint { .. } => "lint",
-            Self::Cases { .. } => "test-pass",
-            Self::ApprovalId { .. } => "approval-id",
+            Self::Pass { verb } => match verb {
+                None => "pass",
+                Some(PassVerb::Digest { .. }) => "pass digest",
+                Some(PassVerb::Id { .. }) => "pass id",
+                Some(PassVerb::Lint { .. }) => "pass lint",
+                Some(PassVerb::Capacity { .. }) => "pass capacity",
+                Some(PassVerb::Diff(_)) => "pass diff",
+                Some(PassVerb::Test { .. }) => "pass test",
+                Some(PassVerb::Rehearse { .. }) => "pass rehearse",
+                Some(PassVerb::Coverage { .. }) => "pass coverage",
+                Some(PassVerb::Verify { .. }) => "pass verify",
+                Some(PassVerb::Archive { .. }) => "pass archive",
+            },
+            Self::Ledger { verb } => match verb {
+                None => "ledger",
+                Some(LedgerVerb::Show { .. }) => "ledger show",
+                Some(LedgerVerb::Receipt { .. }) => "ledger receipt",
+                Some(LedgerVerb::Repair { .. }) => "ledger repair",
+                Some(LedgerVerb::Adopt { .. }) => "ledger adopt",
+                Some(LedgerVerb::Backups { .. }) => "ledger backups",
+                Some(LedgerVerb::Checkpoint { .. }) => "ledger checkpoint",
+                Some(LedgerVerb::Verify { .. }) => "ledger verify",
+                Some(LedgerVerb::References { .. }) => "ledger references",
+            },
+            Self::Audit { verb } => match verb {
+                None => "audit",
+                Some(AuditVerb::Receipts { .. }) => "audit receipts",
+                Some(AuditVerb::Charges { .. }) => "audit charges",
+                Some(AuditVerb::Manifest { .. }) => "audit manifest",
+            },
+            Self::Archive { verb } => match verb {
+                None => "archive",
+                Some(ArchiveVerb::Get { .. }) => "archive get",
+                Some(ArchiveVerb::List { .. }) => "archive list",
+            },
         }
     }
 
     /// The `--lock-timeout-ms` of a command that takes the ledger lock.
     const fn lock_timeout_ms(&self) -> Option<u64> {
-        match self {
-            Self::Rehearse { lock, .. }
-            | Self::Capacity { lock, .. }
-            | Self::Status { lock, .. }
+        let lock = match self {
+            Self::Status { lock, .. }
             | Self::Doctor { lock, .. }
             | Self::Permits { lock, .. }
-            | Self::Ledger { lock, .. }
-            | Self::Adopt { lock, .. }
-            | Self::Repair { lock, .. }
-            | Self::ReconcileReferences { lock, .. }
-            | Self::Receipt { lock, .. }
-            | Self::AuditReceipts { lock, .. }
-            | Self::AuditCharges { lock, .. }
-            | Self::Reconcile { lock, .. }
-            | Self::CompareBackups { lock, .. }
-            | Self::Checkpoint { lock, .. }
-            | Self::VerifyCheckpoint { lock, .. } => lock.lock_timeout_ms,
+            | Self::Pass {
+                verb: Some(PassVerb::Rehearse { lock, .. } | PassVerb::Capacity { lock, .. }),
+            }
+            | Self::Ledger {
+                verb:
+                    Some(
+                        LedgerVerb::Show { lock, .. }
+                        | LedgerVerb::Receipt { lock, .. }
+                        | LedgerVerb::Repair { lock, .. }
+                        | LedgerVerb::Adopt { lock, .. }
+                        | LedgerVerb::Backups { lock, .. }
+                        | LedgerVerb::Checkpoint { lock, .. }
+                        | LedgerVerb::Verify { lock, .. }
+                        | LedgerVerb::References { lock, .. },
+                    ),
+            }
+            | Self::Audit {
+                verb:
+                    Some(
+                        AuditVerb::Receipts { lock, .. }
+                        | AuditVerb::Charges { lock, .. }
+                        | AuditVerb::Manifest { lock, .. },
+                    ),
+            } => lock,
             Self::Spend {
                 lock_timeout_ms, ..
-            } => *lock_timeout_ms,
-            Self::Diff(args) => args.lock_timeout_ms,
+            } => return *lock_timeout_ms,
+            Self::Pass {
+                verb: Some(PassVerb::Diff(args)),
+            } => return args.lock_timeout_ms,
             // These never take a ledger or witness lock.
             Self::Help { .. }
             | Self::Version
             | Self::Init { .. }
             | Self::Check { .. }
-            | Self::Digest { .. }
-            | Self::Archive { .. }
-            | Self::Retrieve { .. }
-            | Self::VerifyApproval { .. }
-            | Self::ConsumerCoverage { .. }
-            | Self::Lint { .. }
-            | Self::Cases { .. }
-            | Self::ApprovalId { .. } => None,
-        }
+            | Self::Pass { .. }
+            | Self::Ledger { verb: None }
+            | Self::Audit { verb: None }
+            | Self::Archive { .. } => return None,
+        };
+        lock.lock_timeout_ms
     }
 }
 
@@ -653,24 +749,25 @@ const READ_ONLY_COMMANDS: &[&str] = &[
     "version",
     "init",
     "check",
-    "rehearse",
-    "capacity",
+    "pass rehearse",
+    "pass capacity",
     "permits",
-    "digest",
+    "pass digest",
     "doctor",
-    "ledger",
-    "archive",
-    "retrieve",
-    "receipt",
-    "audit-receipts",
-    "audit-charges",
-    "reconcile",
-    "compare-backups",
-    "checkpoint",
-    "verify-checkpoint",
-    "verify-approval",
-    "diff",
-    "consumer-coverage",
+    "ledger show",
+    "pass archive",
+    "archive get",
+    "archive list",
+    "ledger receipt",
+    "audit receipts",
+    "audit charges",
+    "audit manifest",
+    "ledger backups",
+    "ledger checkpoint",
+    "ledger verify",
+    "pass verify",
+    "pass diff",
+    "pass coverage",
 ];
 
 /// What a failed command left in the ledger, as `error.recording`: `recorded`
@@ -696,7 +793,9 @@ fn recording(command: &str, error: &Error) -> Option<&'static str> {
             Some("not-recorded")
         }
         // `repair` removes only bytes that are not an entry: it never records.
-        _ if READ_ONLY_COMMANDS.contains(&command) || command == "repair" => Some("not-recorded"),
+        _ if READ_ONLY_COMMANDS.contains(&command) || command == "ledger repair" => {
+            Some("not-recorded")
+        }
         _ => None,
     }
 }
@@ -708,11 +807,11 @@ fn more_text(command: &str, file: Option<&Path>) -> String {
         Some(file)
             if matches!(
                 command,
-                "spend" | "adopt" | "reconcile-references" | "repair"
+                "spend" | "ledger adopt" | "ledger references" | "ledger repair"
             ) =>
         {
             readable::more(&format!(
-                "`hallpass --verbose doctor {}`",
+                "`hallpass --verbose doctor --pass {}`",
                 cli_short::shell_word(&file.display().to_string())
             ))
         }
@@ -729,13 +828,13 @@ fn witness_link_next(command: &str, file: Option<&Path>, error: &Error) -> Optio
                 && detail.contains("is a symbolic link; hallpass does not follow") =>
         {
             Some(format!(
-                "run `hallpass doctor {}` for the steps that fix the link",
+                "run `hallpass doctor --pass {}` for the steps that fix the link",
                 cli_short::shell_word(&file.display().to_string())
             ))
         }
         (Error::WitnessUnavailable { detail, dir, .. }, Some(file)) if command != "doctor" => {
             let doctor = format!(
-                "run `hallpass doctor {}`",
+                "run `hallpass doctor --pass {}`",
                 cli_short::shell_word(&file.display().to_string())
             );
             let dir = dir.as_deref().unwrap_or_else(|| Path::new("."));
@@ -754,7 +853,7 @@ fn witness_link_next(command: &str, file: Option<&Path>, error: &Error) -> Optio
 }
 
 /// The last resort that keeps the most, when it depends on the witness (a
-/// cut-short last line it counted): doctor and compare-backups name the
+/// cut-short last line it counted): doctor and ledger backups name the
 /// same one.
 fn witnessed_resort(file: Option<&Path>, error: &Error) -> Option<hallpass::LastResort> {
     match (error, file) {
@@ -783,7 +882,7 @@ fn error_output_with(
     // Only the commands that write may advise a recovery that writes.
     let message = if matches!(
         command,
-        "spend" | "adopt" | "reconcile-references" | "status"
+        "spend" | "ledger adopt" | "ledger references" | "status"
     ) {
         error.to_string()
     } else {
@@ -792,7 +891,7 @@ fn error_output_with(
     // The code and a short headline after the prefix, the next step, then
     // the full message indented; each line is made safe on its own, so
     // nothing in a path can add a line.
-    let read_only = !matches!(command, "spend" | "adopt" | "status");
+    let read_only = !matches!(command, "spend" | "ledger adopt" | "status");
     let summary = error.summary(read_only);
     let next = next
         .or_else(|| witness_link_next(command, file, error))
@@ -847,7 +946,7 @@ fn error_output_with(
         // Only commands that decide whether something is permitted say so.
         _ if matches!(
             command,
-            "spend" | "permits" | "check" | "rehearse" | "capacity" | "status"
+            "spend" | "permits" | "check" | "pass rehearse" | "pass capacity" | "status"
         ) =>
         {
             "Nothing was permitted.\n"
@@ -942,7 +1041,7 @@ fn init(file: &Path) -> Output {
             code: OK,
             json: json!({ "command": "init", "result": "ok", "file": file.display().to_string() }),
             text: format!(
-                "Wrote {} (mode 0600). It approves nothing: fill it in from the owner's written approval, then run `hallpass check {}`.\n",
+                "Wrote {} (mode 0600). It approves nothing: fill it in from the owner's written approval, then run `hallpass check --pass {}`.\n",
                 file.display(),
                 file.display()
             ),
@@ -1020,11 +1119,11 @@ fn consumer_coverage(file: &Path, tokens: &[String]) -> Output {
     use hallpass::review::{Capabilities, consumer_coverage as coverage};
     let caps = match Capabilities::parse(tokens) {
         Ok(caps) => caps,
-        Err(e) => return error_output("consumer-coverage", Some(file), &Error::Usage(e)),
+        Err(e) => return error_output("pass coverage", Some(file), &Error::Usage(e)),
     };
     let loaded = match hallpass::load(file) {
         Ok(p) => p,
-        Err(e) => return error_output("consumer-coverage", Some(file), &e),
+        Err(e) => return error_output("pass coverage", Some(file), &e),
     };
     StateDir::from_env().note_revision(&loaded);
     let report = coverage(&loaded, &caps);
@@ -1044,7 +1143,7 @@ fn consumer_coverage(file: &Path, tokens: &[String]) -> Output {
     Output {
         code,
         text,
-        json: json!({"command":"consumer-coverage","result":result,"pass_id":report.pass_id,"digest":report.digest,"declared":caps,"require_target":report.require_target,"findings":report.findings,"file":file.display().to_string()}),
+        json: json!({"command":"pass coverage","result":result,"pass_id":report.pass_id,"digest":report.digest,"declared":caps,"require_target":report.require_target,"findings":report.findings,"file":file.display().to_string()}),
     }
 }
 
@@ -1064,7 +1163,7 @@ fn approval_text_warnings(pass: &hallpass::Pass) -> Vec<String> {
 fn review_lint(file: &Path, clock: &Clock) -> Output {
     let loaded = match hallpass::load(file) {
         Ok(v) => v,
-        Err(e) => return error_output("lint", Some(file), &e),
+        Err(e) => return error_output("pass lint", Some(file), &e),
     };
     StateDir::from_env().note_revision(&loaded);
     let report = hallpass::review::lint(&loaded.pass, clock.now);
@@ -1129,7 +1228,7 @@ fn review_lint(file: &Path, clock: &Clock) -> Output {
     }
     Output {
         code: OK,
-        json: json!({"command":"lint","result":"ok","file":file.display().to_string(),"digest":loaded.digest.to_string(),"findings":listed,"truncated":truncated,"warnings":warnings,"window_warnings":window}),
+        json: json!({"command":"pass lint","result":"ok","file":file.display().to_string(),"digest":loaded.digest.to_string(),"findings":listed,"truncated":truncated,"warnings":warnings,"window_warnings":window}),
         text,
     }
 }
@@ -1174,12 +1273,12 @@ fn strength_text(report: &Value, out: &mut String) {
 fn review_cases(file: &Path, cases_file: &Path, strength: bool) -> Output {
     let loaded = match hallpass::load(file) {
         Ok(v) => v,
-        Err(e) => return error_output("test-pass", Some(file), &e),
+        Err(e) => return error_output("pass test", Some(file), &e),
     };
     StateDir::from_env().note_revision(&loaded);
     let mut file_handle = match hallpass::open_input(cases_file) {
         Ok(v) => v,
-        Err(e) => return error_output("test-pass", Some(cases_file), &e),
+        Err(e) => return error_output("pass test", Some(cases_file), &e),
     };
     let mut bytes = Vec::new();
     if let Err(e) = file_handle
@@ -1187,18 +1286,18 @@ fn review_cases(file: &Path, cases_file: &Path, strength: bool) -> Output {
         .take(256 * 1024 + 1)
         .read_to_end(&mut bytes)
     {
-        return error_output("test-pass", Some(cases_file), &Error::Usage(e.to_string()));
+        return error_output("pass test", Some(cases_file), &Error::Usage(e.to_string()));
     }
     if bytes.len() > 256 * 1024 {
         return error_output(
-            "test-pass",
+            "pass test",
             Some(cases_file),
             &Error::Usage("case suite exceeds 256 KiB".to_owned()),
         );
     }
     let Ok(text) = String::from_utf8(bytes) else {
         return error_output(
-            "test-pass",
+            "pass test",
             Some(cases_file),
             &Error::Usage("case suite is not UTF-8".to_owned()),
         );
@@ -1211,12 +1310,12 @@ fn review_cases(file: &Path, cases_file: &Path, strength: bool) -> Output {
     };
     let (results, strength_report) = match reviewed {
         Ok(v) => v,
-        Err(e) => return error_output("test-pass", Some(cases_file), &Error::Usage(e)),
+        Err(e) => return error_output("pass test", Some(cases_file), &Error::Usage(e)),
     };
     let mismatches = results.iter().filter(|v| v["match"] == false).count();
     let mut output = Output {
         code: if mismatches == 0 { OK } else { REFUSED },
-        json: json!({"command":"test-pass","result":if mismatches==0{"ok"}else{"mismatch"},"file":file.display().to_string(),"cases":cases_file.display().to_string(),"digest":loaded.digest.to_string(),"results":results,"mismatches":mismatches,"warnings":[]}),
+        json: json!({"command":"pass test","result":if mismatches==0{"ok"}else{"mismatch"},"file":file.display().to_string(),"cases":cases_file.display().to_string(),"digest":loaded.digest.to_string(),"results":results,"mismatches":mismatches,"warnings":[]}),
         text: {
             let mut text = format!(
                 "{} case(s), {} mismatch(es), digest {}\n",
@@ -1271,7 +1370,7 @@ fn approval_id(owner: &str, reference: &str) -> Output {
                     .collect();
             Output {
                 code: OK,
-                json: json!({"command":"approval-id","result":"ok","id":id,"owner":owner,"reference":reference,"warnings":warnings}),
+                json: json!({"command":"pass id","result":"ok","id":id,"owner":owner,"reference":reference,"warnings":warnings}),
                 text: format!("{id}\n"),
             }
         }
@@ -1283,7 +1382,7 @@ fn approval_id(owner: &str, reference: &str) -> Output {
             message.push_str(
                 "A pass with this owner and reference would not load, so no id was printed",
             );
-            let mut output = error_output("approval-id", None, &Error::Usage(message));
+            let mut output = error_output("pass id", None, &Error::Usage(message));
             output.json["problems"] = problems_json(&problems);
             output
         }
@@ -1408,7 +1507,7 @@ fn rehearse(file: &Path, scenario: &Path) -> Output {
     note_revision_of(file);
     let report = match hallpass::scenario::rehearse(file, scenario, &StateDir::from_env()) {
         Ok(report) => report,
-        Err(error) => return error_output("rehearse", Some(file), &error),
+        Err(error) => return error_output("pass rehearse", Some(file), &error),
     };
     let (code, result) = if report.stopped_at.is_some() {
         (REFUSED, "simulation-refused")
@@ -1433,7 +1532,7 @@ fn rehearse(file: &Path, scenario: &Path) -> Output {
         }
     }
     let mut json = json!(report);
-    json["command"] = json!("rehearse");
+    json["command"] = json!("pass rehearse");
     json["result"] = json!(result);
     Output { code, json, text }
 }
@@ -1459,7 +1558,7 @@ fn status_overlaps(
     if acknowledged > 0 {
         let _ = writeln!(
             text,
-            "Note: {acknowledged} name-restriction overlap(s) acknowledged by the owner in the pass; they still apply. `hallpass check` and `hallpass lint` list them."
+            "Note: {acknowledged} name-restriction overlap(s) acknowledged by the owner in the pass; they still apply. `hallpass check` and `hallpass pass lint` list them."
         );
     }
 }
@@ -1928,7 +2027,7 @@ fn digest(file: &Path) -> Output {
             Output {
                 code: OK,
                 json: json!({
-                    "command": "digest",
+                    "command": "pass digest",
                     "result": "ok",
                     "file": file.display().to_string(),
                     "digest": loaded.digest.to_string(),
@@ -1937,7 +2036,7 @@ fn digest(file: &Path) -> Output {
                 text: format!("{}\n", loaded.digest),
             }
         }
-        Err(e) => error_output("digest", Some(file), &e),
+        Err(e) => error_output("pass digest", Some(file), &e),
     }
 }
 
@@ -2238,7 +2337,7 @@ fn ledger_text(
     if let Some(seq) = view.unreconciled_adoption {
         let _ = writeln!(
             text,
-            "References: the adoption at {seq} may have lost lines and is not reconciled, so guarded spends (--require-new-ref) are refused as reference-inconclusive (see hallpass help reconcile-references)."
+            "References: the adoption at {seq} may have lost lines and is not reconciled, so guarded spends (--require-new-ref) are refused as reference-inconclusive (see hallpass help ledger references)."
         );
     }
     let _ = writeln!(text, "Current pass digest: {}", loaded.digest);
@@ -2348,7 +2447,7 @@ fn ledger(file: &Path, counter: Option<&str>, tail: Option<usize>, since: Option
         && !hallpass::is_counter_name(name)
     {
         return error_output(
-            "ledger",
+            "ledger show",
             Some(file),
             &Error::Usage(format!(
                 "--counter: `{}` is not a counter name (lower-case letters, digits, `_` and `-`, starting with a letter)",
@@ -2358,12 +2457,12 @@ fn ledger(file: &Path, counter: Option<&str>, tail: Option<usize>, since: Option
     }
     let loaded = match hallpass::load(file) {
         Ok(l) => l,
-        Err(e) => return error_output("ledger", Some(file), &e),
+        Err(e) => return error_output("ledger show", Some(file), &e),
     };
     StateDir::from_env().note_revision(&loaded);
     let view = match hallpass::read_ledger(&loaded, &StateDir::from_env()) {
         Ok(v) => v,
-        Err(e) => return error_output("ledger", Some(file), &e),
+        Err(e) => return error_output("ledger show", Some(file), &e),
     };
     let pass = &loaded.pass;
     let wanted = |name: &str| counter.is_none_or(|c| c == name);
@@ -2390,7 +2489,7 @@ fn ledger(file: &Path, counter: Option<&str>, tail: Option<usize>, since: Option
     Output {
         code: OK,
         json: json!({
-            "command": "ledger",
+            "command": "ledger show",
             "result": "ok",
             "file": file.display().to_string(),
             "ledger": view.path.display().to_string(),
@@ -2482,9 +2581,9 @@ fn preview_adopt(
                 "",
                 "  ",
             ),
-            json: json!({"command":"adopt", "result":"preview", "case":p.case.as_str(), "pass_id":p.pass_id, "seq":p.seq, "present":p.present, "carried":p.carried, "totals":p.totals, "from_note":p.from_note, "previous":p.previous.as_ref().map(witnessed_json), "rehearsal":rehearsal_json(p.rehearsal.as_ref(), p.previous.as_ref()), "checkpoint":p.checkpoint, "token":p.token, "warnings": inconclusive_references(p.makes_references_inconclusive(), "after this adoption,").into_iter().chain(carried_from_witness(&p)).chain(arrival_warning(&p)).chain(p.checkpoint.as_ref().map(|cp| checkpoint_warning(cp, p.checkpoint_gap.as_ref()))).chain(p.checkpoint_gap.as_ref().filter(|g| !g.exact()).map(placement_warning)).chain(hallpass::shared_directory_warning(file)).collect::<Vec<_>>()}),
+            json: json!({"command":"ledger adopt", "result":"preview", "case":p.case.as_str(), "pass_id":p.pass_id, "seq":p.seq, "present":p.present, "carried":p.carried, "totals":p.totals, "from_note":p.from_note, "previous":p.previous.as_ref().map(witnessed_json), "rehearsal":rehearsal_json(p.rehearsal.as_ref(), p.previous.as_ref()), "checkpoint":p.checkpoint, "token":p.token, "warnings": inconclusive_references(p.makes_references_inconclusive(), "after this adoption,").into_iter().chain(carried_from_witness(&p)).chain(arrival_warning(&p)).chain(p.checkpoint.as_ref().map(|cp| checkpoint_warning(cp, p.checkpoint_gap.as_ref()))).chain(p.checkpoint_gap.as_ref().filter(|g| !g.exact()).map(placement_warning)).chain(hallpass::shared_directory_warning(file)).collect::<Vec<_>>()}),
         },
-        Err(e) => error_output("adopt", Some(file), &e),
+        Err(e) => error_output("ledger adopt", Some(file), &e),
     }
 }
 
@@ -2642,7 +2741,7 @@ fn carried_source(from_note: &std::collections::BTreeMap<String, u64>) -> String
 fn inconclusive_references(applies: bool, when: &str) -> Vec<String> {
     applies
         .then(|| format!(
-            "{when} guarded spends (--require-new-ref) on this ledger are refused as reference-inconclusive until the references that may be in lost lines are reconciled. The adopted ledger may lack lines hallpass had recorded, so a guarded spend cannot show that a caller reference is new. List those references from your run records and record them with `hallpass reconcile-references` (see hallpass help reconcile-references). Check each reference against your run record."
+            "{when} guarded spends (--require-new-ref) on this ledger are refused as reference-inconclusive until the references that may be in lost lines are reconciled. The adopted ledger may lack lines hallpass had recorded, so a guarded spend cannot show that a caller reference is new. List those references from your run records and record them with `hallpass ledger references` (see hallpass help ledger references). Check each reference against your run record."
         ))
         .into_iter()
         .collect()
@@ -2670,7 +2769,7 @@ fn lossy_without_token(
         return None;
     }
     let mut command = format!(
-        "hallpass adopt {} --preview",
+        "hallpass ledger adopt --pass {} --preview",
         shell_arg(&file.display().to_string())
     );
     if carry_noted {
@@ -2725,7 +2824,7 @@ fn adopt(
         && let Some(refusal) =
             lossy_without_token(file, &state, (carry_noted, &rehearsal, checkpoint))
     {
-        return error_output("adopt", Some(file), &refusal);
+        return error_output("ledger adopt", Some(file), &refusal);
     }
     let adopted = match checkpoint {
         Some(cp) => hallpass::adopt_guarded_checkpoint(
@@ -2750,7 +2849,7 @@ fn adopt(
     };
     let outcome = match adopted {
         Ok(o) => o,
-        Err(e) => return error_output("adopt", Some(file), &e),
+        Err(e) => return error_output("ledger adopt", Some(file), &e),
     };
     let what = match outcome.case {
         hallpass::AdoptCase::LedgerMissing => "the ledger was missing; a new one was started",
@@ -2787,7 +2886,7 @@ fn adopt(
     Output {
         code: OK,
         json: json!({
-            "command": "adopt",
+            "command": "ledger adopt",
             "result": "ok",
             "file": file.display().to_string(),
             "ledger": outcome.ledger.display().to_string(),
@@ -2825,7 +2924,7 @@ fn reconcile_references(
             hallpass::reconcile_references(file, adoption, &references, reason, clock.now, &state)
         }) {
         Ok(o) => o,
-        Err(e) => return error_output("reconcile-references", Some(file), &e),
+        Err(e) => return error_output("ledger references", Some(file), &e),
     };
     let r = &outcome.reconciliation;
     let text = readable::prose(
@@ -2845,7 +2944,7 @@ fn reconcile_references(
     Output {
         code: OK,
         json: json!({
-            "command": "reconcile-references",
+            "command": "ledger references",
             "result": "ok",
             "file": file.display().to_string(),
             "ledger": outcome.ledger.display().to_string(),
@@ -2939,7 +3038,7 @@ fn archive(file: &Path, directory: &Path) -> Output {
     match archived {
         Ok((digest, provenance)) => {
             let how = provenance.approval().map_or_else(
-                || " without a signature record (verify-approval --archive records one)".to_owned(),
+                || " without a signature record (pass verify --archive records one)".to_owned(),
                 |approval| {
                     format!(
                         "; its signature record for principal {} is kept",
@@ -2950,10 +3049,64 @@ fn archive(file: &Path, directory: &Path) -> Output {
             Output {
                 code: 0,
                 text: format!("Archived: {digest}{how}\n"),
-                json: json!({"command": "archive", "result": "ok", "digest": digest.to_string(), "provenance": provenance.as_str(), "approval": provenance.approval()}),
+                json: json!({"command": "pass archive", "result": "ok", "digest": digest.to_string(), "provenance": provenance.as_str(), "approval": provenance.approval()}),
             }
         }
-        Err(e) => error_output("archive", Some(file), &e),
+        Err(e) => error_output("pass archive", Some(file), &e),
+    }
+}
+
+/// `archive list`: each revision the archive holds, with its pass id (null
+/// when the bytes no longer parse as a pass) and provenance. It reads only.
+fn archive_list(directory: &Path, pass_id: Option<&str>) -> Output {
+    const NAME: &str = "archive list";
+    let digests = match hallpass::archived_digests(directory) {
+        Ok(digests) => digests,
+        Err(e) => return error_output(NAME, None, &e),
+    };
+    let mut rows = Vec::new();
+    let mut text = String::new();
+    for digest in digests {
+        let revision = match hallpass::read_revision(directory, digest) {
+            Ok(Some(revision)) => revision,
+            Ok(None) => continue,
+            Err(e) => return error_output(NAME, None, &e),
+        };
+        let id = std::str::from_utf8(&revision.bytes)
+            .ok()
+            .and_then(|text| Pass::parse(text).ok())
+            .map(|pass| pass.id);
+        if pass_id.is_some_and(|wanted| id.as_deref() != Some(wanted)) {
+            continue;
+        }
+        let principal = revision.signed.as_ref().map(|(a, _)| a.principal.clone());
+        let provenance = if principal.is_some() {
+            "signature-recorded"
+        } else {
+            "unsigned"
+        };
+        let _ = writeln!(
+            text,
+            "{digest}  {}  {provenance}{}",
+            id.as_deref()
+                .map_or_else(|| "(not a valid pass)".to_owned(), quoted),
+            principal
+                .as_deref()
+                .map_or_else(String::new, |p| format!(" by {}", quoted(p)))
+        );
+        rows.push(json!({"digest": digest.to_string(), "pass_id": id, "provenance": provenance, "principal": principal}));
+    }
+    if rows.is_empty() {
+        text.push_str(if pass_id.is_some() {
+            "The archive holds no revision of that pass id.\n"
+        } else {
+            "The archive holds no revision.\n"
+        });
+    }
+    Output {
+        code: OK,
+        json: json!({"command": NAME, "result": "ok", "archive": directory.display().to_string(), "pass_id": pass_id, "revisions": rows}),
+        text,
     }
 }
 
@@ -2966,11 +3119,11 @@ fn retrieve(directory: &Path, digest: &str, output: Option<&Path>) -> Output {
         Ok(bytes) => {
             if let Some(path) = output {
                 if let Err(e) = hallpass::write_new_private(path, &bytes) {
-                    return error_output("retrieve", Some(path), &e);
+                    return error_output("archive get", Some(path), &e);
                 }
                 return Output {
                     code: 0,
-                    json: json!({"command": "retrieve", "result": "ok", "digest": digest, "output": path.display().to_string(), "mode": "0600", "length": bytes.len()}),
+                    json: json!({"command": "archive get", "result": "ok", "digest": digest, "output": path.display().to_string(), "mode": "0600", "length": bytes.len()}),
                     text: format!(
                         "Retrieved {digest} to {} (mode 0600, {} bytes)\n",
                         safe(&path.display().to_string()),
@@ -2980,18 +3133,18 @@ fn retrieve(directory: &Path, digest: &str, output: Option<&Path>) -> Output {
             }
             let Ok(text) = String::from_utf8(bytes) else {
                 return error_output(
-                    "retrieve",
+                    "archive get",
                     None,
                     &Error::Usage("archived pass is not UTF-8".into()),
                 );
             };
             Output {
                 code: 0,
-                json: json!({"command": "retrieve", "result": "ok", "digest": digest, "bytes": text}),
+                json: json!({"command": "archive get", "result": "ok", "digest": digest, "bytes": text}),
                 text,
             }
         }
-        Err(e) => error_output("retrieve", None, &e),
+        Err(e) => error_output("archive get", None, &e),
     }
 }
 
@@ -3031,7 +3184,7 @@ fn checkpoint(file: &Path, output: Option<&Path>) -> Output {
             let mut written = None;
             if let Some(path) = output {
                 if let Err(e) = hallpass::write_new_private(path, text.as_bytes()) {
-                    return error_output("checkpoint", Some(path), &e);
+                    return error_output("ledger checkpoint", Some(path), &e);
                 }
                 written = Some(path.display().to_string());
                 text = format!(
@@ -3041,7 +3194,7 @@ fn checkpoint(file: &Path, output: Option<&Path>) -> Output {
                     text.len()
                 );
             }
-            let mut json = json!({"command": "checkpoint", "result": "ok", "checkpoint": value, "local_corroboration": relation != hallpass::WitnessRelation::Absent, "witness": corroboration, "warnings": warning.into_iter().collect::<Vec<_>>()});
+            let mut json = json!({"command": "ledger checkpoint", "result": "ok", "checkpoint": value, "local_corroboration": relation != hallpass::WitnessRelation::Absent, "witness": corroboration, "warnings": warning.into_iter().collect::<Vec<_>>()});
             if let (Some(path), Some(map)) = (written, json.as_object_mut()) {
                 map.insert("output".to_owned(), json!(path));
                 map.insert("mode".to_owned(), json!("0600"));
@@ -3057,9 +3210,9 @@ fn checkpoint(file: &Path, output: Option<&Path>) -> Output {
         Ok(hallpass::CheckpointExport::Empty) => Output {
             code: REFUSED,
             text: String::new(),
-            json: json!({"command": "checkpoint", "result": "empty", "checkpoint": null, "local_corroboration": false, "witness": {"relation": "absent", "witnessed_seq": null, "exported_seq": null}, "warnings": ["Nothing has been recorded yet: no ledger exists, so there is no checkpoint to export."]}),
+            json: json!({"command": "ledger checkpoint", "result": "empty", "checkpoint": null, "local_corroboration": false, "witness": {"relation": "absent", "witnessed_seq": null, "exported_seq": null}, "warnings": ["Nothing has been recorded yet: no ledger exists, so there is no checkpoint to export."]}),
         },
-        Err(e) => error_output("checkpoint", Some(file), &e),
+        Err(e) => error_output("ledger checkpoint", Some(file), &e),
     }
 }
 
@@ -3077,7 +3230,7 @@ fn verify_checkpoint(ledger: &Path, checkpoint: &Path) -> Output {
                 _ => ("mismatch".to_owned(), 0, 2),
             };
             let relation = status.relation();
-            let mut value = json!({"command": "verify-checkpoint", "result": name, "relation": relation, "added": added, "trust_input": "supplied-checkpoint"});
+            let mut value = json!({"command": "ledger verify", "result": name, "relation": relation, "added": added, "trust_input": "supplied-checkpoint"});
             // A mismatch that is not a contradiction says why, in words; the
             // count of later entries means nothing for it.
             let why = match &status {
@@ -3119,7 +3272,7 @@ fn verify_checkpoint(ledger: &Path, checkpoint: &Path) -> Output {
                 json: value,
             }
         }
-        Err(e) => error_output("verify-checkpoint", Some(ledger), &e),
+        Err(e) => error_output("ledger verify", Some(ledger), &e),
     }
 }
 
@@ -3132,10 +3285,10 @@ const CLOCK_COMMANDS: &[&str] = &[
     "check",
     "permits",
     "spend",
-    "capacity",
-    "adopt",
-    "reconcile-references",
-    "lint",
+    "pass capacity",
+    "ledger adopt",
+    "ledger references",
+    "pass lint",
 ];
 
 fn command_clock(command: &Command) -> Result<Clock, Error> {
@@ -3175,22 +3328,23 @@ fn dispatch(cli: &Cli, format: Format) -> Output {
     };
     // Under the test clock, every ledger line the command writes is marked.
     let run = || match &cli.command {
-        Command::Help { topic } => cli_help::help(topic.as_deref(), format),
+        Command::Help { topic } => {
+            let topic = topic.join(" ");
+            cli_help::help((!topic.is_empty()).then_some(topic.as_str()), format)
+        }
         Command::Version => cli_help::version(),
         Command::Init { file } => init(file),
-        Command::Check { file } => check(file, &clock),
-        Command::Rehearse { file, scenario, .. } => rehearse(file, scenario),
-        Command::Capacity { unit, .. } => cli_debit::run_capacity(unit, &clock),
-        Command::Status { file, .. } => status(file, &clock),
+        Command::Check { pass } => check(&pass.file, &clock),
+        Command::Status { pass, .. } => status(&pass.file, &clock),
         Command::Permits {
-            file,
+            pass,
             to,
             name,
             duration,
             digest,
             ..
         } => permits(
-            file,
+            &pass.file,
             to,
             name.as_deref(),
             digest.as_deref(),
@@ -3218,53 +3372,121 @@ fn dispatch(cli: &Cli, format: Format) -> Output {
             &clock,
         ),
         Command::Doctor {
-            file,
+            pass,
             archive,
             checkpoint,
             ..
-        } => cli_doctor::doctor(file, archive.as_deref(), checkpoint.as_deref(), &clock),
-        Command::Digest { file } => digest(file),
-        Command::Ledger {
-            file,
+        } => cli_doctor::doctor(
+            &pass.file,
+            archive.as_deref(),
+            checkpoint.as_deref(),
+            &clock,
+        ),
+        Command::Pass { verb: Some(verb) } => dispatch_pass(verb, &clock),
+        Command::Ledger { verb: Some(verb) } => dispatch_ledger(verb, &clock),
+        Command::Audit { verb: Some(verb) } => match verb {
+            AuditVerb::Receipts {
+                pass,
+                archive,
+                signatures,
+                ..
+            } => cli_evidence::audit(&pass.file, archive, signatures),
+            AuditVerb::Charges {
+                pass,
+                archive,
+                signatures,
+                ..
+            } => cli_evidence::audit_charges(&pass.file, archive, signatures),
+            AuditVerb::Manifest { pass, manifest, .. } => {
+                cli_evidence::reconcile(&pass.file, manifest)
+            }
+        },
+        Command::Archive { verb: Some(verb) } => match verb {
+            ArchiveVerb::Get {
+                archive,
+                digest,
+                output,
+            } => retrieve(archive, digest, output.as_deref()),
+            ArchiveVerb::List { archive, pass_id } => archive_list(archive, pass_id.as_deref()),
+        },
+        // A noun alone lists its verbs.
+        Command::Pass { verb: None }
+        | Command::Ledger { verb: None }
+        | Command::Audit { verb: None }
+        | Command::Archive { verb: None } => cli_help::help(Some(name), format),
+    };
+    if clock.test {
+        hallpass::with_test_clock(run)
+    } else {
+        run()
+    }
+}
+
+fn dispatch_pass(verb: &PassVerb, clock: &Clock) -> Output {
+    match verb {
+        PassVerb::Digest { pass } => digest(&pass.file),
+        PassVerb::Id { owner, reference } => approval_id(owner, reference),
+        PassVerb::Lint { pass } => review_lint(&pass.file, clock),
+        PassVerb::Capacity { unit, .. } => cli_debit::run_capacity(unit, clock),
+        PassVerb::Diff(args) => cli_diff::review_diff(args),
+        PassVerb::Test {
+            pass,
+            suite,
+            strength,
+        } => review_cases(&pass.file, suite, *strength),
+        PassVerb::Rehearse { pass, scenario, .. } => rehearse(&pass.file, scenario),
+        PassVerb::Coverage { pass, can } => consumer_coverage(&pass.file, can),
+        PassVerb::Verify {
+            pass,
+            signature,
+            allowed_signers,
+            principal,
+            archive,
+            at,
+            key,
+        } => cli_verify::verify_approval(
+            &pass.file,
+            signature,
+            allowed_signers,
+            principal,
+            archive.as_deref(),
+            at.as_deref(),
+            key,
+        ),
+        PassVerb::Archive { pass, archive: dir } => archive(&pass.file, dir),
+    }
+}
+
+fn dispatch_ledger(verb: &LedgerVerb, clock: &Clock) -> Output {
+    match verb {
+        LedgerVerb::Show {
+            pass,
             counter,
             tail,
             since,
             ..
-        } => ledger(file, counter.as_deref(), *tail, *since),
-        Command::Archive { file, directory } => archive(file, directory),
-        Command::Retrieve {
-            directory,
-            digest,
-            output,
-        } => retrieve(directory, digest, output.as_deref()),
-        Command::Receipt {
-            file, caller_ref, ..
-        } => cli_evidence::receipt(file, caller_ref),
-        Command::AuditReceipts {
-            file,
-            directory,
-            signatures,
-            ..
-        } => cli_evidence::audit(file, directory, signatures),
-        Command::AuditCharges {
-            file,
-            directory,
-            signatures,
-            ..
-        } => cli_evidence::audit_charges(file, directory, signatures),
-        Command::Reconcile { file, manifest, .. } => cli_evidence::reconcile(file, manifest),
-        Command::CompareBackups {
-            file,
+        } => ledger(&pass.file, counter.as_deref(), *tail, *since),
+        LedgerVerb::Receipt {
+            pass, caller_ref, ..
+        } => cli_evidence::receipt(&pass.file, caller_ref),
+        LedgerVerb::Backups {
+            pass,
             candidates,
             ancestry,
             ..
-        } => cli_evidence::backups(file, candidates, *ancestry),
-        Command::Checkpoint { file, output, .. } => checkpoint(file, output.as_deref()),
-        Command::VerifyCheckpoint {
-            ledger, checkpoint, ..
-        } => verify_checkpoint(ledger, checkpoint),
-        Command::Adopt {
-            file,
+        } => cli_evidence::backups(&pass.file, candidates, *ancestry),
+        LedgerVerb::Checkpoint { pass, output, .. } => checkpoint(&pass.file, output.as_deref()),
+        LedgerVerb::Verify {
+            pass,
+            checkpoint,
+            ledger,
+            ..
+        } => {
+            let beside = hallpass::ledger_path(&pass.file);
+            verify_checkpoint(ledger.as_deref().unwrap_or(&beside), checkpoint)
+        }
+        LedgerVerb::Adopt {
+            pass,
             reason,
             preview,
             token,
@@ -3274,6 +3496,7 @@ fn dispatch(cli: &Cli, format: Format) -> Output {
             checkpoint,
             ..
         } => {
+            let file = &pass.file;
             let rehearsal = drop_rehearsal.as_ref().map_or(
                 if *carry_rehearsal {
                     hallpass::RehearsalTotals::Carry
@@ -3290,12 +3513,12 @@ fn dispatch(cli: &Cli, format: Format) -> Output {
                     reason.as_deref().unwrap_or_default(),
                     token.as_deref(),
                     (*carry_noted_totals, rehearsal, checkpoint.as_deref()),
-                    &clock,
+                    clock,
                 )
             }
         }
-        Command::Repair {
-            file,
+        LedgerVerb::Repair {
+            pass,
             restore_final_newline,
             drop_blank_tail,
             counted,
@@ -3303,49 +3526,18 @@ fn dispatch(cli: &Cli, format: Format) -> Output {
             token,
             ..
         } => cli_repair::repair(
-            file,
+            &pass.file,
             (*restore_final_newline, *drop_blank_tail, *counted),
             *preview,
             token.as_deref(),
         ),
-        Command::ReconcileReferences {
-            file,
+        LedgerVerb::References {
+            pass,
             adoption,
             references,
             reason,
             ..
-        } => reconcile_references(file, *adoption, references, reason, &clock),
-        Command::VerifyApproval {
-            file,
-            signature,
-            allowed_signers,
-            principal,
-            archive,
-            at,
-            key,
-        } => cli_verify::verify_approval(
-            file,
-            signature,
-            allowed_signers,
-            principal,
-            archive.as_deref(),
-            at.as_deref(),
-            key,
-        ),
-        Command::Diff(args) => cli_diff::review_diff(args),
-        Command::ConsumerCoverage { file, can } => consumer_coverage(file, can),
-        Command::Lint { file } => review_lint(file, &clock),
-        Command::Cases {
-            file,
-            cases,
-            strength,
-        } => review_cases(file, cases, *strength),
-        Command::ApprovalId { owner, reference } => approval_id(owner, reference),
-    };
-    if clock.test {
-        hallpass::with_test_clock(run)
-    } else {
-        run()
+        } => reconcile_references(&pass.file, *adoption, references, reason, clock),
     }
 }
 
@@ -3371,6 +3563,7 @@ impl Invocation {
         let mut expects_format = false;
         let mut topic = None;
         let mut looking_for_command = true;
+        let mut looking_for_verb = false;
         let mut json_flag = false;
         let mut json_count = 0;
         let mut format_count = 0;
@@ -3402,7 +3595,16 @@ impl Invocation {
             } else if looking_for_command {
                 looking_for_command = false;
                 if !arg.as_encoded_bytes().starts_with(b"-") {
+                    looking_for_verb = arg.to_str().is_some_and(|word| NOUNS.contains(&word));
                     topic = Some(arg.clone());
+                }
+            } else if looking_for_verb {
+                looking_for_verb = false;
+                if let (Some(noun), Some(verb)) =
+                    (topic.as_ref().and_then(|t| t.to_str()), arg.to_str())
+                    && !verb.starts_with('-')
+                {
+                    topic = Some(format!("{noun} {verb}").into());
                 }
             }
         }
@@ -3467,17 +3669,17 @@ const SHORT_PATHS: &[&str] = &[
     "spend",
     "permits",
     "check",
-    "capacity",
-    "rehearse",
+    "pass capacity",
+    "pass rehearse",
     "status",
     "doctor",
-    "adopt",
-    "reconcile-references",
-    "repair",
-    "compare-backups",
-    "archive",
-    "checkpoint",
-    "verify-checkpoint",
+    "ledger adopt",
+    "ledger references",
+    "ledger repair",
+    "ledger backups",
+    "pass archive",
+    "ledger checkpoint",
+    "ledger verify",
     "init",
 ];
 
@@ -3513,7 +3715,7 @@ fn emit(mut output: Output, format: Format) -> ExitCode {
             // An adoption preview is short by default: the preview, and at
             // most three warning sentences that keep every stop condition.
             let short_warnings = !readable::verbose()
-                && output.json["command"] == "adopt"
+                && output.json["command"] == "ledger adopt"
                 && output.json["result"] == "preview";
             if short_warnings {
                 let all: Vec<String> = output.json["warnings"]
@@ -3623,14 +3825,14 @@ fn durable_effect(json: &Value) -> Option<String> {
     };
     match (command, json["result"].as_str()?) {
         ("spend", "allowed") => entry("debit"),
-        ("adopt", "ok") => entry("adoption"),
-        ("reconcile-references", "ok") => entry("reference reconciliation"),
-        ("repair", "repaired") => Some("the repair IS done".to_string()),
-        ("archive", "ok") => Some("the pass IS archived".to_string()),
-        ("verify-approval", "verified") if !json["archive"].is_null() => {
+        ("ledger adopt", "ok") => entry("adoption"),
+        ("ledger references", "ok") => entry("reference reconciliation"),
+        ("ledger repair", "repaired") => Some("the repair IS done".to_string()),
+        ("pass archive", "ok") => Some("the pass IS archived".to_string()),
+        ("pass verify", "verified") if !json["archive"].is_null() => {
             Some("the signature record IS archived".to_string())
         }
-        ("retrieve" | "checkpoint", "ok") if json.get("output").is_some() => {
+        ("archive get" | "ledger checkpoint", "ok") if json.get("output").is_some() => {
             Some("the output file IS written".to_string())
         }
         ("init", "ok") => Some("the pass file IS created".to_string()),
@@ -3671,7 +3873,7 @@ fn unwritten_reply(output: &Output, error: &std::io::Error) -> ExitCode {
 /// Only a command name from clap's definition is passed here.
 fn help_advice(topic: Option<&str>) -> Value {
     let mut argv = vec!["hallpass", "help"];
-    argv.extend(topic);
+    argv.extend(topic.into_iter().flat_map(|t| t.split(' ')));
     argv.extend(["--format", "json"]);
     json!({"level":"info","type":"command-help","message":format!("Run {} for usage and examples.", argv.join(" ")), "argv":argv})
 }
@@ -3704,7 +3906,7 @@ fn clap_usage_lines(
     args: &[OsString],
 ) -> Vec<String> {
     let command = topic
-        .and_then(|name| definition.find_subcommand(name))
+        .and_then(|name| cli_help::find(definition, name))
         .unwrap_or(definition);
     if error.kind() == ErrorKind::UnknownArgument
         && let Some(sentence) = leading_dash_value_sentence(error, command, args)
@@ -3725,12 +3927,64 @@ fn clap_usage_lines(
         .unwrap_or(first)
         .trim_end_matches(':');
     let hint = (error.kind() == ErrorKind::UnknownArgument)
-        .then(|| option_after_double_dash_hint(error, args))
-        .flatten();
+        .then(|| {
+            option_after_double_dash_hint(error, args).or_else(|| pass_option_hint(command, args))
+        })
+        .flatten()
+        .or_else(|| {
+            (error.kind() == ErrorKind::MissingRequiredArgument)
+                .then(|| pass_option_hint(command, args))
+                .flatten()
+        });
     std::iter::once(headline.to_owned())
         .chain(hint)
         .chain(lines.map(str::to_owned))
         .collect()
+}
+
+/// The hint for a pass file given as a plain argument, as before the pass
+/// was named with `--pass`: the first plain argument after the command.
+fn pass_option_hint(command: &clap::Command, args: &[OsString]) -> Option<String> {
+    let words: Vec<&str> = args.iter().skip(1).filter_map(|a| a.to_str()).collect();
+    if words
+        .iter()
+        .any(|a| *a == "--pass" || a.starts_with("--pass="))
+        || !command
+            .get_arguments()
+            .any(|a| a.get_long() == Some("pass"))
+    {
+        return None;
+    }
+    let takes_value = |word: &str| {
+        word.strip_prefix("--").is_some_and(|long| {
+            !long.contains('=')
+                && (long == "format"
+                    || command
+                        .get_arguments()
+                        .any(|a| a.get_long() == Some(long) && a.get_action().takes_values()))
+        })
+    };
+    let name = command.get_name();
+    let mut after = words.iter().skip_while(|w| **w != name).skip(1);
+    let mut plain = None;
+    while let Some(word) = after.next() {
+        if *word == "--" {
+            plain = after.next();
+            break;
+        }
+        if takes_value(word) {
+            after.next();
+        } else if !word.starts_with('-') {
+            plain = Some(word);
+            break;
+        }
+    }
+    plain.map(|file| {
+        format!(
+            "give the pass file with `--pass {}`",
+            cli_short::shell_word(file)
+        )
+    })
 }
 
 /// The hint for an unexpected argument that starts with `-` and stands after
@@ -3829,8 +4083,15 @@ fn main() -> ExitCode {
         .topic
         .as_deref()
         .and_then(OsStr::to_str)
-        .and_then(|s| definition.find_subcommand(s))
-        .map(|c| c.get_name().to_string());
+        .and_then(|s| {
+            // The longest known part of the path: `ledger nope` is `ledger`.
+            cli_help::find(&definition, s)
+                .map(|_| s.to_owned())
+                .or_else(|| {
+                    let noun = s.split(' ').next()?;
+                    cli_help::find(&definition, noun).map(|_| noun.to_owned())
+                })
+        });
     if let Some(message) = &input.flag_conflict {
         return emit(parse_error(topic.as_deref(), message), Format::Json);
     }

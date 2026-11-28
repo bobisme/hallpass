@@ -1,4 +1,4 @@
-//! Retained checkpoints: reading one exactly as `verify-checkpoint` does,
+//! Retained checkpoints: reading one exactly as `ledger verify` does,
 //! and what one shows about the ledger beside a pass, for
 //! `doctor --checkpoint` and `adopt --checkpoint`.
 //!
@@ -94,12 +94,12 @@ pub(super) fn check(checkpoint: &Checkpoint) -> Result<Digest, Error> {
     let hash = checkpoint.hash.parse::<Digest>().map_err(Error::Usage)?;
     if checkpoint.totals.as_ref().is_some_and(|t| !valid_totals(t)) {
         return Err(Error::Usage(format!(
-            "invalid checkpoint totals: each must be a counter name with a whole number from 0 to {MAX_CEILING}; export the checkpoint again with `hallpass checkpoint`"
+            "invalid checkpoint totals: each must be a counter name with a whole number from 0 to {MAX_CEILING}; export the checkpoint again with `hallpass ledger checkpoint`"
         )));
     }
     if checkpoint.latest.is_some() && latest(checkpoint).is_none() {
         return Err(Error::Usage(
-            "invalid checkpoint latest time: it must be an RFC 3339 time such as 2026-11-28T09:00:00Z; export the checkpoint again with `hallpass checkpoint`".to_owned(),
+            "invalid checkpoint latest time: it must be an RFC 3339 time such as 2026-11-28T09:00:00Z; export the checkpoint again with `hallpass ledger checkpoint`".to_owned(),
         ));
     }
     if let Some(anchors) = &checkpoint.anchors
@@ -109,7 +109,7 @@ pub(super) fn check(checkpoint: &Checkpoint) -> Result<Digest, Error> {
             }))
     {
         return Err(Error::Usage(format!(
-            "invalid checkpoint anchors: at most {MAX_ANCHORS}, each a sequence from 1 to below the checkpoint's own with a line hash; export the checkpoint again with `hallpass checkpoint`"
+            "invalid checkpoint anchors: at most {MAX_ANCHORS}, each a sequence from 1 to below the checkpoint's own with a line hash; export the checkpoint again with `hallpass ledger checkpoint`"
         )));
     }
     Ok(hash)
@@ -124,9 +124,9 @@ fn latest(checkpoint: &Checkpoint) -> Option<OffsetDateTime> {
     OffsetDateTime::parse(text, &Rfc3339).ok()
 }
 
-/// Read a retained checkpoint file as `verify-checkpoint` reads it.
+/// Read a retained checkpoint file as `ledger verify` reads it.
 ///
-/// The file holds the JSON that `hallpass --format json checkpoint`
+/// The file holds the JSON that `hallpass --format json ledger checkpoint`
 /// prints, or the checkpoint object alone, at most
 /// [`MAX_CHECKPOINT_BYTES`]. It is opened under the trusted signers
 /// file's owner and mode rule and symbolic link handling
@@ -208,7 +208,7 @@ impl CheckpointGap {
 
     /// Whether the ledger reaches the checkpoint's sequence, with another
     /// line there than the one the checkpoint commits to
-    /// (`verify-checkpoint` says relation mismatch).
+    /// (`ledger verify` says relation mismatch).
     #[must_use]
     pub const fn reaches(&self) -> bool {
         self.ledger_seq >= self.checkpoint_seq
@@ -332,7 +332,7 @@ fn span(from: u64, to: u64, plural: &str, single: &str) -> String {
 #[non_exhaustive]
 pub enum CheckpointCover {
     /// The ledger holds the checkpointed line, followed by `added` more
-    /// entries (`verify-checkpoint` says exact or extended): nothing the
+    /// entries (`ledger verify` says exact or extended): nothing the
     /// checkpoint commits to is missing.
     Holds {
         /// Entries after the checkpointed one.
@@ -343,11 +343,11 @@ pub enum CheckpointCover {
         /// The adoption's sequence.
         seq: u64,
     },
-    /// The ledger ends before the checkpointed line (`verify-checkpoint`
+    /// The ledger ends before the checkpointed line (`ledger verify`
     /// says relation shorter).
     Behind(CheckpointGap),
     /// The ledger reaches the checkpointed sequence with another line there
-    /// (`verify-checkpoint` says relation mismatch), placed by the
+    /// (`ledger verify` says relation mismatch), placed by the
     /// checkpoint's line hashes as a shorter ledger is: the lines it proves
     /// its own, and the carry that counts every other line as new.
     Parted(CheckpointGap),
@@ -365,7 +365,7 @@ pub enum CheckpointCover {
     },
     /// The ledger holds the checkpointed line, but the totals, line hashes or
     /// latest time the checkpoint records contradict its lines
-    /// (`verify-checkpoint` says `<part>-mismatch`). Nothing is carried from it.
+    /// (`ledger verify` says `<part>-mismatch`). Nothing is carried from it.
     Contradicted(Contradiction),
 }
 
@@ -385,7 +385,7 @@ pub enum CheckpointPart {
 }
 
 impl CheckpointPart {
-    /// The word `verify-checkpoint` puts before `-mismatch`.
+    /// The word `ledger verify` puts before `-mismatch`.
     #[must_use]
     pub const fn name(self) -> &'static str {
         match self {
@@ -701,7 +701,7 @@ impl Given {
             }
             CheckpointCover::Behind(gap) | CheckpointCover::Parted(gap) => Ok(gap),
             CheckpointCover::Holds { added } => Err(refuse(format!(
-                "{ledger} holds the line the checkpoint commits to (sequence {}){}, so nothing it records is missing and there is nothing to adopt from it; nothing was recorded. Run `hallpass doctor {pass}` to see whether anything else needs an adoption",
+                "{ledger} holds the line the checkpoint commits to (sequence {}){}, so nothing it records is missing and there is nothing to adopt from it; nothing was recorded. Run `hallpass doctor --pass {pass}` to see whether anything else needs an adoption",
                 cp.seq,
                 if added == 0 {
                     String::new()
@@ -710,7 +710,7 @@ impl Given {
                 }
             ))),
             CheckpointCover::Adopted { seq } => Err(refuse(format!(
-                "the adoption at entry {seq} of {ledger} already acted on this checkpoint (sequence {}), so there is nothing left to carry from it; nothing was recorded. Run `hallpass doctor {pass} --checkpoint {file}`",
+                "the adoption at entry {seq} of {ledger} already acted on this checkpoint (sequence {}), so there is nothing left to carry from it; nothing was recorded. Run `hallpass doctor --pass {pass} --checkpoint {file}`",
                 cp.seq
             ))),
             CheckpointCover::Forked { ledger_seq } => Err(refuse(format!(
@@ -723,7 +723,7 @@ impl Given {
                 quote_path(&self.file)
             ))),
             CheckpointCover::Contradicted(contradiction) => Err(refuse(format!(
-                "{ledger} holds the line the checkpoint {file} commits to (sequence {}), but the checkpoint's {} part contradicts it: {}. Nothing was recorded. Give the checkpoint exported from this ledger, then run `hallpass adopt {pass} --checkpoint CHECKPOINT` again",
+                "{ledger} holds the line the checkpoint {file} commits to (sequence {}), but the checkpoint's {} part contradicts it: {}. Nothing was recorded. Give the checkpoint exported from this ledger, then run `hallpass ledger adopt --pass {pass} --checkpoint CHECKPOINT --preview` again",
                 cp.seq,
                 contradiction.part.name(),
                 contradiction.detail
@@ -743,7 +743,7 @@ impl Given {
             return Ok(());
         }
         Err(Error::Usage(format!(
-            "--checkpoint: the ledger changed while the adoption waited for its lock (it now ends at sequence {}, not {}), so what the checkpoint shows about it must be found again; nothing was recorded. Run `hallpass doctor {} --checkpoint {}` again",
+            "--checkpoint: the ledger changed while the adoption waited for its lock (it now ends at sequence {}, not {}), so what the checkpoint shows about it must be found again; nothing was recorded. Run `hallpass doctor --pass {} --checkpoint {}` again",
             parsed.seq,
             gap.ledger_seq,
             pass_path.display(),
@@ -777,6 +777,6 @@ impl Given {
 /// count: find the checkpointed history, or have the owner decide.
 fn no_merge_step(file: &impl std::fmt::Display, seq: u64) -> String {
     format!(
-        "Find a copy of the ledger that holds sequence {seq} (`hallpass verify-checkpoint COPY {file}` says exact or extended for it) and put it back beside the pass. If no copy is left, the lost entries are not counted here: stop spending under this pass and have the owner decide, for example on a new pass with lower ceilings"
+        "Find a copy of the ledger that holds sequence {seq} (`hallpass ledger verify --pass PASS --ledger COPY --checkpoint {file}` says exact or extended for it) and put it back beside the pass. If no copy is left, the lost entries are not counted here: stop spending under this pass and have the owner decide, for example on a new pass with lower ceilings"
     )
 }

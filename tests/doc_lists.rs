@@ -277,15 +277,27 @@ bytes = 100
         fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).expect("mode");
     }
 
-    /// The command names of `hallpass help`.
+    /// The command names of `hallpass help`: each top-level command, and
+    /// each verb of a noun as `NOUN VERB` (a noun alone only lists them).
     fn commands(dir: &Path) -> BTreeSet<String> {
-        let help = hallpass(dir, &["help"]);
-        help["commands"]
-            .as_array()
-            .expect("command directory")
-            .iter()
-            .map(|c| c["name"].as_str().expect("name").to_owned())
-            .collect()
+        let names = |help: &Value| -> Vec<String> {
+            help["commands"]
+                .as_array()
+                .expect("command directory")
+                .iter()
+                .map(|c| c["name"].as_str().expect("name").to_owned())
+                .collect()
+        };
+        let mut all = BTreeSet::new();
+        for name in names(&hallpass(dir, &["help"])) {
+            let verbs = names(&hallpass(dir, &["help", &name]));
+            if verbs.is_empty() {
+                all.insert(name);
+            } else {
+                all.extend(verbs.into_iter().map(|verb| format!("{name} {verb}")));
+            }
+        }
+        all
     }
 
     #[test]
@@ -316,9 +328,12 @@ bytes = 100
                 "`CLOCK_COMMANDS` names {name}, which is not a command"
             );
         }
-        let listed: BTreeSet<String> = code_words(&section("### Test clock"))
-            .into_iter()
-            .filter(|word| commands.contains(word))
+        let listed: BTreeSet<String> = section("### Test clock")
+            .split('`')
+            .skip(1)
+            .step_by(2)
+            .filter(|span| commands.contains(*span))
+            .map(str::to_owned)
             .collect();
         assert_eq!(
             listed, clock,
@@ -412,13 +427,17 @@ bytes = 100
     #[test]
     fn the_json_fields_cover_parse_errors() {
         let dir = tempfile::tempdir().expect("dir");
-        let parse = hallpass(dir.path(), &["spend", "p.toml", "calls", "--n", "x"]);
+        let parse = hallpass(
+            dir.path(),
+            &["spend", "--pass", "p.toml", "calls", "--n", "x"],
+        );
         assert_eq!(parse["error"]["code"], "usage", "{parse}");
         assert_eq!(parse["command"], "spend", "{parse}");
         assert_documented("error", &parse);
     }
 
     #[test]
+    #[allow(clippy::too_many_lines)]
     fn the_json_fields_cover_real_replies() {
         let dir = tempfile::tempdir().expect("tempdir");
         let dir = dir.path();
@@ -431,22 +450,23 @@ bytes = 100
                 .replace("network = \"192.0.2.0/28\"", "network = \"192.0.2.0/27\""),
         );
 
-        let check = hallpass(dir, &["check", "p.toml"]);
+        let check = hallpass(dir, &["check", "--pass", "p.toml"]);
         assert_eq!(
             check["name_restriction_overlaps"].as_array().map(Vec::len),
             Some(1),
             "{check}"
         );
         assert_documented("check", &check);
-        let empty = hallpass(dir, &["checkpoint", "p.toml"]);
+        let empty = hallpass(dir, &["ledger", "checkpoint", "--pass", "p.toml"]);
         assert_eq!(empty["result"], "empty");
-        assert_documented("checkpoint", &empty);
+        assert_documented("ledger checkpoint", &empty);
 
         let to = "192.0.2.10:443/tcp@app.example.org";
         let allowed = hallpass(
             dir,
             &[
                 "spend",
+                "--pass",
                 "p.toml",
                 "--charge",
                 "requests=1",
@@ -464,6 +484,7 @@ bytes = 100
             dir,
             &[
                 "spend",
+                "--pass",
                 "p.toml",
                 "--charge",
                 "requests=1",
@@ -478,7 +499,7 @@ bytes = 100
             duplicate["refusal"]["code"], "duplicate-reference",
             "{duplicate}"
         );
-        let preview = hallpass(dir, &["spend", "p.toml", "requests", "--dry-run"]);
+        let preview = hallpass(dir, &["spend", "--pass", "p.toml", "requests", "--dry-run"]);
         assert_eq!(preview["result"], "would-allow", "{preview}");
         for reply in [&allowed, &duplicate, &preview] {
             assert_documented("spend", reply);
@@ -488,6 +509,7 @@ bytes = 100
             dir,
             &[
                 "permits",
+                "--pass",
                 "p.toml",
                 "--to",
                 to,
@@ -497,10 +519,10 @@ bytes = 100
         );
         assert_eq!(permits["refused_target"], 2, "{permits}");
         assert_documented("permits", &permits);
-        assert_documented("status", &hallpass(dir, &["status", "p.toml"]));
-        let exported = hallpass(dir, &["checkpoint", "p.toml"]);
+        assert_documented("status", &hallpass(dir, &["status", "--pass", "p.toml"]));
+        let exported = hallpass(dir, &["ledger", "checkpoint", "--pass", "p.toml"]);
         assert_eq!(exported["result"], "ok", "{exported}");
-        assert_documented("checkpoint", &exported);
+        assert_documented("ledger checkpoint", &exported);
 
         let digest = allowed["digest"].as_str().expect("digest");
         fs::write(
@@ -510,18 +532,24 @@ bytes = 100
             ),
         )
         .expect("manifest");
-        let reconcile = hallpass(dir, &["reconcile", "p.toml", "manifest.json"]);
+        let reconcile = hallpass(
+            dir,
+            &["audit", "manifest", "--pass", "p.toml", "manifest.json"],
+        );
         assert_eq!(
             reconcile["rows"][0]["differences"][0]["field"], "charge.requests",
             "{reconcile}"
         );
-        assert_documented("reconcile", &reconcile);
+        assert_documented("audit manifest", &reconcile);
 
-        let diff = hallpass(dir, &["diff", "p.toml", "q.toml"]);
+        let diff = hallpass(
+            dir,
+            &["pass", "diff", "--pass", "q.toml", "--against", "p.toml"],
+        );
         assert_eq!(diff["changes"].as_array().map(Vec::len), Some(2), "{diff}");
-        assert_documented("diff", &diff);
+        assert_documented("pass diff", &diff);
 
-        let error = hallpass(dir, &["status", "missing.toml"]);
+        let error = hallpass(dir, &["status", "--pass", "missing.toml"]);
         assert_eq!(error["result"], "error", "{error}");
         assert_documented("error", &error);
     }

@@ -144,7 +144,7 @@ impl Env {
         self.write(trust, &format!("{principal} {public}"));
     }
 
-    /// Sign `file` as `key`, and record the signature with `verify-approval
+    /// Sign `file` as `key`, and record the signature with `pass verify
     /// --archive`. Returns the digest.
     fn sign_and_record(&self, key: &str, file: &str) -> String {
         self.keygen(&[
@@ -160,7 +160,9 @@ impl Env {
         let signature = format!("{file}.sig");
         let reply = self.json(
             &[
-                "verify-approval",
+                "pass",
+                "verify",
+                "--pass",
                 file,
                 "--signature",
                 &signature,
@@ -173,7 +175,7 @@ impl Env {
             ],
             0,
         );
-        // The archive holds a record; verify-approval verified it, but the
+        // The archive holds a record; pass verify verified it, but the
         // archive's provenance says only that a record is there.
         assert_eq!(reply["provenance"], "signature-recorded", "{reply}");
         fs::remove_file(self.path(&signature)).expect("remove the signature");
@@ -225,11 +227,17 @@ fn forged(env: &Env) -> (String, String) {
     let signed = env.sign_and_record("owner", "p.toml");
     assert_eq!(env.spend(), 1);
     env.write("p.toml", &extra());
-    let archived = env.json(&["archive", "p.toml", "arch"], 0);
+    let archived = env.json(
+        &["pass", "archive", "--pass", "p.toml", "--archive", "arch"],
+        0,
+    );
     assert_eq!(archived["provenance"], "unsigned");
     let unsigned = text_of(&archived["digest"]).to_owned();
     assert_eq!(env.spend(), 2);
-    let before = env.json(&["audit-charges", "p.toml", "arch"], 2);
+    let before = env.json(
+        &["audit", "charges", "--pass", "p.toml", "--archive", "arch"],
+        2,
+    );
     assert_eq!(
         before["gaps"]["approval-unverified"]["digests"][0]["digest"],
         unsigned.as_str(),
@@ -257,8 +265,18 @@ fn without_allowed_signers_a_forged_record_never_reads_as_verified() {
     let (_, forged_digest) = forged(&env);
 
     // The record is reported as a record, and the audit is not complete.
-    for command in ["audit-receipts", "audit-charges"] {
-        let audit = env.json(&[command, "p.toml", "arch"], 2);
+    for command in ["audit receipts", "audit charges"] {
+        let audit = env.json(
+            &[
+                "audit",
+                &command["audit ".len()..],
+                "--pass",
+                "p.toml",
+                "--archive",
+                "arch",
+            ],
+            2,
+        );
         assert_eq!(audit["result"], "incomplete", "{command}: {audit}");
         assert_eq!(
             audit["signatures"],
@@ -278,7 +296,17 @@ fn without_allowed_signers_a_forged_record_never_reads_as_verified() {
         assert_eq!(gap["digests"][1]["digest"], forged_digest.as_str());
         assert!(audit["gaps"].get("approval-unverified").is_none());
 
-        let text = env.text(&[command, "p.toml", "arch"], 2);
+        let text = env.text(
+            &[
+                "audit",
+                &command["audit ".len()..],
+                "--pass",
+                "p.toml",
+                "--archive",
+                "arch",
+            ],
+            2,
+        );
         assert!(text.contains(" audit incomplete."), "{text}");
         assert!(!text.contains("confirmed"), "{text}");
         assert!(!affirmative(&text).contains("verified"), "{text}");
@@ -308,8 +336,19 @@ fn with_allowed_signers_a_forged_record_fails_reverification_and_names_the_diges
     // and the audit names the digest and the reason.
     let trust = Digest::of(&fs::read(env.path("trust")).expect("trust")).to_string();
     let with = ["--allowed-signers", "trust", "--principal", OWNER];
-    for command in ["audit-receipts", "audit-charges"] {
-        let args = [&[command, "p.toml", "arch"][..], &with[..]].concat();
+    for command in ["audit receipts", "audit charges"] {
+        let args = [
+            &[
+                "audit",
+                &command["audit ".len()..],
+                "--pass",
+                "p.toml",
+                "--archive",
+                "arch",
+            ][..],
+            &with[..],
+        ]
+        .concat();
         let audit = env.json(&args, 2);
         assert_eq!(audit["result"], "incomplete", "{command}: {audit}");
         assert_eq!(
@@ -359,7 +398,11 @@ fn with_allowed_signers_a_forged_record_fails_reverification_and_names_the_diges
         );
     }
     let text = env.text(
-        &[&["audit-receipts", "p.toml", "arch"][..], &with[..]].concat(),
+        &[
+            &["audit", "receipts", "--pass", "p.toml", "--archive", "arch"][..],
+            &with[..],
+        ]
+        .concat(),
         2,
     );
     let line = |prefix: &str| {
@@ -388,8 +431,11 @@ fn moving_a_rejected_record_aside_lets_the_owner_record_a_real_signature() {
     let env = Env::new();
     let (_, forged_digest) = forged(&env);
     let audit = [
-        "audit-charges",
+        "audit",
+        "charges",
+        "--pass",
         "p.toml",
+        "--archive",
         "arch",
         "--allowed-signers",
         "trust",
@@ -411,7 +457,9 @@ fn moving_a_rejected_record_aside_lets_the_owner_record_a_real_signature() {
     ]);
     let kept = env.json(
         &[
-            "verify-approval",
+            "pass",
+            "verify",
+            "--pass",
             "p.toml",
             "--signature",
             "p.toml.sig",
@@ -468,8 +516,19 @@ fn a_genuinely_signed_engagement_reverifies_clean() {
     env.spend();
 
     let pinned = ["--allowed-signers", "trust", "--principal", OWNER];
-    for command in ["audit-receipts", "audit-charges"] {
-        let all = [&[command, "p.toml", "arch"][..], &pinned[..]].concat();
+    for command in ["audit receipts", "audit charges"] {
+        let all = [
+            &[
+                "audit",
+                &command["audit ".len()..],
+                "--pass",
+                "p.toml",
+                "--archive",
+                "arch",
+            ][..],
+            &pinned[..],
+        ]
+        .concat();
         let audit = env.json(&all, 0);
         assert_eq!(audit["result"], "complete", "{command}: {audit}");
         assert_eq!(audit["gaps"], json!({}), "{command}");
@@ -501,14 +560,21 @@ fn a_genuinely_signed_engagement_reverifies_clean() {
         );
     }
     let text = env.text(
-        &[&["audit-receipts", "p.toml", "arch"][..], &pinned[..]].concat(),
+        &[
+            &["audit", "receipts", "--pass", "p.toml", "--archive", "arch"][..],
+            &pinned[..],
+        ]
+        .concat(),
         0,
     );
     assert_eq!(text.matches(" confirmed\n").count(), 3, "{text}");
 
     // The same genuine archive without --allowed-signers is not complete:
     // nothing in it shows who wrote the records.
-    let audit = env.json(&["audit-charges", "p.toml", "arch"], 2);
+    let audit = env.json(
+        &["audit", "charges", "--pass", "p.toml", "--archive", "arch"],
+        2,
+    );
     assert_eq!(audit["result"], "incomplete");
     assert_eq!(audit["gaps"].as_object().map(serde_json::Map::len), Some(1));
     assert_eq!(
@@ -543,8 +609,19 @@ fn a_wrong_trust_file_or_principal_fails_reverification() {
             "wrong-principal",
         ),
     ] {
-        for command in ["audit-receipts", "audit-charges"] {
-            let all = [&[command, "p.toml", "arch"][..], &args[..]].concat();
+        for command in ["audit receipts", "audit charges"] {
+            let all = [
+                &[
+                    "audit",
+                    &command["audit ".len()..],
+                    "--pass",
+                    "p.toml",
+                    "--archive",
+                    "arch",
+                ][..],
+                &args[..],
+            ]
+            .concat();
             let audit = env.json(&all, 2);
             assert_eq!(audit["result"], "incomplete", "{all:?}: {audit}");
             let gap = &audit["gaps"]["signature-rejected"]["digests"][0];
@@ -561,7 +638,10 @@ fn a_wrong_trust_file_or_principal_fails_reverification() {
 
     // A record whose signature file is not an SSH signature at all.
     env.write("q.toml", &format!("{}# other\n", pass()));
-    let archived = env.json(&["archive", "q.toml", "arch"], 0);
+    let archived = env.json(
+        &["pass", "archive", "--pass", "q.toml", "--archive", "arch"],
+        0,
+    );
     let other: Digest = text_of(&archived["digest"]).parse().expect("digest");
     archive_verified_signature(
         &env.path("arch"),
@@ -575,8 +655,11 @@ fn a_wrong_trust_file_or_principal_fails_reverification() {
     env.spend();
     let audit = env.json(
         &[
-            "audit-charges",
+            "audit",
+            "charges",
+            "--pass",
             "p.toml",
+            "--archive",
             "arch",
             "--allowed-signers",
             "trust",
@@ -590,10 +673,14 @@ fn a_wrong_trust_file_or_principal_fails_reverification() {
 }
 
 #[test]
+#[allow(clippy::too_many_lines)]
 fn reverification_needs_a_usable_ssh_keygen_and_a_readable_trust_file() {
     let mut env = Env::new();
     env.write("p.toml", &pass());
-    let archived = env.json(&["archive", "p.toml", "arch"], 0);
+    let archived = env.json(
+        &["pass", "archive", "--pass", "p.toml", "--archive", "arch"],
+        0,
+    );
     let digest: Digest = text_of(&archived["digest"]).parse().expect("digest");
     archive_verified_signature(
         &env.path("arch"),
@@ -612,8 +699,19 @@ fn reverification_needs_a_usable_ssh_keygen_and_a_readable_trust_file() {
         vec!["--allowed-signers", "trust", "--principal", " "],
         vec!["--principal", OWNER],
     ] {
-        for command in ["audit-receipts", "audit-charges"] {
-            let all = [&[command, "p.toml", "arch"][..], &args[..]].concat();
+        for command in ["audit receipts", "audit charges"] {
+            let all = [
+                &[
+                    "audit",
+                    &command["audit ".len()..],
+                    "--pass",
+                    "p.toml",
+                    "--archive",
+                    "arch",
+                ][..],
+                &args[..],
+            ]
+            .concat();
             let reply = env.json(&all, 1);
             assert_eq!(reply["result"], "error", "{all:?}: {reply}");
         }
@@ -623,9 +721,18 @@ fn reverification_needs_a_usable_ssh_keygen_and_a_readable_trust_file() {
     let empty = env.path("empty");
     fs::create_dir(&empty).expect("empty");
     env.path = Some(empty);
-    for command in ["audit-receipts", "audit-charges"] {
+    for command in ["audit receipts", "audit charges"] {
         let reply = env.json(
-            &[command, "p.toml", "arch", "--allowed-signers", "trust"],
+            &[
+                "audit",
+                &command["audit ".len()..],
+                "--pass",
+                "p.toml",
+                "--archive",
+                "arch",
+                "--allowed-signers",
+                "trust",
+            ],
             1,
         );
         assert!(
@@ -633,7 +740,17 @@ fn reverification_needs_a_usable_ssh_keygen_and_a_readable_trust_file() {
             "{reply}"
         );
         // Without --allowed-signers nothing runs ssh-keygen.
-        let audit = env.json(&[command, "p.toml", "arch"], 2);
+        let audit = env.json(
+            &[
+                "audit",
+                &command["audit ".len()..],
+                "--pass",
+                "p.toml",
+                "--archive",
+                "arch",
+            ],
+            2,
+        );
         assert_eq!(audit["result"], "incomplete");
     }
 
@@ -641,9 +758,18 @@ fn reverification_needs_a_usable_ssh_keygen_and_a_readable_trust_file() {
     env.shim(
         "#!/bin/sh\necho 'unknown option -- Y' >&2\necho 'usage: ssh-keygen [-q] [-a rounds]' >&2\nexit 1\n",
     );
-    for command in ["audit-receipts", "audit-charges"] {
+    for command in ["audit receipts", "audit charges"] {
         let reply = env.json(
-            &[command, "p.toml", "arch", "--allowed-signers", "trust"],
+            &[
+                "audit",
+                &command["audit ".len()..],
+                "--pass",
+                "p.toml",
+                "--archive",
+                "arch",
+                "--allowed-signers",
+                "trust",
+            ],
             1,
         );
         assert!(
@@ -651,12 +777,14 @@ fn reverification_needs_a_usable_ssh_keygen_and_a_readable_trust_file() {
             "{reply}"
         );
     }
-    // verify-approval shares the verifier: an unusable one is an error there
+    // pass verify shares the verifier: an unusable one is an error there
     // too, not an `untrusted-key` refusal.
     env.write("p.toml.sig", "not a signature\n");
     let reply = env.json(
         &[
-            "verify-approval",
+            "pass",
+            "verify",
+            "--pass",
             "p.toml",
             "--signature",
             "p.toml.sig",
@@ -698,8 +826,11 @@ fn a_trust_file_that_changes_during_reverification_does_not_change_the_result() 
     ));
     let audit = env.json(
         &[
-            "audit-charges",
+            "audit",
+            "charges",
+            "--pass",
             "p.toml",
+            "--archive",
             "arch",
             "--allowed-signers",
             "trust",
@@ -730,7 +861,10 @@ impl Library {
         let mut digests = Vec::new();
         for (text, lines) in [(pass(), 2), (extra(), 1)] {
             env.write("p.toml", &text);
-            let archived = env.json(&["archive", "p.toml", "arch"], 0);
+            let archived = env.json(
+                &["pass", "archive", "--pass", "p.toml", "--archive", "arch"],
+                0,
+            );
             let digest: Digest = text_of(&archived["digest"]).parse().expect("digest");
             archive_verified_signature(
                 &env.path("arch"),
@@ -912,7 +1046,10 @@ fn reading_records_alone_is_never_complete() {
 fn the_archive_keeps_calling_a_record_a_record() {
     let env = Env::new();
     env.write("p.toml", &pass());
-    let archived = env.json(&["archive", "p.toml", "arch"], 0);
+    let archived = env.json(
+        &["pass", "archive", "--pass", "p.toml", "--archive", "arch"],
+        0,
+    );
     let digest: Digest = text_of(&archived["digest"]).parse().expect("digest");
     archive_verified_signature(
         &env.path("arch"),
@@ -922,9 +1059,15 @@ fn the_archive_keeps_calling_a_record_a_record() {
         Digest::of(b"t"),
     )
     .expect("record");
-    let again = env.json(&["archive", "p.toml", "arch"], 0);
+    let again = env.json(
+        &["pass", "archive", "--pass", "p.toml", "--archive", "arch"],
+        0,
+    );
     assert_eq!(again["provenance"], "signature-recorded");
-    let text = env.text(&["archive", "p.toml", "arch"], 0);
+    let text = env.text(
+        &["pass", "archive", "--pass", "p.toml", "--archive", "arch"],
+        0,
+    );
     assert!(!text.contains("verified"), "{text}");
     assert!(
         text.contains(&format!(

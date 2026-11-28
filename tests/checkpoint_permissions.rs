@@ -98,9 +98,24 @@ impl Case {
 
     /// Spend once and export a checkpoint with `--output`.
     fn exported(&self) {
-        let (code, _, err) = self.json(&["spend", "p.toml", "--charge", "requests=1", "--to", TO]);
+        let (code, _, err) = self.json(&[
+            "spend",
+            "--pass",
+            "p.toml",
+            "--charge",
+            "requests=1",
+            "--to",
+            TO,
+        ]);
         assert_eq!(code, 0, "{err}");
-        let (code, reply, err) = self.json(&["checkpoint", "p.toml", "--output", "cp.json"]);
+        let (code, reply, err) = self.json(&[
+            "ledger",
+            "checkpoint",
+            "--pass",
+            "p.toml",
+            "--output",
+            "cp.json",
+        ]);
         assert_eq!(code, 0, "{err}");
         assert_eq!(reply["output"], "cp.json");
         assert_eq!(reply["mode"], "0600");
@@ -114,12 +129,20 @@ fn mode(path: &Path) -> u32 {
 #[test]
 fn output_writes_mode_0600_under_a_loose_umask() {
     let case = Case::new();
-    let (code, _, err) = case.json(&["spend", "p.toml", "--charge", "requests=1", "--to", TO]);
+    let (code, _, err) = case.json(&[
+        "spend",
+        "--pass",
+        "p.toml",
+        "--charge",
+        "requests=1",
+        "--to",
+        TO,
+    ]);
     assert_eq!(code, 0, "{err}");
     let out = Command::new("sh")
         .arg("-c")
         .arg(format!(
-            "umask 002; exec {BIN} --format json checkpoint p.toml --output cp.json"
+            "umask 002; exec {BIN} --format json ledger checkpoint --pass p.toml --output cp.json"
         ))
         .current_dir(case.dir.path())
         .env("HOME", case.path("home"))
@@ -132,7 +155,14 @@ fn output_writes_mode_0600_under_a_loose_umask() {
     let reply: Value = serde_json::from_slice(&out.stdout).expect("json");
     assert_eq!(reply["checkpoint"]["pass_id"], "perm-2026-11");
     // The file holds the checkpoint and verifies.
-    let (code, reply, err) = case.json(&["verify-checkpoint", "p.toml.ledger", "cp.json"]);
+    let (code, reply, err) = case.json(&[
+        "ledger",
+        "verify",
+        "--pass",
+        "p.toml",
+        "--checkpoint",
+        "cp.json",
+    ]);
     assert_eq!(code, 0, "{err}");
     assert_eq!(reply["result"], "exact");
 }
@@ -141,14 +171,35 @@ fn output_writes_mode_0600_under_a_loose_umask() {
 fn output_refuses_an_existing_file_and_a_link() {
     let case = Case::new();
     case.exported();
-    let (code, _, err) = case.json(&["checkpoint", "p.toml", "--output", "cp.json"]);
+    let (code, _, err) = case.json(&[
+        "ledger",
+        "checkpoint",
+        "--pass",
+        "p.toml",
+        "--output",
+        "cp.json",
+    ]);
     assert_eq!(code, 1, "{err}");
     symlink("cp.json", case.path("link.json")).expect("link");
-    let (code, _, _) = case.json(&["checkpoint", "p.toml", "--output", "link.json"]);
+    let (code, _, _) = case.json(&[
+        "ledger",
+        "checkpoint",
+        "--pass",
+        "p.toml",
+        "--output",
+        "link.json",
+    ]);
     assert_eq!(code, 1);
     // Nothing is written for a pass with no ledger.
     case.write("q.toml", &pass("perm-other", "2026-11-20T17:00:00Z"));
-    let (code, _, _) = case.json(&["checkpoint", "q.toml", "--output", "q.json"]);
+    let (code, _, _) = case.json(&[
+        "ledger",
+        "checkpoint",
+        "--pass",
+        "q.toml",
+        "--output",
+        "q.json",
+    ]);
     assert_eq!(code, 2);
     assert!(!case.path("q.json").exists());
 }
@@ -159,9 +210,24 @@ fn every_checkpoint_input_refuses_a_writable_file() {
     case.exported();
     fs::set_permissions(case.path("cp.json"), fs::Permissions::from_mode(0o666)).expect("chmod");
     for args in [
-        vec!["verify-checkpoint", "p.toml.ledger", "cp.json"],
-        vec!["doctor", "p.toml", "--checkpoint", "cp.json"],
-        vec!["adopt", "p.toml", "--checkpoint", "cp.json", "--preview"],
+        vec![
+            "ledger",
+            "verify",
+            "--pass",
+            "p.toml",
+            "--checkpoint",
+            "cp.json",
+        ],
+        vec!["doctor", "--pass", "p.toml", "--checkpoint", "cp.json"],
+        vec![
+            "ledger",
+            "adopt",
+            "--pass",
+            "p.toml",
+            "--checkpoint",
+            "cp.json",
+            "--preview",
+        ],
     ] {
         let (code, reply, err) = case.json(&args);
         assert_eq!(code, 1, "{args:?}: {reply} {err}");
@@ -173,12 +239,26 @@ fn every_checkpoint_input_refuses_a_writable_file() {
     }
     // Group write alone is refused too; owner-only modes are accepted.
     fs::set_permissions(case.path("cp.json"), fs::Permissions::from_mode(0o620)).expect("chmod");
-    let (code, _, _) = case.json(&["verify-checkpoint", "p.toml.ledger", "cp.json"]);
+    let (code, _, _) = case.json(&[
+        "ledger",
+        "verify",
+        "--pass",
+        "p.toml",
+        "--checkpoint",
+        "cp.json",
+    ]);
     assert_eq!(code, 1);
     for readable in [0o644, 0o600, 0o400] {
         fs::set_permissions(case.path("cp.json"), fs::Permissions::from_mode(readable))
             .expect("chmod");
-        let (code, reply, err) = case.json(&["verify-checkpoint", "p.toml.ledger", "cp.json"]);
+        let (code, reply, err) = case.json(&[
+            "ledger",
+            "verify",
+            "--pass",
+            "p.toml",
+            "--checkpoint",
+            "cp.json",
+        ]);
         assert_eq!(code, 0, "{readable:o}: {err}");
         assert_eq!(reply["result"], "exact");
     }
@@ -189,11 +269,25 @@ fn a_link_is_resolved_and_its_target_is_checked() {
     let case = Case::new();
     case.exported();
     symlink("cp.json", case.path("link.json")).expect("link");
-    let (code, reply, err) = case.json(&["verify-checkpoint", "p.toml.ledger", "link.json"]);
+    let (code, reply, err) = case.json(&[
+        "ledger",
+        "verify",
+        "--pass",
+        "p.toml",
+        "--checkpoint",
+        "link.json",
+    ]);
     assert_eq!(code, 0, "{err}");
     assert_eq!(reply["result"], "exact");
     fs::set_permissions(case.path("cp.json"), fs::Permissions::from_mode(0o666)).expect("chmod");
-    let (code, reply, err) = case.json(&["verify-checkpoint", "p.toml.ledger", "link.json"]);
+    let (code, reply, err) = case.json(&[
+        "ledger",
+        "verify",
+        "--pass",
+        "p.toml",
+        "--checkpoint",
+        "link.json",
+    ]);
     assert_eq!(code, 1);
     let said = format!("{reply}{err}");
     assert!(said.contains("insecure-permissions"), "{said}");
@@ -205,7 +299,14 @@ fn a_dangling_link_is_an_error() {
     let case = Case::new();
     case.exported();
     symlink("missing.json", case.path("gone.json")).expect("link");
-    let (code, _, _) = case.json(&["verify-checkpoint", "p.toml.ledger", "gone.json"]);
+    let (code, _, _) = case.json(&[
+        "ledger",
+        "verify",
+        "--pass",
+        "p.toml",
+        "--checkpoint",
+        "gone.json",
+    ]);
     assert_eq!(code, 1);
 }
 
@@ -213,19 +314,30 @@ fn a_dangling_link_is_an_error() {
 #[test]
 fn a_renewal_under_the_same_id_is_widened_and_keeps_the_budget() {
     let case = Case::new();
-    let (code, _, err) = case.json(&["spend", "p.toml", "--charge", "requests=4", "--to", TO]);
+    let (code, _, err) = case.json(&[
+        "spend",
+        "--pass",
+        "p.toml",
+        "--charge",
+        "requests=4",
+        "--to",
+        TO,
+    ]);
     assert_eq!(code, 0, "{err}");
     case.write(
         "renewed.toml",
         &pass("perm-2026-11", "2026-11-23T17:00:00Z"),
     );
     let (code, reply, err) = case.json(&[
+        "pass",
         "diff",
         "--containment",
         "--at",
         NOW,
-        "p.toml",
+        "--pass",
         "renewed.toml",
+        "--against",
+        "p.toml",
     ]);
     assert_eq!(code, 2, "{err}");
     assert_eq!(reply["result"], "widened");
@@ -238,7 +350,15 @@ fn a_renewal_under_the_same_id_is_widened_and_keeps_the_budget() {
     assert_eq!(fields, ["approval.valid_until"]);
     // The reviewer overrides; the operator replaces the pass with mv.
     fs::rename(case.path("renewed.toml"), case.path("p.toml")).expect("mv");
-    let (code, reply, err) = case.json(&["spend", "p.toml", "--charge", "requests=1", "--to", TO]);
+    let (code, reply, err) = case.json(&[
+        "spend",
+        "--pass",
+        "p.toml",
+        "--charge",
+        "requests=1",
+        "--to",
+        TO,
+    ]);
     assert_eq!(code, 0, "{err}");
     assert!(reply.to_string().contains("\"spent\":5"), "{reply}");
 }
@@ -246,11 +366,26 @@ fn a_renewal_under_the_same_id_is_widened_and_keeps_the_budget() {
 #[test]
 fn a_new_id_starts_a_new_ledger() {
     let case = Case::new();
-    let (code, _, err) = case.json(&["spend", "p.toml", "--charge", "requests=4", "--to", TO]);
+    let (code, _, err) = case.json(&[
+        "spend",
+        "--pass",
+        "p.toml",
+        "--charge",
+        "requests=4",
+        "--to",
+        TO,
+    ]);
     assert_eq!(code, 0, "{err}");
     case.write("next.toml", &pass("perm-2026-12", "2026-11-23T17:00:00Z"));
-    let (code, reply, err) =
-        case.json(&["spend", "next.toml", "--charge", "requests=1", "--to", TO]);
+    let (code, reply, err) = case.json(&[
+        "spend",
+        "--pass",
+        "next.toml",
+        "--charge",
+        "requests=1",
+        "--to",
+        TO,
+    ]);
     assert_eq!(code, 0, "{err}");
     assert!(reply.to_string().contains("\"spent\":1"), "{reply}");
     assert!(case.path("next.toml.ledger").exists());

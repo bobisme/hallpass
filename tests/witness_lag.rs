@@ -121,7 +121,7 @@ impl Case {
     }
 
     fn spend_in(&self, state: &str, pass: &str) -> (i32, Value) {
-        self.json_in(state, &["spend", pass, "calls", "--to", TO])
+        self.json_in(state, &["spend", "--pass", pass, "calls", "--to", TO])
     }
 
     fn spend(&self, pass: &str) -> (i32, Value) {
@@ -136,7 +136,7 @@ impl Case {
         let (rc, out) = self.spend(pass);
         assert_eq!(rc, 0, "{out}");
         fs::write(self.witness(), before).expect("rewind witness");
-        let (_, status) = self.json(&["status", pass]);
+        let (_, status) = self.json(&["status", "--pass", pass]);
         assert_eq!(status["ledger"]["witness"], "extended", "{status}");
     }
 
@@ -172,14 +172,17 @@ fn assert_adoption_refused(case: &Case, state: &str, copy: &str) {
     let ledger = format!("{copy}.ledger");
     let before = fs::read(case.path(&ledger)).ok();
     let witness = fs::read(case.state(state).join("hallpass/lag-2026-11.witness")).ok();
-    let (rc, preview) = case.json_in(state, &["adopt", copy, "--preview"]);
+    let (rc, preview) = case.json_in(state, &["ledger", "adopt", "--pass", copy, "--preview"]);
     assert_eq!(
         (rc, error(&preview).0),
         (1, "ledger-elsewhere"),
         "{preview}"
     );
     for reason in ["ledger seemed lost", "restored an older copy"] {
-        let (rc, out) = case.json_in(state, &["adopt", copy, "--reason", reason]);
+        let (rc, out) = case.json_in(
+            state,
+            &["ledger", "adopt", "--pass", copy, "--reason", reason],
+        );
         assert_eq!((rc, error(&out).0), (1, "ledger-elsewhere"), "{out}");
     }
     assert_eq!(fs::read(case.path(&ledger)).ok(), before, "copy's ledger");
@@ -208,12 +211,12 @@ fn a_witness_behind_by_a_killed_spend_sends_a_copy_to_the_live_ledger() {
         // The live ledger's totals, not the witness's.
         "(last logical sequence 2, spent: calls 2)",
         "at sequence 1, and 1 later entry.",
-        "Do not run `hallpass adopt` on this pass file",
+        "Do not run `hallpass ledger adopt` on this pass file",
     ] {
         assert!(message.contains(part), "{part:?} not in {message}");
     }
     assert!(!message.contains("if it is really lost"), "{message}");
-    let (rc, status) = case.json(&["status", "d/p.toml"]);
+    let (rc, status) = case.json(&["status", "--pass", "d/p.toml"]);
     assert_eq!((rc, error(&status).0), (1, "ledger-elsewhere"), "{status}");
 
     assert_adoption_refused(&case, "state", "d/p.toml");
@@ -233,12 +236,22 @@ fn a_second_state_directory_spending_on_the_file_does_not_open_a_second_count() 
     // adopts the ledger (bn-2t02). Then it spends on the same count.
     let (rc, out) = case.spend_in("other", "c/p.toml");
     assert_eq!((rc, error(&out).0), (1, "ledger-unwitnessed"), "{out}");
-    let (rc, out) = case.json_in("other", &["adopt", "c/p.toml", "--reason", "second state"]);
+    let (rc, out) = case.json_in(
+        "other",
+        &[
+            "ledger",
+            "adopt",
+            "--pass",
+            "c/p.toml",
+            "--reason",
+            "second state",
+        ],
+    );
     assert_eq!(rc, 0, "{out}");
     for _ in 0..3 {
         assert_eq!(case.spend_in("other", "c/p.toml").0, 0);
     }
-    let (_, status) = case.json_in("state", &["status", "c/p.toml"]);
+    let (_, status) = case.json_in("state", &["status", "--pass", "c/p.toml"]);
     assert_eq!(status["ledger"]["witness"], "extended", "{status}");
     fs::copy(case.path("c/p.toml"), case.path("d/p.toml")).expect("copy");
     backdate(&case.path("d/p.toml"));
@@ -288,12 +301,12 @@ fn a_copy_with_an_older_ledger_is_not_adopted_beside_the_live_one() {
             (1, "ledger-elsewhere"),
             "lag {lag}: {out}"
         );
-        let (_, preview) = case.json(&["adopt", "d/p.toml", "--preview"]);
+        let (_, preview) = case.json(&["ledger", "adopt", "--pass", "d/p.toml", "--preview"]);
         let (_, message) = error(&preview);
         for part in [
             "Expected ledger: d/p.toml.ledger, an older copy (sequence",
             "hallpass will not start a second count",
-            "Do not run `hallpass adopt` on this pass file",
+            "Do not run `hallpass ledger adopt` on this pass file",
         ] {
             assert!(
                 message.contains(part),
@@ -351,7 +364,7 @@ fn a_last_seen_ledger_that_cannot_be_read_blocks_adoption_until_fixed() {
         "run `chmod 600 {}`, then run the command again",
         live.display()
     );
-    let (rc, preview) = case.json(&["adopt", "d/p.toml", "--preview"]);
+    let (rc, preview) = case.json(&["ledger", "adopt", "--pass", "d/p.toml", "--preview"]);
     let (code, message) = error(&preview);
     assert_eq!((rc, code), (1, "insecure-permissions"), "{preview}");
     for part in [
@@ -361,7 +374,14 @@ fn a_last_seen_ledger_that_cannot_be_read_blocks_adoption_until_fixed() {
     ] {
         assert!(message.contains(part), "{part:?} not in {message}");
     }
-    let (rc, out) = case.json(&["adopt", "d/p.toml", "--reason", "seemed lost"]);
+    let (rc, out) = case.json(&[
+        "ledger",
+        "adopt",
+        "--pass",
+        "d/p.toml",
+        "--reason",
+        "seemed lost",
+    ]);
     assert_eq!((rc, error(&out).0), (1, "insecure-permissions"), "{out}");
     assert!(!case.path("d/p.toml.ledger").exists());
     assert_eq!(fs::read(case.witness()).expect("witness"), witness);
@@ -387,7 +407,7 @@ fn a_last_seen_file_that_is_not_the_ledger_is_named_in_the_adoption_preview() {
 
     let (rc, out) = case.spend("d/p.toml");
     assert_eq!((rc, error(&out).0), (1, "ledger-missing"), "{out}");
-    let (rc, preview) = case.json(&["adopt", "d/p.toml", "--preview"]);
+    let (rc, preview) = case.json(&["ledger", "adopt", "--pass", "d/p.toml", "--preview"]);
     assert_eq!(
         (rc, &preview["case"]),
         (0, &"ledger-missing".into()),

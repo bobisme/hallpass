@@ -1,4 +1,4 @@
-//! `verify-approval --archive` must not report success when the archive kept
+//! `pass verify --archive` must not report success when the archive kept
 //! another principal's record and this signature was not stored (bn-1re).
 //!
 //! These tests need OpenSSH `ssh-keygen` and return early without it.
@@ -98,7 +98,7 @@ impl Env {
             .env("HALLPASS_UNSAFE_TEST_CLOCK", NOW)
             .env_remove("FORMAT")
             .env_remove("HALLPASS_FORMAT")
-            .args(["--format", format, "verify-approval", "p.toml"])
+            .args(["--format", format, "pass", "verify", "--pass", "p.toml"])
             .args(["--signature", &signature, "--allowed-signers", "trust"])
             .args(["--principal", principal, "--archive", "arch"])
             .output()

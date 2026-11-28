@@ -31,7 +31,7 @@ import check  # noqa: E402  The reference reply decoder, docs/conformance/check.
 INTERRUPT = os.environ.get("REFERENCE_CALLER_INTERRUPT")  # after-spend, after-callback
 
 
-MAX_MANIFEST_ROWS = 1_024  # hallpass reconcile takes at most this many rows in one manifest
+MAX_MANIFEST_ROWS = 1_024  # hallpass audit manifest takes at most this many rows in one manifest
 MAX_REFERENCES = 10_000  # hallpass records at most this many references in one reconciliation
 
 
@@ -178,7 +178,7 @@ def canonical(a):
     args = ["permits"]
     for t in a.to:
         args += ["--to", t["target"] + ("@" + t["name"] if t["name"] is not None else "")]
-    code, out = hallpass(*args, "--", a.pass_file, rehearsal=a.rehearsal)
+    code, out = hallpass(*args, f"--pass={a.pass_file}", rehearsal=a.rehearsal)
     reply = decode(out)
     error = reply.get("error")
     if code == 1 and isinstance(error, dict) and error.get("code") != "usage":
@@ -258,13 +258,13 @@ def signed_digest(a):
     check_signers_file(a.allowed_signers)
     signature = a.signature or a.pass_file + ".sig"
     allow = ["--allow-pattern-principals"] if a.allow_pattern_principals else []
-    code, out = hallpass("verify-approval", "--signature", signature, "--allowed-signers", a.allowed_signers,
-                         "--principal", a.require_signature, "--archive", a.archive, *allow, "--", a.pass_file)
+    code, out = hallpass("pass", "verify", "--signature", signature, "--allowed-signers", a.allowed_signers,
+                         "--principal", a.require_signature, "--archive", a.archive, *allow, f"--pass={a.pass_file}")
     verified = decode(out)
     if verified.get("provenance") == "signature-not-stored":
         fail(f"the archive has no signature record of {a.require_signature}: it keeps the record of "
              f"{(verified.get('approval') or {}).get('principal')}. {move_aside(a, verified.get('digest'))}")
-    if (code != 0 or verified.get("command") != "verify-approval" or verified.get("result") != "verified"
+    if (code != 0 or verified.get("command") != "pass verify" or verified.get("result") != "verified"
             or verified.get("principal") != a.require_signature
             or verified.get("provenance") != "signature-recorded"
             or not isinstance(verified.get("digest"), str)):
@@ -275,7 +275,7 @@ def signed_digest(a):
              f"{a.require_signature} only on a line whose principals use a pattern (`*`, `?` or `!`), so it does "
              f"not say that the key is the owner's. Nothing was pinned. Give the owner's key a line that names "
              f"{a.require_signature}, or pass --allow-pattern-principals if pattern lines are what you intend")
-    code, out = hallpass("archive", "--", a.pass_file, a.archive)
+    code, out = hallpass("pass", "archive", f"--pass={a.pass_file}", "--archive", a.archive)
     archived = decode(out)
     approval = archived.get("approval")
     if code != 0 or archived.get("result") != "ok":
@@ -320,13 +320,13 @@ def pin(a):
     if a.accept_new_key is not None and a.require_signature is None:
         fail("--accept-new-key is used only with --require-signature PRINCIPAL")
     signed, signing_key = signed_digest(a) if a.require_signature is not None else (None, None)
-    code, out = hallpass("archive", "--", a.pass_file, a.archive)
+    code, out = hallpass("pass", "archive", f"--pass={a.pass_file}", "--archive", a.archive)
     archived = decode(out)
     if code != 0 or archived.get("result") != "ok":
         fail(f"archive failed: {message(archived)}")
     if signed is not None and (archived["digest"] != signed or archived.get("provenance") != "signature-recorded"):
         fail("the pass changed after its signature was verified; sign it again and verify it again")
-    code, out = hallpass("digest", "--", a.pass_file)
+    code, out = hallpass("pass", "digest", f"--pass={a.pass_file}")
     current = decode(out)
     if code != 0 or current.get("digest") != archived["digest"]:
         fail("the pass changed while it was archived; review it again")
@@ -422,7 +422,7 @@ def run(a):
         args += ["--to", t["target"] + (f"@{t['name']}" if t["name"] else "")]
     for c in a.charge:
         args += ["--charge", f"{c['counter']}={c['n']}"]
-    code, out = hallpass(*args, "--", a.pass_file, rehearsal=a.rehearsal)
+    code, out = hallpass(*args, f"--pass={a.pass_file}", rehearsal=a.rehearsal)
     if INTERRUPT == "after-spend":
         os._exit(3)  # the reply is lost: the journal holds only the intent
     reply = decode(out)
@@ -529,7 +529,7 @@ def handoff(a):
         fail("--ref-prefix must not be empty: it would claim every reference")
     records = read_journal(a.journal)
     since = ["--since", str(a.since)] if a.since else []
-    code, out = hallpass("ledger", *since, "--", a.pass_file)
+    code, out = hallpass("ledger", "show", *since, f"--pass={a.pass_file}")
     ledger = decode(out)
     if code != 0 or ledger.get("verified") is not True:
         fail(f"the ledger could not be verified: {message(ledger)}")
@@ -545,7 +545,7 @@ def handoff(a):
             with tempfile.NamedTemporaryFile("w", suffix=".json") as f:
                 json.dump(manifest, f)
                 f.flush()
-                code, out = hallpass("reconcile", "--", a.pass_file, f.name)
+                code, out = hallpass("audit", "manifest", f"--pass={a.pass_file}", "--", f.name)
             reply = decode(out)
             if code not in (0, 2) or not isinstance(reply.get("rows"), list):
                 fail(f"reconcile failed: {message(reply)}")
@@ -600,7 +600,7 @@ def handoff(a):
               f"with its ledger, this is a second copy: stop and find out which file is the pass.")
     pins = [r for r in records if r["event"] == "pin" and is_pass(r, ledger["pass_id"])]
     if pins:
-        code, out = hallpass("digest", "--", a.pass_file)
+        code, out = hallpass("pass", "digest", f"--pass={a.pass_file}")
         current = decode(out)
         if code != 0 or not isinstance(current.get("digest"), str):
             fail(f"could not read the digest of {a.pass_file}: {message(current)}")
@@ -661,7 +661,7 @@ def reconcile_references(a):
     one. A reference left off the list would be accepted as new, so name the
     journal of every caller that spent on this pass: this one, and each other one
     with --also. The list is every reference in them, whatever its outcome."""
-    code, out = hallpass("ledger", "--", a.pass_file)
+    code, out = hallpass("ledger", "show", f"--pass={a.pass_file}")
     ledger = decode(out)
     if code != 0 or ledger.get("verified") is not True:
         fail(f"the ledger could not be verified: {message(ledger)}")
@@ -717,8 +717,8 @@ def reconcile_references(a):
             path = os.path.join(directory, "references.json")
             with open(path, "w") as f:
                 json.dump(listing, f)
-            code, out = hallpass("reconcile-references", "--adoption", str(adoption), "--references", path,
-                                 "--reason", a.reason, "--", a.pass_file, rehearsal=a.rehearsal)
+            code, out = hallpass("ledger", "references", "--adoption", str(adoption), "--references", path,
+                                 "--reason", a.reason, f"--pass={a.pass_file}", rehearsal=a.rehearsal)
         reply = decode(out)
         if code != 0 or reply.get("result") != "ok" or not isinstance(reply.get("seq"), int):
             left = f" Part {number} of {len(parts)} failed; {recorded} references are recorded and the rest are not. " \

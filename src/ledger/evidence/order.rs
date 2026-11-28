@@ -467,7 +467,7 @@ pub(super) fn ignored_warnings(order: &Order, warnings: &mut Vec<String>) {
             );
         }
         text.push_str(
-            ". Ask the owner whether the pass is revoked; if it is, stop work under it, and have the owner sign the revocation and record it with verify-approval --archive",
+            ". Ask the owner whether the pass is revoked; if it is, stop work under it, and have the owner sign the revocation and record it with pass verify --archive",
         );
         warnings.push(text);
     }

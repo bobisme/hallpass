@@ -103,7 +103,7 @@ impl Case {
     }
 
     fn spend(&self) -> (i32, Value) {
-        self.json(&["spend", "p.toml", "calls"])
+        self.json(&["spend", "--pass", "p.toml", "calls"])
     }
 
     fn entries(&self) -> Vec<String> {
@@ -155,7 +155,10 @@ fn a_spend_past_the_file_size_limit_replies_and_records_nothing() {
     }
     let before = fs::read(case.ledger()).expect("ledger");
     let note = "x".repeat(300);
-    let (rc, v) = case.limited(blocks, &["spend", "p.toml", "calls", "--note", &note]);
+    let (rc, v) = case.limited(
+        blocks,
+        &["spend", "--pass", "p.toml", "calls", "--note", &note],
+    );
     assert_eq!(rc, 1, "{v}");
     assert_eq!(v["result"], "error", "{v}");
     assert_eq!(v["error"]["code"], "ledger-append-failed", "{v}");
@@ -168,19 +171,19 @@ fn a_spend_past_the_file_size_limit_replies_and_records_nothing() {
     );
     assert_eq!(fs::read(case.ledger()).expect("ledger"), before);
 
-    let (rc, v) = case.json(&["status", "p.toml"]);
+    let (rc, v) = case.json(&["status", "--pass", "p.toml"]);
     assert_eq!(rc, 0, "the ledger is not damaged: {v}");
     let (rc, v) = case.spend();
     assert_eq!(rc, 0, "the next spend succeeds: {v}");
     // A spend whose line fits under the same limit is recorded.
-    let (rc, v) = case.limited(blocks + 1, &["spend", "p.toml", "calls"]);
+    let (rc, v) = case.limited(blocks + 1, &["spend", "--pass", "p.toml", "calls"]);
     assert_eq!(rc, 0, "{v}");
 }
 
 #[test]
 fn a_new_ledger_past_the_file_size_limit_is_not_started() {
     let case = Case::new();
-    let (rc, v) = case.limited(0, &["spend", "p.toml", "calls"]);
+    let (rc, v) = case.limited(0, &["spend", "--pass", "p.toml", "calls"]);
     assert_eq!(rc, 1, "{v}");
     assert_eq!(v["result"], "error", "{v}");
     assert!(message(&v).contains("file size limit of 0 bytes"), "{v}");
@@ -203,13 +206,28 @@ fn a_repair_copy_past_the_file_size_limit_changes_nothing() {
     let mut torn = fs::read(case.ledger()).expect("ledger");
     torn.extend_from_slice(br#"{"seq":4,"time":"2026-11-20T09:0"#);
     fs::write(case.ledger(), &torn).expect("tear");
-    let (rc, preview) = case.json(&["repair", "p.toml", "--drop-torn-tail", "--preview"]);
+    let (rc, preview) = case.json(&[
+        "ledger",
+        "repair",
+        "--pass",
+        "p.toml",
+        "--drop-torn-tail",
+        "--preview",
+    ]);
     assert_eq!(rc, 0, "{preview}");
     let token = preview["token"].as_str().expect("token");
 
     let (rc, v) = case.limited(
         0,
-        &["repair", "p.toml", "--drop-torn-tail", "--token", token],
+        &[
+            "ledger",
+            "repair",
+            "--pass",
+            "p.toml",
+            "--drop-torn-tail",
+            "--token",
+            token,
+        ],
     );
     assert_eq!(rc, 1, "{v}");
     assert_eq!(v["result"], "error", "{v}");
@@ -221,6 +239,14 @@ fn a_repair_copy_past_the_file_size_limit_changes_nothing() {
         "no copy is left"
     );
 
-    let (rc, v) = case.json(&["repair", "p.toml", "--drop-torn-tail", "--token", token]);
+    let (rc, v) = case.json(&[
+        "ledger",
+        "repair",
+        "--pass",
+        "p.toml",
+        "--drop-torn-tail",
+        "--token",
+        token,
+    ]);
     assert_eq!(rc, 0, "the same token still works: {v}");
 }

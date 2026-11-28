@@ -23,7 +23,7 @@ pub fn receipt(file: &Path, reference: &str) -> Output {
         .and_then(|p| evidence::lookup_receipt(&p, &StateDir::from_env(), reference))
     {
         Ok(report) => report,
-        Err(e) => return error_output("receipt", Some(file), &e),
+        Err(e) => return error_output("ledger receipt", Some(file), &e),
     };
     let noun = if report.match_count == 1 {
         "match"
@@ -57,7 +57,7 @@ pub fn receipt(file: &Path, reference: &str) -> Output {
         text.push_str("  Additional matches omitted.\n");
     }
     output(
-        "receipt",
+        "ledger receipt",
         file,
         if report.result == "found" {
             OK
@@ -183,7 +183,7 @@ fn gap_meaning(reason: &str) -> &'static str {
     match reason {
         "adoption-carry" => "an adoption carried totals, which are not original debits",
         "approval-unverified" => {
-            "decided under a revision that no verified signature approved in this archive; if the owner signed it, record the signature with verify-approval --archive"
+            "decided under a revision that no verified signature approved in this archive; if the owner signed it, record the signature with pass verify --archive"
         }
         "signature-not-reverified" => {
             "decided under a revision with a signature record that this audit did not check; anyone who can write the archive can write a record, so run the audit with --allowed-signers and your own trusted signers file"
@@ -204,10 +204,10 @@ fn gap_meaning(reason: &str) -> &'static str {
             "decided under a revision that was archived before a pass rule it breaks, so this hallpass cannot replay it; never edit archived bytes, which record what the work was decided under: re-run the audit with the hallpass version that recorded the work, or accept the gap"
         }
         "revision-reused" => {
-            "decided under a revision after a later revision of this pass had been used, so older approved bytes were put back over newer ones; if the owner meant to return to them, have the owner sign a new revision (with a new reference, for example) and record it with verify-approval --archive"
+            "decided under a revision after a later revision of this pass had been used, so older approved bytes were put back over newer ones; if the owner meant to return to them, have the owner sign a new revision (with a new reference, for example) and record it with pass verify --archive"
         }
         "revoked-revision-archived" => {
-            "recorded at or after the time a signed revision of this pass with revoked = true first entered the archive, under a revision that the archive does not show the owner signed after it (its bytes entered the archive before it or with no signature record, or are not in the archive), so work went on after the owner withdrew the pass; stop work under it, and if the owner approves again, have the owner sign a new revision and record it with verify-approval --archive"
+            "recorded at or after the time a signed revision of this pass with revoked = true first entered the archive, under a revision that the archive does not show the owner signed after it (its bytes entered the archive before it or with no signature record, or are not in the archive), so work went on after the owner withdrew the pass; stop work under it, and if the owner approves again, have the owner sign a new revision and record it with pass verify --archive"
         }
         "superseded-revision-archived" => {
             "recorded after the time another revision of this pass that the owner signed first entered the archive, under a revision that entered it before, so work went on under bytes the owner had replaced; install the newest revision before you archive it, or archive it when you install it"
@@ -434,7 +434,7 @@ pub fn audit(file: &Path, directory: &Path, signatures: &SignatureArgs) -> Outpu
         })
     }) {
         Ok(report) => report,
-        Err(e) => return error_output("audit-receipts", Some(file), &e),
+        Err(e) => return error_output("audit receipts", Some(file), &e),
     };
     let mut text = format!(
         "Receipt audit {}. Witness {}.\n",
@@ -456,7 +456,7 @@ pub fn audit(file: &Path, directory: &Path, signatures: &SignatureArgs) -> Outpu
     gaps_text(&mut text, &report.gaps);
     revisions_text(&mut text, &report.revisions, &report.signatures);
     output(
-        "audit-receipts",
+        "audit receipts",
         file,
         if report.result == "complete" {
             OK
@@ -473,7 +473,7 @@ pub fn backups(file: &Path, candidates: &[PathBuf], ancestry: bool) -> Output {
         evidence::compare_backups_with_ancestry(&p, &StateDir::from_env(), candidates, ancestry)
     }) {
         Ok(report) => report,
-        Err(e) => return error_output("compare-backups", Some(file), &e),
+        Err(e) => return error_output("ledger backups", Some(file), &e),
     };
     let mut text = if report.errors > 0 {
         // The result is `partial-error` and the exit status 1, so say so
@@ -556,7 +556,7 @@ pub fn backups(file: &Path, candidates: &[PathBuf], ancestry: bool) -> Output {
         (report.assessment, REFUSED)
     };
     value["result"] = json!(result);
-    output("compare-backups", file, code, value, text)
+    output("ledger backups", file, code, value, text)
 }
 
 fn ancestry_text(
@@ -662,7 +662,7 @@ pub fn audit_charges(file: &Path, directory: &Path, signatures: &SignatureArgs) 
         })
     }) {
         Ok(report) => report,
-        Err(e) => return error_output("audit-charges", Some(file), &e),
+        Err(e) => return error_output("audit charges", Some(file), &e),
     };
     let mut text = format!(
         "Charge audit {}. Witness {}. Checked debits {}.\nMismatches {}\n",
@@ -689,7 +689,7 @@ pub fn audit_charges(file: &Path, directory: &Path, signatures: &SignatureArgs) 
         let _ = writeln!(text, "Warning: {}", super::safe_message(warning));
     }
     output(
-        "audit-charges",
+        "audit charges",
         file,
         if report.result == "complete" {
             OK
@@ -706,7 +706,7 @@ pub fn reconcile(file: &Path, manifest: &Path) -> Output {
         .and_then(|p| evidence::reconcile(&p, &StateDir::from_env(), manifest))
     {
         Ok(report) => report,
-        Err(e) => return error_output("reconcile", Some(file), &e),
+        Err(e) => return error_output("audit manifest", Some(file), &e),
     };
     let mut text = format!(
         "Reconciliation {}. Witness {}.\n",
@@ -768,7 +768,7 @@ pub fn reconcile(file: &Path, manifest: &Path) -> Output {
         let _ = writeln!(text, "Warning: {}", super::safe_message(warning));
     }
     output(
-        "reconcile",
+        "audit manifest",
         file,
         if report.result == "match" {
             OK

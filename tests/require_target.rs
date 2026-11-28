@@ -133,6 +133,7 @@ fn rust_debit_shapes_share_target_policy_and_keep_targets_private() {
 
 #[cfg(feature = "cli")]
 #[test]
+#[allow(clippy::too_many_lines)]
 fn cli_refuses_targetless_units_and_rehearsal_stops_at_the_first_missing_target() {
     use serde_json::Value;
     let dir = tempfile::tempdir().expect("directory");
@@ -163,7 +164,7 @@ fn cli_refuses_targetless_units_and_rehearsal_stops_at_the_first_missing_target(
     let charges = ["--charge", "requests=1", "--charge", "bytes=24"];
     for dry_run in [false, true] {
         for cost in [charges.as_slice(), &["requests"]] {
-            let mut args = vec!["spend", path];
+            let mut args = vec!["spend", "--pass", path];
             args.extend(cost);
             if dry_run {
                 args.push("--dry-run");
@@ -175,19 +176,28 @@ fn cli_refuses_targetless_units_and_rehearsal_stops_at_the_first_missing_target(
         }
     }
 
-    let mut args = vec!["spend", path, "--to", WEB, "--to", OTHER];
+    let mut args = vec!["spend", "--pass", path, "--to", WEB, "--to", OTHER];
     args.extend(charges);
     let reply = cli(&args, 2);
     assert_eq!(reply["refused_target"], 2);
     assert_eq!(reply["refusal"]["code"], "address-not-listed");
-    let reply = cli(&["rehearse", path, scenario.to_str().expect("path")], 2);
+    let reply = cli(
+        &[
+            "pass",
+            "rehearse",
+            "--pass",
+            path,
+            scenario.to_str().expect("path"),
+        ],
+        2,
+    );
     assert_eq!(reply["stopped_at"], "second");
     assert_eq!(reply["steps"][0]["status"], "would-allow");
     assert_eq!(reply["steps"][1]["refusal"]["code"], "target-required");
     assert_eq!(reply["steps"][2]["status"], "unevaluated");
 
-    assert_eq!(cli(&["check", path], 0)["require_target"], true);
-    let status = cli(&["status", path], 0);
+    assert_eq!(cli(&["check", "--pass", path], 0)["require_target"], true);
+    let status = cli(&["status", "--pass", path], 0);
     assert_eq!(status["require_target"], true);
     assert!(
         status["counters"]
@@ -196,7 +206,17 @@ fn cli_refuses_targetless_units_and_rehearsal_stops_at_the_first_missing_target(
             .iter()
             .all(|c| c["spent"] == 0)
     );
-    let diff = cli(&["diff", old.to_str().expect("path"), path], 0);
+    let diff = cli(
+        &[
+            "pass",
+            "diff",
+            "--pass",
+            path,
+            "--against",
+            old.to_str().expect("path"),
+        ],
+        0,
+    );
     assert!(
         diff["changes"]
             .as_array()
@@ -205,7 +225,9 @@ fn cli_refuses_targetless_units_and_rehearsal_stops_at_the_first_missing_target(
             .any(|c| { c["field"] == TERM && c["review_required"] == true })
     );
     let mut coverage = vec![
-        "consumer-coverage",
+        "pass",
+        "coverage",
+        "--pass",
         path,
         "--can",
         "endpoints",
@@ -228,7 +250,7 @@ fn cli_refuses_targetless_units_and_rehearsal_stops_at_the_first_missing_target(
     assert_eq!(reply["require_target"], true);
     assert_eq!(reply["declared"]["target_on_every_debit"], true);
 
-    let mut args = vec!["spend", path, "--to", WEB];
+    let mut args = vec!["spend", "--pass", path, "--to", WEB];
     args.extend(charges);
     let reply = cli(&args, 0);
     assert_eq!(reply["seq"], 1);

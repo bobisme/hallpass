@@ -27,7 +27,16 @@ fn diff(dir: &Path, extra: &[&str], exit: i32) -> (Value, String) {
             cmd.arg("--json");
         }
         let out = cmd
-            .args(["diff", "old", "new", "--at", AT])
+            .args([
+                "pass",
+                "diff",
+                "--pass",
+                "new",
+                "--against",
+                "old",
+                "--at",
+                AT,
+            ])
             .args(extra)
             .current_dir(dir)
             .env("HOME", dir)

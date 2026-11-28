@@ -1,12 +1,12 @@
 //! Invisible characters and look-alike spaces (bn-2gh), and the text rules
-//! of `approval-id` (bn-38c).
+//! of `pass id` (bn-38c).
 //!
 //! Beyond the Unicode format characters of bn-1tt, new caller references,
 //! notes, reasons, reference lists and pass text refuse every
 //! default-ignorable code point (such as U+034F, U+3164 and the variation
 //! selectors) and every space other than the ASCII space (such as U+00A0
 //! and U+2003). A ledger written earlier that holds one still reads, shows
-//! it escaped and still finds its references. `approval-id` refuses what a
+//! it escaped and still finds its references. `pass id` refuses what a
 //! pass refuses, so every id it prints can be carried by a pass that loads.
 #![cfg(feature = "cli")]
 
@@ -173,9 +173,11 @@ impl Case {
 
     /// Adopt as the README does: preview, then record with its token.
     fn adopt_reviewed(&self, pass: &str, reason: &str) -> (i32, Value) {
-        let (_, preview) = self.json(&["adopt", pass, "--preview"]);
+        let (_, preview) = self.json(&["ledger", "adopt", "--pass", pass, "--preview"]);
         let token = preview["token"].as_str().expect("token").to_owned();
-        self.json(&["adopt", pass, "--reason", reason, "--token", &token])
+        self.json(&[
+            "ledger", "adopt", "--pass", pass, "--reason", reason, "--token", &token,
+        ])
     }
 
     fn json(&self, args: &[&str]) -> (i32, Value) {
@@ -187,19 +189,21 @@ impl Case {
     /// Spend once, lose the ledger and adopt the loss, so that references
     /// can be reconciled against adoption 1.
     fn lose_and_adopt(&self, pass: &str) {
-        assert_eq!(self.json(&["spend", pass, "calls"]).0, 0);
+        assert_eq!(self.json(&["spend", "--pass", pass, "calls"]).0, 0);
         fs::rename(format!("{pass}.ledger"), self.path("lost.ledger")).expect("lose the ledger");
         assert_eq!(self.adopt_reviewed(pass, "lost").0, 0);
     }
 
-    /// `reconcile-references` for adoption 1 with `references` and `reason`.
+    /// `ledger references` for adoption 1 with `references` and `reason`.
     fn reconcile_references(&self, pass: &str, references: &[&str], reason: &str) -> (i32, Value) {
         let list = self.file(
             "refs.json",
             &json!({"version": 1, "pass_id": "text-2", "references": references}).to_string(),
         );
         self.json(&[
-            "reconcile-references",
+            "ledger",
+            "references",
+            "--pass",
             pass,
             "--adoption",
             "1",
@@ -228,7 +232,7 @@ fn new_references_notes_and_reasons_refuse_invisible_characters_and_look_alike_s
             ("--caller-ref", "the caller reference contains "),
             ("--note", "the note contains "),
         ] {
-            let (code, value) = case.json(&["spend", &pass, "calls", flag, &text]);
+            let (code, value) = case.json(&["spend", "--pass", &pass, "calls", flag, &text]);
             assert_eq!(code, 1, "{class} in {flag}: {value}");
             assert_eq!(value["error"]["code"], "usage", "{class}: {value}");
             let message = message(&value);
@@ -238,7 +242,7 @@ fn new_references_notes_and_reasons_refuse_invisible_characters_and_look_alike_s
             );
             assert!(message.contains("nothing was recorded"), "{message}");
         }
-        let (code, value) = case.json(&["adopt", &pass, "--reason", &text]);
+        let (code, value) = case.json(&["ledger", "adopt", "--pass", &pass, "--reason", &text]);
         assert_eq!(code, 1, "{class} in a reason: {value}");
         assert!(
             message(&value).contains(&format!("the reason contains {named}")),
@@ -271,7 +275,7 @@ fn a_new_reference_list_and_its_reason_refuse_invisible_characters_and_look_alik
             "{class}: {value}"
         );
     }
-    let (_, value) = case.json(&["ledger", &pass]);
+    let (_, value) = case.json(&["ledger", "show", "--pass", &pass]);
     assert_eq!(value["reference_reconciliations"], json!([]), "{value}");
 }
 
@@ -314,7 +318,7 @@ fn every_pass_text_field_refuses_invisible_characters_and_look_alike_spaces() {
             ),
         ] {
             let file = case.file("bad.toml", &plain.replace(from, &to));
-            let (code, value) = case.json(&["check", &file]);
+            let (code, value) = case.json(&["check", "--pass", &file]);
             assert_eq!(code, 1, "{class} in {field}: {value}");
             let problems = value["problems"].as_array().expect("problems");
             assert!(
@@ -337,7 +341,9 @@ fn a_refusal_message_shows_an_invisible_character_escaped() {
         &json!({"version": 1, "pass_id": "text-2", "references": ["ref\u{3164}1"]}).to_string(),
     );
     let args = [
-        "reconcile-references",
+        "ledger",
+        "references",
+        "--pass",
         &pass,
         "--adoption",
         "1",
@@ -359,7 +365,7 @@ fn a_refusal_message_shows_an_invisible_character_escaped() {
     // A path is not quoted, so the message escapes the character itself.
     let missing = case.path("gone\u{3164}.toml");
     let missing = missing.to_str().expect("utf8");
-    let (code, out, err) = case.run_in("state", "text", &["check", missing]);
+    let (code, out, err) = case.run_in("state", "text", &["check", "--pass", missing]);
     assert_eq!(code, 1, "{out}{err}");
     let shown = format!("{out}{err}");
     assert!(shown.contains(r"gone\u{3164}.toml"), "{shown}");
@@ -427,6 +433,7 @@ fn a_ledger_written_earlier_with_each_class_still_reads_shows_it_escaped_and_fin
         let (reference, note) = (format!("REF{i:02}"), format!("NOTE{i:02}"));
         let (code, value) = case.json(&[
             "spend",
+            "--pass",
             &pass,
             "calls",
             "--to",
@@ -440,7 +447,11 @@ fn a_ledger_written_earlier_with_each_class_still_reads_shows_it_escaped_and_fin
         assert_eq!(code, 0, "{value}");
     }
     // An adoption in a second state directory, which had no witness.
-    let (code, _, err) = case.run_in("second", "json", &["adopt", &pass, "--reason", "REASON"]);
+    let (code, _, err) = case.run_in(
+        "second",
+        "json",
+        &["ledger", "adopt", "--pass", &pass, "--reason", "REASON"],
+    );
     assert_eq!(code, 0, "{err}");
     // An older hallpass accepted these, and serde_json writes them raw.
     let reason: String = std::iter::once("moved".to_owned())
@@ -450,7 +461,7 @@ fn a_ledger_written_earlier_with_each_class_still_reads_shows_it_escaped_and_fin
 
     // Read with no witness, as a copy of the ledger would be: it reads, and
     // shows every character escaped.
-    let (code, out, err) = case.run_in("third", "text", &["ledger", &pass]);
+    let (code, out, err) = case.run_in("third", "text", &["ledger", "show", "--pass", &pass]);
     assert_eq!(code, 0, "{out}{err}");
     for (class, c, _) in SAMPLES {
         let row = format!(
@@ -467,7 +478,7 @@ fn a_ledger_written_earlier_with_each_class_still_reads_shows_it_escaped_and_fin
     );
     assert_none_raw(&out);
     // JSON carries the exact text.
-    let (code, out, _) = case.run_in("third", "json", &["ledger", &pass]);
+    let (code, out, _) = case.run_in("third", "json", &["ledger", "show", "--pass", &pass]);
     assert_eq!(code, 0, "{out}");
     let value: Value = serde_json::from_str(&out).expect("json");
     for (i, (class, c, _)) in SAMPLES.iter().enumerate() {
@@ -489,7 +500,14 @@ fn found_again(case: &Case, pass: &str, ledger: &Value) {
         let (code, out, err) = case.run_in(
             "third",
             "text",
-            &["receipt", pass, "--caller-ref", &reference],
+            &[
+                "ledger",
+                "receipt",
+                "--pass",
+                pass,
+                "--caller-ref",
+                &reference,
+            ],
         );
         assert_eq!(code, 0, "{class}: {out}{err}");
         assert!(
@@ -506,14 +524,19 @@ fn found_again(case: &Case, pass: &str, ledger: &Value) {
             "charges": [{"counter": "calls", "n": 1}],
             "targets": [{"target": TARGET}],
         }));
-        let (code, value) = case.json(&["spend", pass, "calls", "--caller-ref", &reference]);
+        let (code, value) =
+            case.json(&["spend", "--pass", pass, "calls", "--caller-ref", &reference]);
         assert_eq!(code, 1, "{class}: {value}");
     }
     let manifest = case.file(
         "manifest.json",
         &json!({"version": 1, "pass_id": "text-2", "units": units}).to_string(),
     );
-    let (_, out, err) = case.run_in("third", "text", &["reconcile", pass, &manifest]);
+    let (_, out, err) = case.run_in(
+        "third",
+        "text",
+        &["audit", "manifest", "--pass", pass, &manifest],
+    );
     for (seq, (class, c, _)) in (1..).zip(SAMPLES) {
         let line = format!(
             "  match        {} (ledger sequence {seq})",
@@ -537,7 +560,7 @@ fn a_reference_reconciliation_written_earlier_with_each_class_still_reads() {
         .chain(SAMPLES.iter().map(|(_, c, _)| c.to_string()))
         .collect();
     rewrite_ledger(&pass, |line| fill_in(line, &reason));
-    let (code, out, err) = case.run_in("other", "text", &["ledger", &pass]);
+    let (code, out, err) = case.run_in("other", "text", &["ledger", "show", "--pass", &pass]);
     assert_eq!(code, 0, "{out}{err}");
     // Text shows the first ten references, each escaped.
     let shown: Vec<String> = SAMPLES[..10]
@@ -554,7 +577,7 @@ fn a_reference_reconciliation_written_earlier_with_each_class_still_reads() {
         "{out}"
     );
     assert_none_raw(&out);
-    let (_, out, _) = case.run_in("other", "json", &["ledger", &pass]);
+    let (_, out, _) = case.run_in("other", "json", &["ledger", "show", "--pass", &pass]);
     let value: Value = serde_json::from_str(&out).expect("json");
     let recorded = &value["reference_reconciliations"][0];
     let references: Vec<String> = SAMPLES.iter().map(|(_, c, _)| old_reference(*c)).collect();
@@ -562,7 +585,7 @@ fn a_reference_reconciliation_written_earlier_with_each_class_still_reads() {
     assert_eq!(recorded["reason"], reason);
 }
 
-// bn-38c: approval-id applies the pass text rules.
+// bn-38c: pass id applies the pass text rules.
 
 /// One character of every class a pass text field refuses: a control
 /// character, the line and paragraph separators, a bidirectional control,
@@ -596,7 +619,7 @@ fn approval_id_refuses_each_character_a_pass_refuses_as_check_does() {
                 ("Pat Owner", bad.as_str())
             };
             let (code, value) =
-                case.json(&["approval-id", "--owner", owner, "--reference", reference]);
+                case.json(&["pass", "id", "--owner", owner, "--reference", reference]);
             assert_eq!(code, 1, "{class} in {flag}: {value}");
             assert_eq!(value["result"], "error", "{value}");
             assert_eq!(value["error"]["code"], "usage", "{value}");
@@ -619,7 +642,7 @@ fn approval_id_refuses_each_character_a_pass_refuses_as_check_does() {
                 "p.toml",
                 &pass_text("\"text-2\"", &toml_string(owner), &toml_string(reference)),
             );
-            let (code, checked) = case.json(&["check", &file]);
+            let (code, checked) = case.json(&["check", "--pass", &file]);
             assert_eq!(code, 1, "{class} in {field}: {checked}");
             assert!(
                 checked["problems"]
@@ -638,7 +661,8 @@ fn approval_id_text_names_the_option_the_field_and_the_character() {
         "state",
         "text",
         &[
-            "approval-id",
+            "pass",
+            "id",
             "--owner",
             "Pat\u{200b}Owner",
             "--reference",
@@ -649,7 +673,7 @@ fn approval_id_text_names_the_option_the_field_and_the_character() {
     let shown = format!("{out}{err}");
     assert!(
         shown.contains(
-            "hallpass approval-id: error: usage: --owner (approval.owner) contains a Unicode format character (U+200B), which can make it display as something else; write one plain line without it. --reference (approval.reference) has leading or trailing spaces; remove them. A pass with this owner and reference would not load, so no id was printed"
+            "hallpass pass id: error: usage: --owner (approval.owner) contains a Unicode format character (U+200B), which can make it display as something else; write one plain line without it. --reference (approval.reference) has leading or trailing spaces; remove them. A pass with this owner and reference would not load, so no id was printed"
         ),
         "{shown}"
     );
@@ -669,7 +693,7 @@ fn a_pass_carrying_the_id_approval_id_prints_loads() {
         ("Zoë Ünal", "変更 9812"),
         ("مالك الخدمة", "שינוי 9812"),
     ] {
-        let (code, value) = case.json(&["approval-id", "--owner", owner, "--reference", reference]);
+        let (code, value) = case.json(&["pass", "id", "--owner", owner, "--reference", reference]);
         assert_eq!(code, 0, "{value}");
         let id = value["id"].as_str().expect("id");
         let file = case.file(
@@ -680,7 +704,7 @@ fn a_pass_carrying_the_id_approval_id_prints_loads() {
                 &toml_string(reference),
             ),
         );
-        let (code, checked) = case.json(&["check", &file]);
+        let (code, checked) = case.json(&["check", "--pass", &file]);
         assert_eq!(code, 0, "{owner} / {reference}: {checked}");
         assert_eq!(checked["pass_id"], id);
     }
@@ -700,7 +724,7 @@ fn identity_text() -> BoxedStrategy<String> {
 }
 
 proptest! {
-    /// approval-id gives an id exactly when a pass with that owner,
+    /// pass id gives an id exactly when a pass with that owner,
     /// reference and id loads; when it refuses, the pass is refused with the
     /// same problems.
     #[test]

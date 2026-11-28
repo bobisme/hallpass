@@ -95,7 +95,7 @@ impl Case {
     }
 
     fn spend(&self, extra: &[&str]) -> (i32, Value) {
-        let mut args = vec!["spend", "p.toml", "calls", "--to", TO];
+        let mut args = vec!["spend", "--pass", "p.toml", "calls", "--to", TO];
         args.extend_from_slice(extra);
         self.json(&args)
     }
@@ -110,7 +110,15 @@ fn ledger_elsewhere_prints_a_short_first_line_and_the_rest_indented() {
     let case = Case::new();
     assert_eq!(case.spend(&[]).0, 0);
     case.pass("q.toml", &PASS.replace("calls = 5", "calls = 9"));
-    let shown = case.run(&["--verbose", "spend", "q.toml", "calls", "--to", TO]);
+    let shown = case.run(&[
+        "--verbose",
+        "spend",
+        "--pass",
+        "q.toml",
+        "calls",
+        "--to",
+        TO,
+    ]);
     assert_eq!(shown.status.code(), Some(1));
     let stderr = String::from_utf8_lossy(&shown.stderr).into_owned();
     let start = stderr.find("hallpass spend: error:").expect("error line");
@@ -128,18 +136,21 @@ fn ledger_elsewhere_prints_a_short_first_line_and_the_rest_indented() {
     );
     assert!(lines[0].len() < 120, "{}", lines[0]);
     assert!(
-        lines[1].starts_with("Next: run `hallpass doctor q.toml`"),
+        lines[1].starts_with("Next: run `hallpass doctor --pass q.toml`"),
         "{stderr}"
     );
     for line in &lines[2..] {
         assert!(line.starts_with("  "), "{line:?} in {stderr}");
     }
     assert!(lines[2].starts_with("  the ledger for pass"), "{stderr}");
-    assert!(stderr.contains("  Do not run `hallpass adopt`"), "{stderr}");
+    assert!(
+        stderr.contains("  Do not run `hallpass ledger adopt`"),
+        "{stderr}"
+    );
 
     // JSON keeps one message string with the same words, and the headline
     // and next step as their own fields.
-    let (_, out) = case.json(&["spend", "q.toml", "calls", "--to", TO]);
+    let (_, out) = case.json(&["spend", "--pass", "q.toml", "calls", "--to", TO]);
     let one = message(&out);
     assert!(!one.contains('\n'), "{one}");
     assert!(one.starts_with(lines[2].trim_start()));
@@ -190,13 +201,13 @@ fn each_witness_cause_gets_only_its_own_next_step() {
     let damaged = message(&out);
     assert!(damaged.contains("is damaged"), "{damaged}");
     assert!(
-        damaged.contains("move it aside and run `hallpass adopt`"),
+        damaged.contains("move it aside and run `hallpass ledger adopt`"),
         "{damaged}"
     );
     assert!(!damaged.contains("Make that directory"), "{damaged}");
     // A read-only command reports the same cause as a warning, with no
     // directory step either.
-    let (rc, out) = case.json(&["permits", "p.toml", "--to", TO]);
+    let (rc, out) = case.json(&["permits", "--pass", "p.toml", "--to", TO]);
     assert_eq!(rc, 0, "{out}");
     let warning = out["warnings"][0].as_str().expect("warning");
     assert!(warning.contains("is damaged"), "{warning}");
@@ -220,13 +231,13 @@ fn without_witness() -> Case {
 #[test]
 fn the_no_witness_warning_matches_what_records_a_witness() {
     let case = without_witness();
-    let (rc, status) = case.json(&["status", "p.toml"]);
+    let (rc, status) = case.json(&["status", "--pass", "p.toml"]);
     assert_eq!(rc, 0, "{status}");
     let warning = status["warnings"][0].as_str().expect("warning").to_owned();
     assert!(warning.contains("no witness"), "{warning}");
     for claim in [
         "Spends, permits and capacity refuse it as ledger-unwitnessed until it is adopted",
-        "`hallpass doctor p.toml`",
+        "`hallpass doctor --pass p.toml`",
     ] {
         assert!(warning.contains(claim), "{claim:?} not in {warning}");
     }
@@ -250,7 +261,14 @@ fn the_no_witness_warning_matches_what_records_a_witness() {
     }
 
     // The adoption records one.
-    let (rc, out) = case.json(&["adopt", "p.toml", "--reason", "moved here"]);
+    let (rc, out) = case.json(&[
+        "ledger",
+        "adopt",
+        "--pass",
+        "p.toml",
+        "--reason",
+        "moved here",
+    ]);
     assert_eq!(rc, 0, "{out}");
     assert!(witness_recorded(&case), "the adoption records a witness");
     let (rc, out) = case.spend(&[]);
@@ -262,11 +280,13 @@ fn a_malformed_adoption_token_is_told_from_a_stale_one() {
     let case = Case::new();
     assert_eq!(case.spend(&[]).0, 0);
     fs::remove_file(case.path("p.toml.ledger")).expect("lose ledger");
-    let (rc, preview) = case.json(&["adopt", "p.toml", "--preview"]);
+    let (rc, preview) = case.json(&["ledger", "adopt", "--pass", "p.toml", "--preview"]);
     assert_eq!(rc, 0, "{preview}");
     let token = preview["token"].as_str().expect("token").to_owned();
 
-    let (rc, out) = case.json(&["adopt", "p.toml", "--reason", "x", "--token", "garbage"]);
+    let (rc, out) = case.json(&[
+        "ledger", "adopt", "--pass", "p.toml", "--reason", "x", "--token", "garbage",
+    ]);
     assert_eq!(
         (rc, out["error"]["code"].as_str()),
         (1, Some("usage")),
@@ -278,14 +298,16 @@ fn a_malformed_adoption_token_is_told_from_a_stale_one() {
         "{malformed}"
     );
     assert!(
-        malformed.contains("hallpass adopt p.toml --preview"),
+        malformed.contains("hallpass ledger adopt --pass p.toml --preview"),
         "{malformed}"
     );
     assert!(!malformed.contains("stale"), "{malformed}");
 
     // A well-formed token for another state is stale.
     let other = format!("v1:sha256:{}", "0".repeat(64));
-    let (rc, out) = case.json(&["adopt", "p.toml", "--reason", "x", "--token", &other]);
+    let (rc, out) = case.json(&[
+        "ledger", "adopt", "--pass", "p.toml", "--reason", "x", "--token", &other,
+    ]);
     assert_eq!(
         (rc, out["error"]["code"].as_str()),
         (1, Some("usage")),
@@ -293,11 +315,16 @@ fn a_malformed_adoption_token_is_told_from_a_stale_one() {
     );
     let stale = message(&out);
     assert!(stale.contains("is stale"), "{stale}");
-    assert!(stale.contains("hallpass adopt p.toml --preview"), "{stale}");
+    assert!(
+        stale.contains("hallpass ledger adopt --pass p.toml --preview"),
+        "{stale}"
+    );
     assert!(!stale.contains("is not an adoption token"), "{stale}");
 
     // Nothing was recorded, and the real token still works.
     assert!(!case.path("p.toml.ledger").exists());
-    let (rc, out) = case.json(&["adopt", "p.toml", "--reason", "x", "--token", &token]);
+    let (rc, out) = case.json(&[
+        "ledger", "adopt", "--pass", "p.toml", "--reason", "x", "--token", &token,
+    ]);
     assert_eq!(rc, 0, "{out}");
 }

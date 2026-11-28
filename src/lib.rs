@@ -70,12 +70,14 @@ pub use address::{
     parse_address, parse_network,
 };
 pub use archive::archive_signer_record;
+pub use archive::archived_digests;
 pub use archive::is_key_fingerprint;
 pub use archive::{
     APPROVAL_NAMESPACE, ArchivedSignature, MAX_SIGNATURE_BYTES, Provenance, SignedApproval,
     archive_pass, archive_pass_bytes, archive_provenance, archive_verified_signature,
     retrieve_pass,
 };
+pub use archive::{ArchivedRevision, read_revision};
 pub use decision::{
     Decision, Refusal, RefusalCode, WindowState, span, span_left, span_until, stamp,
     stamp_with_fraction, whole_seconds_up,

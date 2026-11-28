@@ -85,7 +85,7 @@ fn run(dir: &Path, args: &[&str]) -> Output {
 fn problems(body: &str) -> Vec<(String, String)> {
     let tmp = tempfile::tempdir().expect("dir");
     write(tmp.path(), "p.toml", body);
-    let out = run(tmp.path(), &["--json", "check", "p.toml"]);
+    let out = run(tmp.path(), &["--json", "check", "--pass", "p.toml"]);
     assert_eq!(
         out.status.code(),
         Some(1),
@@ -110,7 +110,7 @@ fn problems(body: &str) -> Vec<(String, String)> {
 fn a_valid_base_pass_has_no_problems() {
     let tmp = tempfile::tempdir().expect("dir");
     write(tmp.path(), "p.toml", &valid_pass());
-    let out = run(tmp.path(), &["check", "p.toml"]);
+    let out = run(tmp.path(), &["check", "--pass", "p.toml"]);
     assert_eq!(
         out.status.code(),
         Some(0),

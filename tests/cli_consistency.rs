@@ -56,7 +56,7 @@ impl Fixture {
 
     fn spend(&self, caller_ref: &str) {
         let pass = self.pass.to_str().expect("utf8");
-        let out = self.run(&["spend", pass, "calls", "--caller-ref", caller_ref]);
+        let out = self.run(&["spend", "--pass", pass, "calls", "--caller-ref", caller_ref]);
         assert!(
             out.status.success(),
             "{}",
@@ -65,7 +65,12 @@ impl Fixture {
     }
 
     fn checkpoint(&self) -> (i32, Value) {
-        self.json(&["checkpoint", self.pass.to_str().expect("utf8")])
+        self.json(&[
+            "ledger",
+            "checkpoint",
+            "--pass",
+            self.pass.to_str().expect("utf8"),
+        ])
     }
 }
 
@@ -82,7 +87,16 @@ fn matching_witness_gets_no_lag_warning_and_round_trips() {
     let saved = f.dir.path().join("checkpoint.json");
     fs::write(&saved, v.to_string()).expect("save");
     let ledger = format!("{}.ledger", f.pass.display());
-    let (code, verified) = f.json(&["verify-checkpoint", &ledger, saved.to_str().expect("utf8")]);
+    let (code, verified) = f.json(&[
+        "ledger",
+        "verify",
+        "--pass",
+        "PASS",
+        "--ledger",
+        &ledger,
+        "--checkpoint",
+        saved.to_str().expect("utf8"),
+    ]);
     assert_eq!(code, 0, "{verified}");
 }
 
@@ -144,7 +158,12 @@ fn checkpoint_before_any_ledger_reports_nothing_recorded() {
             .expect("warning")
             .contains("Nothing has been recorded")
     );
-    let text = f.run(&["checkpoint", f.pass.to_str().expect("utf8")]);
+    let text = f.run(&[
+        "ledger",
+        "checkpoint",
+        "--pass",
+        f.pass.to_str().expect("utf8"),
+    ]);
     assert!(
         text.stdout.is_empty(),
         "stdout must stay empty for redirects"
@@ -169,7 +188,7 @@ fn witness_unavailable_spend_says_not_recorded() {
     let f = Fixture::new();
     // A regular file where the state directory must be.
     fs::write(f.state(), b"x").expect("block state dir");
-    let (code, v) = f.json(&["spend", f.pass.to_str().expect("utf8"), "calls"]);
+    let (code, v) = f.json(&["spend", "--pass", f.pass.to_str().expect("utf8"), "calls"]);
     assert_eq!(code, 1, "{v}");
     assert_eq!(v["error"]["code"], "witness-unavailable");
     assert_eq!(v["error"]["recording"], "not-recorded");
@@ -179,7 +198,17 @@ fn witness_unavailable_spend_says_not_recorded() {
 fn diff_at_now_says_it_is_not_accepted() {
     let f = Fixture::new();
     let pass = f.pass.to_str().expect("utf8");
-    let (code, v) = f.json(&["diff", "--containment", "--at", "now", pass, pass]);
+    let (code, v) = f.json(&[
+        "pass",
+        "diff",
+        "--containment",
+        "--at",
+        "now",
+        "--pass",
+        pass,
+        "--against",
+        pass,
+    ]);
     assert_eq!(code, 1, "{v}");
     let message = v["error"]["message"].as_str().expect("message");
     assert!(message.contains("does not accept `now`"), "{message}");
@@ -195,7 +224,7 @@ fn init_error_does_not_claim_nothing_was_permitted() {
     assert!(stderr.contains("never overwrites"), "{stderr}");
     assert!(!stderr.contains("Nothing was permitted"), "{stderr}");
     // A deciding command keeps the suffix.
-    let out = f.run(&["spend", "/nonexistent/pass", "calls"]);
+    let out = f.run(&["spend", "--pass", "/nonexistent/pass", "calls"]);
     assert!(String::from_utf8_lossy(&out.stderr).contains("Nothing was permitted."));
 }
 
@@ -204,11 +233,11 @@ fn receipt_text_uses_whole_second_timestamps() {
     let f = Fixture::new();
     f.spend("ref-1");
     let pass = f.pass.to_str().expect("utf8");
-    let out = f.run(&["receipt", pass, "--caller-ref", "ref-1"]);
+    let out = f.run(&["ledger", "receipt", "--pass", pass, "--caller-ref", "ref-1"]);
     let text = String::from_utf8_lossy(&out.stdout);
     assert!(text.contains("2026-11-20T09:00:00Z"), "{text}");
     assert!(!text.contains("T09:00:00."), "{text}");
     // JSON keeps its original precision field untouched.
-    let (_, v) = f.json(&["receipt", pass, "--caller-ref", "ref-1"]);
+    let (_, v) = f.json(&["ledger", "receipt", "--pass", pass, "--caller-ref", "ref-1"]);
     assert!(v["matches"][0]["time"].is_string());
 }

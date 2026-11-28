@@ -252,6 +252,7 @@ fn parse_amount(text: &str) -> Result<u64, String> {
 #[derive(Args)]
 pub struct DebitUnit {
     /// Validated TOML pass supplying the window, scope and ceilings.
+    #[arg(long = "pass", value_name = "PASS")]
     pub file: PathBuf,
     /// The counter name, one of the pass's ceilings.
     #[arg(required_unless_present = "charges", conflicts_with = "charges")]
@@ -274,7 +275,7 @@ pub struct DebitUnit {
     /// The host name the request will carry, as for `permits --name`. Only with --to.
     #[arg(long, value_name = "HOSTNAME", requires = "to")]
     name: Option<String>,
-    /// Refuse unless the pass still has this digest (from `hallpass digest`).
+    /// Refuse unless the pass still has this digest (from `hallpass pass digest`).
     #[arg(long, value_name = "DIGEST")]
     digest: Option<String>,
     /// Refuse unless the window stays open this many seconds more.
@@ -365,9 +366,9 @@ fn without_recording_note(mut refusal: Refusal) -> Refusal {
     refusal
 }
 
-/// The next step for a `FILE COUNTER` command whose FILE does not exist
-/// while COUNTER names an existing file and FILE is a counter name: the two
-/// arguments are in the wrong order. `command` is the command's name. A
+/// The next step for a `--pass PASS COUNTER` command whose PASS does not
+/// exist while COUNTER names an existing file and PASS is a counter name: the
+/// two values are swapped. `command` is the command's name. A
 /// caller that has an error for the command says it with this step.
 pub fn order_hint(command: &str, unit: &DebitUnit) -> Option<String> {
     let counter = unit.counter.as_deref()?;
@@ -376,7 +377,7 @@ pub fn order_hint(command: &str, unit: &DebitUnit) -> Option<String> {
         return None;
     }
     Some(format!(
-        "arguments are FILE COUNTER: try `hallpass {command} {} {}`",
+        "--pass names the pass file and COUNTER the counter: try `hallpass {command} --pass {} {}`",
         crate::cli_short::shell_word(counter),
         crate::cli_short::shell_word(file)
     ))
@@ -400,12 +401,12 @@ pub fn run_capacity(unit: &DebitUnit, clock: &Clock) -> Output {
     let (outcome, targets) = match evaluate() {
         Ok(answer) => answer,
         Err(e) => {
-            let hint = order_hint("capacity", unit);
-            return error_output_with("capacity", Some(file), &e, hint);
+            let hint = order_hint("pass capacity", unit);
+            return error_output_with("pass capacity", Some(file), &e, hint);
         }
     };
     let mut json = json!({
-        "command": "capacity",
+        "command": "pass capacity",
         "file": file.display().to_string(),
         "pass_id": outcome.pass_id,
         "digest": outcome.digest.to_string(),

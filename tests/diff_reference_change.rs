@@ -23,7 +23,7 @@ fn run(dir: &Path, json: bool, extra: &[&str]) -> (Option<i32>, String) {
         cmd.arg("--json");
     }
     let out = cmd
-        .args(["diff", "old", "new"])
+        .args(["pass", "diff", "--pass", "new", "--against", "old"])
         .args(extra)
         .current_dir(dir)
         .env("HOME", dir)

@@ -1,4 +1,4 @@
-//! Warnings, refusals and verify-approval lines show each value escaped once,
+//! Warnings, refusals and pass verify lines show each value escaped once,
 //! as `display_quoted` writes it (bn-tdc).
 //!
 //! Each test uses a value with a backslash and a double quote, and where the
@@ -195,7 +195,9 @@ impl Env {
 
     fn verify(&self, principal: &str, archive: bool) -> Ran {
         let mut args = vec![
-            "verify-approval",
+            "pass",
+            "verify",
+            "--pass",
             "p.toml",
             "--signature",
             "p.toml.sig",
@@ -257,7 +259,7 @@ fn kept_record_warning_quotes_the_principal_once() {
     );
     assert_quoted_once(&second.err, "(principal ", TRUSTED);
     // The archive's own line quotes the kept principal too.
-    let archive = env.run(&["archive", "p.toml", "arch"]);
+    let archive = env.run(&["pass", "archive", "--pass", "p.toml", "--archive", "arch"]);
     assert_quoted_once(&archive.out, "signature record for principal ", TRUSTED);
 }
 
@@ -285,11 +287,20 @@ fn refused_lines_quote_the_revoked_reason_once() {
         assert_quoted_once(&line, "revoked this pass (", REASON);
     };
     // spend, and spend --dry-run
-    let spend = env.run(&["spend", "p.toml", "--charge", "requests=1", "--to", WEB]);
+    let spend = env.run(&[
+        "spend",
+        "--pass",
+        "p.toml",
+        "--charge",
+        "requests=1",
+        "--to",
+        WEB,
+    ]);
     assert_eq!(spend.code, 2, "{}{}", spend.out, spend.err);
     reason_of(&spend.out);
     let dry = env.run(&[
         "spend",
+        "--pass",
         "p.toml",
         "--charge",
         "requests=1",
@@ -299,15 +310,24 @@ fn refused_lines_quote_the_revoked_reason_once() {
     ]);
     reason_of(&dry.out);
     // permits
-    let permits = env.run(&["permits", "p.toml", "--to", WEB]);
+    let permits = env.run(&["permits", "--pass", "p.toml", "--to", WEB]);
     assert_eq!(permits.code, 2, "{}{}", permits.out, permits.err);
     reason_of(&permits.out);
     // a debit unit (capacity)
-    let capacity = env.run(&["capacity", "p.toml", "--charge", "requests=1", "--to", WEB]);
+    let capacity = env.run(&[
+        "pass",
+        "capacity",
+        "--pass",
+        "p.toml",
+        "--charge",
+        "requests=1",
+        "--to",
+        WEB,
+    ]);
     assert_eq!(capacity.code, 2, "{}{}", capacity.out, capacity.err);
     reason_of(&capacity.out);
     // status
-    let status = env.run(&["status", "p.toml"]);
+    let status = env.run(&["status", "--pass", "p.toml"]);
     reason_of(&status.out);
 }
 
@@ -321,6 +341,7 @@ fn evidence_warning_quotes_the_path_once_and_escapes_controls() {
     env.write("p.toml", &pass());
     let spend = env.run(&[
         "spend",
+        "--pass",
         "p.toml",
         "--charge",
         "requests=1",
@@ -332,7 +353,7 @@ fn evidence_warning_quotes_the_path_once_and_escapes_controls() {
     let witness = env.path(name).join("hallpass/review-example.witness");
     fs::set_permissions(&witness, fs::Permissions::from_mode(0o644)).expect("loosen");
     fs::copy(env.path("p.toml.ledger"), env.path("b.ledger")).expect("backup");
-    let ran = env.run(&["compare-backups", "p.toml", "b.ledger"]);
+    let ran = env.run(&["ledger", "backups", "--pass", "p.toml", "b.ledger"]);
     let warning = ran
         .out
         .lines()

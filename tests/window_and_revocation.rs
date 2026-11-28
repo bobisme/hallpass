@@ -54,7 +54,17 @@ fn contain(dir: &Path, old: &str, new: &str, exit: i32) -> Value {
         dir,
         CLOCK,
         exit,
-        &["diff", "old.toml", "new.toml", "--containment", "--at", AT],
+        &[
+            "pass",
+            "diff",
+            "--pass",
+            "new.toml",
+            "--against",
+            "old.toml",
+            "--containment",
+            "--at",
+            AT,
+        ],
     )
 }
 
@@ -147,15 +157,24 @@ fn long(text: &str) -> String {
     )
 }
 
+/// The argv of the command `name` (such as `pass lint`) on the pass `file`.
+fn on<'a>(name: &'a str, file: &'a str) -> Vec<&'a str> {
+    name.split(' ').chain(["--pass", file]).collect()
+}
+
 /// Every command, at its own exit code for a window that is open at `clock`.
-const COMMANDS: [(&str, &str); 3] = [("check", "check"), ("status", "status"), ("lint", "lint")];
+const COMMANDS: [(&str, &str); 3] = [
+    ("check", "check"),
+    ("status", "status"),
+    ("pass lint", "pass lint"),
+];
 
 #[test]
 fn a_normal_window_has_no_warning() {
     let dir = tempfile::tempdir().expect("dir");
     write_pass(dir.path(), "p.toml", BASE);
     for (name, _) in COMMANDS {
-        let v = json(dir.path(), CLOCK, 0, &[name, "p.toml"]);
+        let v = json(dir.path(), CLOCK, 0, &on(name, "p.toml"));
         assert_eq!(codes(&v), Vec::<String>::new(), "{name}");
         assert!(
             v["warnings"]
@@ -165,7 +184,7 @@ fn a_normal_window_has_no_warning() {
                 .all(|w| !w.as_str().expect("s").contains("window")),
             "{name}"
         );
-        let out = run(dir.path(), "text", CLOCK, &[name, "p.toml"]);
+        let out = run(dir.path(), "text", CLOCK, &on(name, "p.toml"));
         assert!(
             !String::from_utf8_lossy(&out.stderr).contains("approval window"),
             "{name}"
@@ -178,7 +197,7 @@ fn a_long_window_warns_in_json_and_text_without_changing_the_exit_code() {
     let dir = tempfile::tempdir().expect("dir");
     write_pass(dir.path(), "p.toml", &long(BASE));
     for (name, _) in COMMANDS {
-        let v = json(dir.path(), CLOCK, 0, &[name, "p.toml"]);
+        let v = json(dir.path(), CLOCK, 0, &on(name, "p.toml"));
         assert_eq!(codes(&v), ["window-too-long"], "{name}");
         let message = v["warnings"]
             .as_array()
@@ -187,7 +206,7 @@ fn a_long_window_warns_in_json_and_text_without_changing_the_exit_code() {
             .find_map(|w| w.as_str().filter(|s| s.contains("approval window")))
             .expect("message");
         assert!(message.contains("13159 days long"), "{message}");
-        let out = run(dir.path(), "text", CLOCK, &[name, "p.toml"]);
+        let out = run(dir.path(), "text", CLOCK, &on(name, "p.toml"));
         assert_eq!(out.status.code(), Some(0));
         assert!(
             String::from_utf8_lossy(&out.stderr)
@@ -207,7 +226,7 @@ fn ninety_days_is_the_longest_window_without_a_warning() {
     );
     write_pass(dir.path(), "p.toml", &edge);
     assert_eq!(
-        codes(&json(dir.path(), CLOCK, 0, &["check", "p.toml"])),
+        codes(&json(dir.path(), CLOCK, 0, &["check", "--pass", "p.toml"])),
         Vec::<String>::new()
     );
     let over = BASE.replace(
@@ -216,7 +235,7 @@ fn ninety_days_is_the_longest_window_without_a_warning() {
     );
     write_pass(dir.path(), "p.toml", &over);
     assert_eq!(
-        codes(&json(dir.path(), CLOCK, 0, &["check", "p.toml"])),
+        codes(&json(dir.path(), CLOCK, 0, &["check", "--pass", "p.toml"])),
         ["window-too-long"]
     );
 }
@@ -226,20 +245,25 @@ fn an_ended_window_warns_and_check_honours_the_test_clock() {
     let dir = tempfile::tempdir().expect("dir");
     write_pass(dir.path(), "p.toml", BASE);
     let later = "2026-11-21T00:00:00Z";
-    let v = json(dir.path(), later, 0, &["check", "p.toml"]);
+    let v = json(dir.path(), later, 0, &["check", "--pass", "p.toml"]);
     assert_eq!(codes(&v), ["window-ended"]);
     assert_eq!(v["now"], later);
     assert_eq!(v["test_clock"], true);
     // status refuses an expired window as before; the warning is added.
     assert_eq!(
-        codes(&json(dir.path(), later, 2, &["status", "p.toml"])),
+        codes(&json(dir.path(), later, 2, &["status", "--pass", "p.toml"])),
         ["window-ended"]
     );
     assert_eq!(
-        codes(&json(dir.path(), later, 0, &["lint", "p.toml"])),
+        codes(&json(
+            dir.path(),
+            later,
+            0,
+            &["pass", "lint", "--pass", "p.toml"]
+        )),
         ["window-ended"]
     );
-    let out = run(dir.path(), "text", later, &["check", "p.toml"]);
+    let out = run(dir.path(), "text", later, &["check", "--pass", "p.toml"]);
     assert_eq!(out.status.code(), Some(0));
     assert!(
         String::from_utf8_lossy(&out.stderr)
@@ -248,7 +272,7 @@ fn an_ended_window_warns_and_check_honours_the_test_clock() {
     // A revoked pass is refused by name; no second warning.
     write_pass(dir.path(), "r.toml", &revoked(BASE));
     assert_eq!(
-        codes(&json(dir.path(), later, 0, &["check", "r.toml"])),
+        codes(&json(dir.path(), later, 0, &["check", "--pass", "r.toml"])),
         Vec::<String>::new()
     );
 }
@@ -258,8 +282,8 @@ fn a_window_that_starts_far_ahead_warns() {
     let dir = tempfile::tempdir().expect("dir");
     write_pass(dir.path(), "p.toml", BASE);
     let early = "2026-09-01T00:00:00Z";
-    for (name, exit) in [("check", 0), ("status", 2), ("lint", 0)] {
-        let v = json(dir.path(), early, exit, &[name, "p.toml"]);
+    for (name, exit) in [("check", 0), ("status", 2), ("pass lint", 0)] {
+        let v = json(dir.path(), early, exit, &on(name, "p.toml"));
         assert_eq!(codes(&v), ["window-starts-far-ahead"], "{name}");
         assert!(
             v["window_warnings"][0]["message"]
@@ -271,10 +295,10 @@ fn a_window_that_starts_far_ahead_warns() {
     // Thirty days ahead is not far.
     let near = "2026-10-21T08:00:00Z";
     assert_eq!(
-        codes(&json(dir.path(), near, 0, &["check", "p.toml"])),
+        codes(&json(dir.path(), near, 0, &["check", "--pass", "p.toml"])),
         Vec::<String>::new()
     );
-    let out = run(dir.path(), "text", early, &["check", "p.toml"]);
+    let out = run(dir.path(), "text", early, &["check", "--pass", "p.toml"]);
     assert!(
         String::from_utf8_lossy(&out.stderr)
             .contains("warning: the approval window opens at 2026-11-20T08:00:00Z")
@@ -286,7 +310,19 @@ fn diff_shows_the_window_warnings_for_new() {
     let dir = tempfile::tempdir().expect("dir");
     write_pass(dir.path(), "old.toml", BASE);
     write_pass(dir.path(), "new.toml", &long(BASE));
-    let v = json(dir.path(), CLOCK, 0, &["diff", "old.toml", "new.toml"]);
+    let v = json(
+        dir.path(),
+        CLOCK,
+        0,
+        &[
+            "pass",
+            "diff",
+            "--pass",
+            "new.toml",
+            "--against",
+            "old.toml",
+        ],
+    );
     assert_eq!(v["new_window_warnings"][0]["code"], "window-too-long");
     assert!(
         v["warnings"][0]
@@ -300,21 +336,53 @@ fn diff_shows_the_window_warnings_for_new() {
         "new.toml",
         &BASE.replace("2026-11-20", "2026-11-19"),
     );
-    let none = json(dir.path(), CLOCK, 0, &["diff", "old.toml", "new.toml"]);
+    let none = json(
+        dir.path(),
+        CLOCK,
+        0,
+        &[
+            "pass",
+            "diff",
+            "--pass",
+            "new.toml",
+            "--against",
+            "old.toml",
+        ],
+    );
     assert_eq!(none["new_window_warnings"].as_array().expect("l").len(), 0);
     // With --at the ended window is judged at that instant.
     let at = json(
         dir.path(),
         CLOCK,
         0,
-        &["diff", "old.toml", "new.toml", "--examples", "--at", AT],
+        &[
+            "pass",
+            "diff",
+            "--pass",
+            "new.toml",
+            "--against",
+            "old.toml",
+            "--examples",
+            "--at",
+            AT,
+        ],
     );
     assert_eq!(at["new_window_warnings"][0]["code"], "window-ended");
     let out = run(
         dir.path(),
         "text",
         CLOCK,
-        &["diff", "old.toml", "new.toml", "--examples", "--at", AT],
+        &[
+            "pass",
+            "diff",
+            "--pass",
+            "new.toml",
+            "--against",
+            "old.toml",
+            "--examples",
+            "--at",
+            AT,
+        ],
     );
     assert!(
         String::from_utf8_lossy(&out.stderr)

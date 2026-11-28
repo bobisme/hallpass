@@ -48,8 +48,8 @@ const WEB: &str =
     "[[destination]]\nlabel = \"web\"\naddress = \"192.0.2.10\"\nprotocol = \"tcp\"\nports = 443\n";
 
 fn changes(case: &Case, old: &str, new: &str) -> (Vec<Value>, String) {
-    let (_, text) = case.run(false, &["diff", old, new]);
-    let (_, json) = case.run(true, &["diff", old, new]);
+    let (_, text) = case.run(false, &["pass", "diff", "--pass", new, "--against", old]);
+    let (_, json) = case.run(true, &["pass", "diff", "--pass", new, "--against", old]);
     let value: Value = serde_json::from_str(&json).expect("json");
     (value["changes"].as_array().expect("changes").clone(), text)
 }
@@ -182,17 +182,17 @@ fn check_and_status_warn_when_another_destination_defeats_names() {
     let overlap = case.pass("overlap.toml", OVERLAP);
     let disjoint = case.pass("disjoint.toml", DISJOINT);
     for command in ["check", "status"] {
-        let (code, text) = case.run(false, &[command, &overlap]);
+        let (code, text) = case.run(false, &[command, "--pass", &overlap]);
         assert_eq!(code, 0, "{text}");
         assert!(
             text.contains("hallpass: warning: destination `app` restricts names"),
             "{text}"
         );
         assert!(
-            text.contains("`wide`") && text.contains("hallpass lint"),
+            text.contains("`wide`") && text.contains("hallpass pass lint"),
             "{text}"
         );
-        let (code, json) = case.run(true, &[command, &overlap]);
+        let (code, json) = case.run(true, &[command, "--pass", &overlap]);
         assert_eq!(code, 0, "{json}");
         let value: Value = serde_json::from_str(&json).expect("json");
         let found = value["name_restriction_overlaps"]
@@ -210,10 +210,10 @@ fn check_and_status_warn_when_another_destination_defeats_names() {
                 .any(|w| w.as_str().is_some_and(|w| w.contains("`wide`")))
         );
 
-        let (code, text) = case.run(false, &[command, &disjoint]);
+        let (code, text) = case.run(false, &[command, "--pass", &disjoint]);
         assert_eq!(code, 0);
         assert!(!text.contains("restricts names"), "{text}");
-        let (_, json) = case.run(true, &[command, &disjoint]);
+        let (_, json) = case.run(true, &[command, "--pass", &disjoint]);
         let value: Value = serde_json::from_str(&json).expect("json");
         assert_eq!(
             value["name_restriction_overlaps"]
@@ -224,7 +224,7 @@ fn check_and_status_warn_when_another_destination_defeats_names() {
         );
     }
     // lint output is unchanged by the new advice.
-    let (_, json) = case.run(true, &["lint", &overlap]);
+    let (_, json) = case.run(true, &["pass", "lint", "--pass", &overlap]);
     let value: Value = serde_json::from_str(&json).expect("json");
     assert_eq!(value["findings"][0]["code"], "name-restriction-overlap");
 }

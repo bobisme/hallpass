@@ -1,7 +1,7 @@
 //! A whole-machine restore, then more spends by a worker before anyone
 //! compares the ledger with the outside checkpoint than the restore lost
 //! (bn-1e7w): the ledger reaches the checkpoint's sequence with a line of
-//! its own there (`verify-checkpoint` says mismatch). The checkpoint's line
+//! its own there (`ledger verify` says mismatch). The checkpoint's line
 //! hashes place it as they place a shorter ledger: the adoption carries the
 //! checkpoint's totals less what the shared lines count, so the count ends
 //! at least at the checkpoint's totals plus every spend since the restore.
@@ -131,8 +131,9 @@ requests = {ceiling}
                 reference,
                 "--to",
                 TO,
-                "--",
+                "--pass",
                 PASS_FILE,
+                "--",
                 "requests",
             ],
         );
@@ -166,7 +167,7 @@ requests = {ceiling}
 
     /// Export a checkpoint outside the snapshot.
     fn export(&self) -> Value {
-        let (rc, out) = self.json(&["checkpoint", PASS_FILE]);
+        let (rc, out) = self.json(&["ledger", "checkpoint", "--pass", PASS_FILE]);
         assert_eq!(rc, 0, "{out}");
         write_private(&self.path(CHECKPOINT), &format!("{out}\n"));
         out
@@ -181,11 +182,19 @@ requests = {ceiling}
     }
 
     fn doctor(&self) -> (i32, Value) {
-        self.json(&["doctor", PASS_FILE, "--checkpoint", CHECKPOINT])
+        self.json(&["doctor", "--pass", PASS_FILE, "--checkpoint", CHECKPOINT])
     }
 
     fn preview(&self) -> (i32, Value) {
-        self.json(&["adopt", PASS_FILE, "--checkpoint", CHECKPOINT, "--preview"])
+        self.json(&[
+            "ledger",
+            "adopt",
+            "--pass",
+            PASS_FILE,
+            "--checkpoint",
+            CHECKPOINT,
+            "--preview",
+        ])
     }
 
     /// Preview, then adopt with the preview's token; the adoption's reply.
@@ -194,7 +203,9 @@ requests = {ceiling}
         assert_eq!(rc, 0, "{preview}");
         let token = preview["token"].as_str().expect("token").to_owned();
         let (rc, adopted) = self.json(&[
+            "ledger",
             "adopt",
+            "--pass",
             PASS_FILE,
             "--checkpoint",
             CHECKPOINT,
@@ -208,7 +219,7 @@ requests = {ceiling}
     }
 
     fn spent(&self) -> u64 {
-        let (rc, status) = self.json(&["status", PASS_FILE]);
+        let (rc, status) = self.json(&["status", "--pass", PASS_FILE]);
         assert_eq!(rc, 0, "{status}");
         status["counters"]
             .as_array()
@@ -273,7 +284,14 @@ fn restored_with(k: u64) -> Case {
 }
 
 fn relation(case: &Case) -> Value {
-    let (_, verified) = case.json(&["verify-checkpoint", "p.toml.ledger", CHECKPOINT]);
+    let (_, verified) = case.json(&[
+        "ledger",
+        "verify",
+        "--pass",
+        "p.toml",
+        "--checkpoint",
+        CHECKPOINT,
+    ]);
     verified["relation"].clone()
 }
 
@@ -289,8 +307,8 @@ fn spends_past_the_checkpoint_after_a_restore_are_counted_on_top_of_it() {
         let (rc, doctor) = case.doctor();
         assert_eq!(rc, 2, "k={k}: {doctor}");
         assert_eq!(doctor["problem"], "checkpoint-behind", "k={k}: {doctor}");
-        assert_eq!(doctor["next"][1], "adopt", "k={k}: {doctor}");
-        assert_eq!(doctor["next"][5], "--preview", "k={k}: {doctor}");
+        assert_eq!(doctor["next"][2], "adopt", "k={k}: {doctor}");
+        assert_eq!(doctor["next"][7], "--preview", "k={k}: {doctor}");
         let text = doctor_text(&doctor);
         // Only what is proved.
         assert!(

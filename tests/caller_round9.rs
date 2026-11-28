@@ -312,7 +312,7 @@ fn a_rehearsal_refuses_a_hallpass_that_ignores_the_test_clock() {
     );
     assert_eq!(shift.outbox(), "", "the callback must not run");
     let ledger = Command::new(BIN)
-        .args(["--format", "json", "ledger", PASSFILE])
+        .args(["--format", "json", "ledger", "show", "--pass", PASSFILE])
         .current_dir(shift.dir.path())
         .env("HOME", shift.path("home"))
         .env("XDG_STATE_HOME", shift.path("home/state"))
@@ -371,9 +371,9 @@ fn a_live_run_refuses_a_hallpass_that_reports_a_test_clock() {
 fn an_ignored_test_clock_is_a_json_warning_on_every_command() {
     let shift = Shift::new(false);
     for args in [
-        vec!["permits", "--to", TO, "--", PASSFILE],
-        vec!["digest", "--", PASSFILE],
-        vec!["ledger", "--", PASSFILE],
+        vec!["permits", "--to", TO, "--pass", PASSFILE],
+        vec!["pass", "digest", "--pass", PASSFILE],
+        vec!["ledger", "show", "--pass", PASSFILE],
     ] {
         let output = Command::new(BIN)
             .arg("--format")

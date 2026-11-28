@@ -126,8 +126,9 @@ fn seed(root: &Path) {
             "seed",
             "--n",
             "1",
-            "--",
+            "--pass",
             "p.toml",
+            "--",
             "requests",
         ])
         .current_dir(root)

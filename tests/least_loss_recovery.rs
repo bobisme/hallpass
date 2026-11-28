@@ -1,4 +1,4 @@
-//! Doctor, compare-backups and the spend error name the same last resort,
+//! Doctor, ledger backups and the spend error name the same last resort,
 //! the one that loses least (bn-aao7).
 //!
 //! - A changed ledger verifies as a chain (an older backup put back, with
@@ -107,6 +107,7 @@ impl Case {
     fn spend(&self, reference: &str) {
         let (rc, out) = self.json(&[
             "spend",
+            "--pass",
             "p.toml",
             "requests",
             "--to",
@@ -157,7 +158,7 @@ impl Case {
 
     /// The caller references of the receipts in the ledger beside the pass.
     fn receipts(&self) -> Vec<String> {
-        let (rc, ledger) = self.json(&["ledger", "p.toml"]);
+        let (rc, ledger) = self.json(&["ledger", "show", "--pass", "p.toml"]);
         assert_eq!(rc, 0, "{ledger}");
         ledger["entries"]
             .as_array()
@@ -168,7 +169,7 @@ impl Case {
     }
 
     fn spent(&self) -> Value {
-        let (_, status) = self.json(&["status", "p.toml"]);
+        let (_, status) = self.json(&["status", "--pass", "p.toml"]);
         status["counters"][0]["spent"].clone()
     }
 }
@@ -212,7 +213,7 @@ fn run(case: &Case, argv: &[String], log: &mut Vec<String>) {
         assert!(status.success(), "{argv:?} failed; steps: {log:#?}");
         return;
     }
-    if strs.first() == Some(&"reconcile-references") {
+    if strs.starts_with(&["ledger", "references"]) {
         let list = serde_json::json!({"version": 1, "pass_id": ID, "references": REFS});
         fs::write(case.path("REFERENCES.json"), list.to_string()).expect("references");
         let mut call = strs.clone();
@@ -243,7 +244,7 @@ fn run(case: &Case, argv: &[String], log: &mut Vec<String>) {
 fn follow(case: &Case) -> Vec<String> {
     let mut log = Vec::new();
     for _ in 0..8 {
-        let (rc, reply) = case.json(&["doctor", "p.toml"]);
+        let (rc, reply) = case.json(&["doctor", "--pass", "p.toml"]);
         if reply["result"] == "healthy" {
             assert_eq!(rc, 0, "{reply}");
             return log;
@@ -256,18 +257,18 @@ fn follow(case: &Case) -> Vec<String> {
 }
 
 /// An older backup put back, with no newer copy: the spend error, doctor
-/// and compare-backups all name the adoption in place, which keeps the two
+/// and ledger backups all name the adoption in place, which keeps the two
 /// receipts the copy holds and carries the other three spends.
 #[test]
 fn an_older_backup_put_back_is_adopted_in_place_and_keeps_its_receipts() {
     let case = Case::with_backup();
     fs::copy(case.path("old.ledger"), case.ledger()).expect("restore older copy");
 
-    let (rc, spend) = case.json(&["spend", "p.toml", "requests", "--to", TO]);
+    let (rc, spend) = case.json(&["spend", "--pass", "p.toml", "requests", "--to", TO]);
     assert_eq!(rc, 1, "{spend}");
     let message = spend["error"]["message"].as_str().expect("message");
     assert!(
-        message.contains("`hallpass adopt p.toml --preview`"),
+        message.contains("`hallpass ledger adopt --pass p.toml --preview`"),
         "{message}"
     );
     assert!(
@@ -276,25 +277,42 @@ fn an_older_backup_put_back_is_adopted_in_place_and_keeps_its_receipts() {
     );
     assert!(!message.contains("mv "), "{message}");
 
-    let (_, doctor) = case.json(&["doctor", "p.toml"]);
+    let (_, doctor) = case.json(&["doctor", "--pass", "p.toml"]);
     assert_eq!(doctor["problem"], "ledger-changed", "{doctor}");
     assert_eq!(
         words(&doctor["next"]),
-        ["hallpass", "compare-backups", "p.toml", "p.toml.ledger"]
+        [
+            "hallpass",
+            "ledger",
+            "backups",
+            "--pass",
+            "p.toml",
+            "p.toml.ledger"
+        ]
     );
     let step = doctor["next_step"].as_str().expect("step");
-    assert!(step.contains("`hallpass adopt p.toml --preview`"), "{step}");
+    assert!(
+        step.contains("`hallpass ledger adopt --pass p.toml --preview`"),
+        "{step}"
+    );
     assert!(
         step.contains("The adoption keeps the 2 verified entries of this ledger as receipts."),
         "{step}"
     );
     assert!(!step.contains("mv "), "{step}");
 
-    let (_, compared) = case.json(&["compare-backups", "p.toml", "p.toml.ledger"]);
+    let (_, compared) = case.json(&["ledger", "backups", "--pass", "p.toml", "p.toml.ledger"]);
     let advice = last_resort(&compared).expect("last-resort advice");
     assert_eq!(
         words(&advice["argv"]),
-        ["hallpass", "adopt", "p.toml", "--preview"]
+        [
+            "hallpass",
+            "ledger",
+            "adopt",
+            "--pass",
+            "p.toml",
+            "--preview"
+        ]
     );
     let text = advice["message"].as_str().expect("message");
     assert!(text.contains("keeps the 2 verified entries"), "{text}");
@@ -303,8 +321,8 @@ fn an_older_backup_put_back_is_adopted_in_place_and_keeps_its_receipts() {
     assert_eq!(
         steps[..2],
         [
-            "hallpass compare-backups p.toml p.toml.ledger",
-            "hallpass adopt p.toml --preview",
+            "hallpass ledger backups --pass p.toml p.toml.ledger",
+            "hallpass ledger adopt --pass p.toml --preview",
         ],
         "{steps:#?}"
     );
@@ -326,7 +344,7 @@ fn a_damaged_ledger_is_moved_aside_with_no_clobber_and_its_receipts_leave_the_ch
     let text = fs::read_to_string(case.ledger()).expect("ledger");
     fs::write(case.ledger(), text.replacen("\"n\":1", "\"n\":0", 1)).expect("damage");
 
-    let (_, doctor) = case.json(&["doctor", "p.toml"]);
+    let (_, doctor) = case.json(&["doctor", "--pass", "p.toml"]);
     assert_eq!(doctor["problem"], "ledger-corrupt", "{doctor}");
     let step = doctor["next_step"].as_str().expect("step");
     assert!(
@@ -337,7 +355,7 @@ fn a_damaged_ledger_is_moved_aside_with_no_clobber_and_its_receipts_leave_the_ch
         step.contains("The receipts in the moved ledger are not in the new chain."),
         "{step}"
     );
-    let (_, compared) = case.json(&["compare-backups", "p.toml", "p.toml.ledger"]);
+    let (_, compared) = case.json(&["ledger", "backups", "--pass", "p.toml", "p.toml.ledger"]);
     let advice = last_resort(&compared).expect("last-resort advice");
     assert_eq!(
         words(&advice["argv"]),
@@ -348,9 +366,9 @@ fn a_damaged_ledger_is_moved_aside_with_no_clobber_and_its_receipts_leave_the_ch
     assert_eq!(
         steps[..3],
         [
-            "hallpass compare-backups p.toml p.toml.ledger",
+            "hallpass ledger backups --pass p.toml p.toml.ledger",
             "mv -n p.toml.ledger p.toml.ledger.damaged",
-            "hallpass adopt p.toml --preview",
+            "hallpass ledger adopt --pass p.toml --preview",
         ],
         "{steps:#?}"
     );
@@ -363,25 +381,25 @@ fn a_damaged_ledger_is_moved_aside_with_no_clobber_and_its_receipts_leave_the_ch
 }
 
 /// A changed ledger with the ledger the witness last saw still intact
-/// elsewhere: neither doctor nor compare-backups names an adoption.
+/// elsewhere: neither doctor nor ledger backups names an adoption.
 #[test]
 fn a_changed_ledger_with_another_ledger_in_sight_names_no_adoption() {
     let case = Case::with_backup();
     fs::create_dir(case.path("d")).expect("d");
     fs::copy(case.ledger(), case.path("d/p.toml.ledger")).expect("copy ledger");
     fs::copy(case.path("p.toml"), case.path("d/p.toml")).expect("copy pass");
-    let (rc, out) = case.json(&["spend", "d/p.toml", "requests", "--to", TO]);
+    let (rc, out) = case.json(&["spend", "--pass", "d/p.toml", "requests", "--to", TO]);
     assert_eq!(rc, 0, "{out}");
     fs::copy(case.path("old.ledger"), case.ledger()).expect("restore older copy");
 
-    let (_, doctor) = case.json(&["doctor", "p.toml"]);
+    let (_, doctor) = case.json(&["doctor", "--pass", "p.toml"]);
     let step = doctor["next_step"].as_str().unwrap_or_default();
-    assert!(!step.contains("hallpass adopt"), "{doctor}");
+    assert!(!step.contains("hallpass ledger adopt"), "{doctor}");
     assert!(
         !words(&doctor["next"]).contains(&"adopt".to_owned()),
         "{doctor}"
     );
-    let (_, compared) = case.json(&["compare-backups", "p.toml", "p.toml.ledger"]);
+    let (_, compared) = case.json(&["ledger", "backups", "--pass", "p.toml", "p.toml.ledger"]);
     assert!(last_resort(&compared).is_none(), "{compared}");
 }
 
@@ -399,7 +417,7 @@ fn a_rehearsal_ledger_moves_aside_without_overwriting_and_no_clock_warning() {
         clock: None,
     };
 
-    let (rc, doctor) = case.json(&["doctor", "p.toml"]);
+    let (rc, doctor) = case.json(&["doctor", "--pass", "p.toml"]);
     assert_eq!(rc, 2, "{doctor}");
     assert_eq!(doctor["problem"], "ledger-clock-mix", "{doctor}");
     assert_eq!(
@@ -413,7 +431,7 @@ fn a_rehearsal_ledger_moves_aside_without_overwriting_and_no_clock_warning() {
         steps,
         [
             "mv -n p.toml.ledger p.toml.ledger.rehearsal",
-            "hallpass adopt p.toml --preview --drop-rehearsal p.toml.ledger.rehearsal",
+            "hallpass ledger adopt --pass p.toml --preview --drop-rehearsal p.toml.ledger.rehearsal",
         ],
         "{steps:#?}"
     );
@@ -436,6 +454,6 @@ fn a_rehearsal_clock_behind_its_own_lines_is_still_reported() {
         dir: rehearsal.dir,
         clock: Some(stamp(now + Duration::minutes(10))),
     };
-    let (_, doctor) = case.json(&["doctor", "p.toml"]);
+    let (_, doctor) = case.json(&["doctor", "--pass", "p.toml"]);
     assert!(finds(&doctor, "clock-behind-ledger"), "{doctor}");
 }

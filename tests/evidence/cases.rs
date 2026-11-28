@@ -22,6 +22,7 @@ fn debit(file: &str, reference: &str) -> Value {
     checked(
         &[
             "spend",
+            "--pass",
             file,
             "--charge",
             "requests=1",
@@ -45,7 +46,7 @@ fn bytes(path: &Path) -> Vec<u8> {
     fs::read(path).expect("fixture bytes")
 }
 
-/// Record a signature over an archived revision, as `verify-approval
+/// Record a signature over an archived revision, as `pass verify
 /// --archive` does after ssh-keygen accepts it. Without `--allowed-signers`
 /// the audits read this record and do not verify the signature again, so
 /// these tests need no keys, and an audit whose replay finds nothing wrong is
@@ -89,21 +90,36 @@ fn archive(case: &Case) -> PathBuf {
 }
 
 #[test]
+#[allow(clippy::too_many_lines)]
 fn exact_reference_across_revisions_ambiguous_lost_and_fresh_are_distinct() {
     let case = Case::new();
     let p = case.pass("pass", &approval());
     let file = s(&p);
     let ledger = hallpass::ledger_path(&p);
-    let find = ["receipt", file, "--caller-ref", REFERENCE];
+    let find = [
+        "ledger",
+        "receipt",
+        "--pass",
+        file,
+        "--caller-ref",
+        REFERENCE,
+    ];
     let fresh = checked(&find, 2);
     assert_eq!(fresh["result"], "absent");
     assert_eq!(fresh["witness"], "fresh");
     assert!(!ledger.exists() && !case.state().exists());
     checked(
-        &["spend", file, "requests", "--note", "private-legacy-note"],
+        &[
+            "spend",
+            "--pass",
+            file,
+            "requests",
+            "--note",
+            "private-legacy-note",
+        ],
         0,
     );
-    checked(&["spend", file, "--charge", "requests=1"], 0);
+    checked(&["spend", "--pass", file, "--charge", "requests=1"], 0);
     let before = bytes(&ledger);
     let spent = debit(file, REFERENCE);
     fs::write(&p, approval().replace("revoked = false", "revoked = true")).expect("revoke");
@@ -127,7 +143,17 @@ fn exact_reference_across_revisions_ambiguous_lost_and_fresh_are_distinct() {
     assert_eq!(duplicate["result"], "ambiguous");
     assert_eq!(duplicate["match_count"], 2);
     assert_eq!(duplicate["matches"][1]["seq"], 4);
-    let other = checked(&["receipt", file, "--caller-ref", "Batch-42"], 2);
+    let other = checked(
+        &[
+            "ledger",
+            "receipt",
+            "--pass",
+            file,
+            "--caller-ref",
+            "Batch-42",
+        ],
+        2,
+    );
     assert_eq!(other["result"], "absent");
     let mut invalid = bytes(&ledger);
     invalid.extend(b"bad suffix\n");
@@ -141,11 +167,13 @@ fn exact_reference_across_revisions_ambiguous_lost_and_fresh_are_distinct() {
         "pass.ledger",
         std::str::from_utf8(&before).expect("ledger text"),
     );
-    let preview = checked(&["adopt", file, "--preview"], 0);
+    let preview = checked(&["ledger", "adopt", "--pass", file, "--preview"], 0);
     let token = preview["token"].as_str().expect("token").to_owned();
     checked(
         &[
+            "ledger",
             "adopt",
+            "--pass",
             file,
             "--reason",
             "restored two older debits",
@@ -159,14 +187,17 @@ fn exact_reference_across_revisions_ambiguous_lost_and_fresh_are_distinct() {
     assert!(carried["warnings"].to_string().contains("Carried"));
     let manifest = serde_json::json!({"version":1,"pass_id":"review-example","units":[{"caller_ref":REFERENCE,"digest":spent["digest"],"charges":[{"counter":"requests","n":1}]}]});
     let manifest_path = case.pass("lost-receipt.json", &manifest.to_string());
-    let reconciled = checked(&["reconcile", file, s(&manifest_path)], 2);
+    let reconciled = checked(&["audit", "manifest", "--pass", file, s(&manifest_path)], 2);
     assert_eq!(reconciled["rows"][0]["result"], "absent");
     assert_eq!(reconciled["adoption_count"], 1);
     assert!(reconciled["warnings"].to_string().contains("Carried"));
     let a = archive(&case);
-    let charge_audit = checked(&["audit-charges", file, s(&a)], 2);
+    let charge_audit = checked(&["audit", "charges", "--pass", file, "--archive", s(&a)], 2);
     assert_eq!(charge_audit["gaps"]["adoption-carry"]["sequences"][0], 3);
-    let incomplete = checked(&["audit-receipts", file, s(&a)], 2);
+    let incomplete = checked(
+        &["audit", "receipts", "--pass", file, "--archive", s(&a)],
+        2,
+    );
     // A scalar spend line and a debit without targets both keep no target.
     for (sequences, reason) in [
         (serde_json::json!([1, 2]), "targets-unrecorded"),
@@ -187,17 +218,21 @@ fn audit_historical_revisions_exact_instant_mismatch_precedence_and_archive_inte
     let old = approval().replace("08:00:00Z", "09:00:00.0000001Z");
     let p = case.pass("pass", &old);
     let file = s(&p);
-    let cmd = ["audit-receipts", file, s(&a)];
-    let saved = checked(&["archive", file, s(&a)], 0);
+    let cmd = ["audit", "receipts", "--pass", file, "--archive", s(&a)];
+    let saved = checked(&["pass", "archive", "--pass", file, "--archive", s(&a)], 0);
     approve(&a, &saved);
     debit(file, "one");
     let old_witness = bytes(&witness(&case));
     let revised = old.replace("label = \"web\"", "label = \"other\"");
     fs::write(&p, &revised).expect("edit label");
-    approve(&a, &checked(&["archive", file, s(&a)], 0));
+    approve(
+        &a,
+        &checked(&["pass", "archive", "--pass", file, "--archive", s(&a)], 0),
+    );
     checked(
         &[
             "spend",
+            "--pass",
             file,
             "--charge",
             "requests=1",
@@ -296,7 +331,7 @@ fn backup_candidates_preserve_order_full_tips_branches_and_captured_witness() {
     let second = case.pass("other", &fs::read_to_string(&ledger).expect("branch"));
     fs::write(&w, &anchor_witness).expect("captured witness");
     fs::remove_file(&ledger).expect("live ledger lost");
-    let base = ["compare-backups", file];
+    let base = ["ledger", "backups", "--pass", file];
     let choose = |paths: &[&Path], code| {
         let mut args = base.to_vec();
         args.extend(paths.iter().map(|p| s(p)));
@@ -344,17 +379,30 @@ fn count_all_matches_and_endpoints_after_detail_limit() {
     let a = archive(&case);
     let p = case.pass("pass", &approval());
     let file = s(&p);
-    approve(&a, &checked(&["archive", file, s(&a)], 0));
+    approve(
+        &a,
+        &checked(&["pass", "archive", "--pass", file, "--archive", s(&a)], 0),
+    );
     let limit = hallpass::evidence::DETAIL_LIMIT;
     for _ in 0..=limit {
         debit(file, REFERENCE);
     }
-    let found = checked(&["receipt", file, "--caller-ref", REFERENCE], 2);
+    let found = checked(
+        &[
+            "ledger",
+            "receipt",
+            "--pass",
+            file,
+            "--caller-ref",
+            REFERENCE,
+        ],
+        2,
+    );
     assert_eq!(found["match_count"], limit + 1);
     assert_eq!(found["truncated"], true);
     assert_eq!(found["matches"].as_array().expect("matches").len(), limit);
     assert_eq!(found["matches"][limit - 1]["seq"], limit);
-    let cmd = ["audit-receipts", file, s(&a)];
+    let cmd = ["audit", "receipts", "--pass", file, "--archive", s(&a)];
     let audit = checked(&cmd, 2);
     clean(&audit);
     assert_eq!(audit["corroborated"]["count"], limit + 1);
@@ -383,8 +431,8 @@ fn audit_rejects_wrong_pass_id_and_reports_uncorroborated_history_independently(
     let a = archive(&case);
     let p = case.pass("pass", &approval());
     let file = s(&p);
-    let cmd = ["audit-receipts", file, s(&a)];
-    let revision = checked(&["archive", file, s(&a)], 0);
+    let cmd = ["audit", "receipts", "--pass", file, "--archive", s(&a)];
+    let revision = checked(&["pass", "archive", "--pass", file, "--archive", s(&a)], 0);
     approve(&a, &revision);
     debit(file, REFERENCE);
     let w = witness(&case);
@@ -397,7 +445,10 @@ fn audit_rejects_wrong_pass_id_and_reports_uncorroborated_history_independently(
         "foreign.toml",
         &approval().replace("review-example", "different"),
     );
-    let foreign = checked(&["archive", s(&other), s(&a)], 0);
+    let foreign = checked(
+        &["pass", "archive", "--pass", s(&other), "--archive", s(&a)],
+        0,
+    );
     let ledger = hallpass::ledger_path(&p);
     let original = fs::read_to_string(&ledger).expect("ledger");
     let changed = original.replace(
@@ -416,7 +467,17 @@ fn audit_rejects_wrong_pass_id_and_reports_uncorroborated_history_independently(
     fs::write(&w, "corrupt").expect("unreadable witness");
     fs::set_permissions(&w, fs::Permissions::from_mode(0o600)).expect("private");
     assert_eq!(checked(&cmd, 2)["witness"], "not-checked");
-    let found = checked(&["receipt", file, "--caller-ref", REFERENCE], 1);
+    let found = checked(
+        &[
+            "ledger",
+            "receipt",
+            "--pass",
+            file,
+            "--caller-ref",
+            REFERENCE,
+        ],
+        1,
+    );
     assert_eq!(found["error"]["code"], "witness-unavailable");
 }
 
@@ -452,7 +513,9 @@ fn backup_ancestry_proves_nested_tips_and_keeps_divergent_branches() {
     fs::write(witness(&case), &anchor_witness).expect("restore witness");
     let report = checked(
         &[
-            "compare-backups",
+            "ledger",
+            "backups",
+            "--pass",
             file,
             "--ancestry",
             s(&paths[0]),
@@ -470,7 +533,9 @@ fn backup_ancestry_proves_nested_tips_and_keeps_divergent_branches() {
     assert_eq!(report["candidates"][3]["tip_group"], 1);
     let divergent = checked(
         &[
-            "compare-backups",
+            "ledger",
+            "backups",
+            "--pass",
             file,
             "--ancestry",
             s(&paths[2]),
@@ -485,7 +550,9 @@ fn backup_ancestry_proves_nested_tips_and_keeps_divergent_branches() {
     );
     let partial = checked(
         &[
-            "compare-backups",
+            "ledger",
+            "backups",
+            "--pass",
             file,
             "--ancestry",
             s(&paths[0]),
@@ -507,20 +574,26 @@ fn charge_audit_uses_each_revision_and_advances_across_missing_archive() {
     let old = approval().replace("requests=1000", "requests=10");
     let p = case.pass("pass", &old);
     let file = s(&p);
-    let first = checked(&["archive", file, s(&a)], 0);
+    let first = checked(&["pass", "archive", "--pass", file, "--archive", s(&a)], 0);
     approve(&a, &first);
     assert_eq!(
-        checked(&["audit-charges", file, s(&a)], 2)["result"],
+        checked(&["audit", "charges", "--pass", file, "--archive", s(&a)], 2)["result"],
         "empty"
     );
-    checked(&["spend", file, "requests", "--n", "8"], 0);
+    checked(&["spend", "--pass", file, "requests", "--n", "8"], 0);
     let first_witness = bytes(&witness(&case));
     fs::write(&p, old.replace("requests=10", "requests=5")).expect("lower");
-    approve(&a, &checked(&["archive", file, s(&a)], 0));
+    approve(
+        &a,
+        &checked(&["pass", "archive", "--pass", file, "--archive", s(&a)], 0),
+    );
     fs::write(&p, old.replace("requests=10", "requests=12")).expect("raise");
-    approve(&a, &checked(&["archive", file, s(&a)], 0));
-    checked(&["spend", file, "--charge", "requests=4"], 0);
-    let cmd = ["audit-charges", file, s(&a)];
+    approve(
+        &a,
+        &checked(&["pass", "archive", "--pass", file, "--archive", s(&a)], 0),
+    );
+    checked(&["spend", "--pass", file, "--charge", "requests=4"], 0);
+    let cmd = ["audit", "charges", "--pass", file, "--archive", s(&a)];
     let replayed = checked(&cmd, 2);
     clean(&replayed);
     assert_eq!(replayed["checked_debits"], 2);
@@ -555,7 +628,7 @@ fn charge_audit_detects_unknown_and_missing_required_counter() {
     );
     let p = case.pass("pass", &pass);
     let file = s(&p);
-    checked(&["archive", file, s(&a)], 0);
+    checked(&["pass", "archive", "--pass", file, "--archive", s(&a)], 0);
     debit(file, "anchor");
     let old_witness = bytes(&witness(&case));
     debit(file, "tip");
@@ -565,7 +638,7 @@ fn charge_audit_detects_unknown_and_missing_required_counter() {
     let tip = tip.replace("\"counter\":\"bytes\"", "\"counter\":\"other\"");
     fs::write(&ledger, format!("{prefix}\n{tip}\n")).expect("change tip");
     fs::write(witness(&case), old_witness).expect("lag witness");
-    let audit = checked(&["audit-charges", file, s(&a)], 2);
+    let audit = checked(&["audit", "charges", "--pass", file, "--archive", s(&a)], 2);
     let rows = audit["mismatches"]["details"].as_array().expect("details");
     assert!(rows.iter().any(|r| r["seq"] == 2
         && r["counter"] == "bytes"
@@ -592,6 +665,7 @@ fn reconcile_reports_ordered_discrepancies_and_rejects_bad_input() {
     checked(
         &[
             "spend",
+            "--pass",
             file,
             "--charge",
             "requests=1",
@@ -608,6 +682,7 @@ fn reconcile_reports_ordered_discrepancies_and_rejects_bad_input() {
     checked(
         &[
             "spend",
+            "--pass",
             file,
             "--charge",
             "requests=1",
@@ -616,7 +691,7 @@ fn reconcile_reports_ordered_discrepancies_and_rejects_bad_input() {
         ],
         0,
     );
-    checked(&["spend", file, "--charge", "requests=1"], 0);
+    checked(&["spend", "--pass", file, "--charge", "requests=1"], 0);
     let digest = exact["digest"].as_str().expect("digest");
     let unit = |reference: &str, charges: Value, targets: Option<Value>| {
         let mut v = serde_json::json!({"caller_ref":reference, "digest":digest, "charges":charges});
@@ -636,7 +711,7 @@ fn reconcile_reports_ordered_discrepancies_and_rejects_bad_input() {
         unit("unrecorded", serde_json::json!([{"counter":"requests","n":1}]), Some(target)),
     ]});
     let path = case.pass("manifest.json", &manifest.to_string());
-    let result = checked(&["reconcile", file, s(&path)], 2);
+    let result = checked(&["audit", "manifest", "--pass", file, s(&path)], 2);
     assert_eq!(
         result["rows"]
             .as_array()
@@ -659,18 +734,18 @@ fn reconcile_reports_ordered_discrepancies_and_rejects_bad_input() {
     only["units"] = serde_json::json!([manifest["units"][0].clone()]);
     fs::write(&path, only.to_string()).expect("one row");
     assert_eq!(
-        checked(&["reconcile", file, s(&path)], 0)["result"],
+        checked(&["audit", "manifest", "--pass", file, s(&path)], 0)["result"],
         "match"
     );
     only["units"] = serde_json::json!([manifest["units"][0].clone(), manifest["units"][0].clone()]);
     fs::write(&path, only.to_string()).expect("duplicate");
-    checked(&["reconcile", file, s(&path)], 1);
+    checked(&["audit", "manifest", "--pass", file, s(&path)], 1);
     fs::write(
         &path,
         vec![b' '; usize::try_from(hallpass::evidence::MAX_MANIFEST_BYTES).expect("limit") + 1],
     )
     .expect("large");
-    checked(&["reconcile", file, s(&path)], 1);
+    checked(&["audit", "manifest", "--pass", file, s(&path)], 1);
     fs::write(&path, manifest.to_string()).expect("manifest");
     let ledger = hallpass::ledger_path(&p);
     fs::write(
@@ -679,7 +754,7 @@ fn reconcile_reports_ordered_discrepancies_and_rejects_bad_input() {
     )
     .expect("corrupt");
     assert_eq!(
-        checked(&["reconcile", file, s(&path)], 1)["error"]["code"],
+        checked(&["audit", "manifest", "--pass", file, s(&path)], 1)["error"]["code"],
         "ledger-corrupt"
     );
 }
@@ -695,7 +770,7 @@ fn reconcile_manifest_limits_and_revision_are_enforced() {
     let mut manifest = serde_json::json!({"version":1,"pass_id":"review-example","units":[{"caller_ref":"one","digest":"sha256:0000000000000000000000000000000000000000000000000000000000000000","charges":[{"counter":"requests","n":1},{"counter":"bytes","n":4}]}]});
     let path = case.pass("manifest", &manifest.to_string());
     assert_eq!(
-        checked(&["reconcile", file, s(&path)], 2)["rows"][0]["result"],
+        checked(&["audit", "manifest", "--pass", file, s(&path)], 2)["rows"][0]["result"],
         "mismatch"
     );
     manifest["units"] = serde_json::json!(
@@ -704,7 +779,7 @@ fn reconcile_manifest_limits_and_revision_are_enforced() {
             .collect::<Vec<_>>()
     );
     fs::write(&path, manifest.to_string()).expect("row boundary");
-    let report = checked(&["reconcile", file, s(&path)], 2);
+    let report = checked(&["audit", "manifest", "--pass", file, s(&path)], 2);
     assert_eq!(
         report["rows"].as_array().expect("rows").len(),
         hallpass::evidence::MAX_MANIFEST_ROWS
@@ -714,7 +789,7 @@ fn reconcile_manifest_limits_and_revision_are_enforced() {
         .expect("rows")
         .push(row(hallpass::evidence::MAX_MANIFEST_ROWS));
     fs::write(&path, manifest.to_string()).expect("too many");
-    checked(&["reconcile", file, s(&path)], 1);
+    checked(&["audit", "manifest", "--pass", file, s(&path)], 1);
     manifest["units"] = serde_json::json!([row(0)]);
     let mut bytes = manifest.to_string().into_bytes();
     bytes.resize(
@@ -722,8 +797,8 @@ fn reconcile_manifest_limits_and_revision_are_enforced() {
         b' ',
     );
     fs::write(&path, &bytes).expect("byte boundary");
-    checked(&["reconcile", file, s(&path)], 2);
+    checked(&["audit", "manifest", "--pass", file, s(&path)], 2);
     bytes.push(b' ');
     fs::write(&path, bytes).expect("too large");
-    checked(&["reconcile", file, s(&path)], 1);
+    checked(&["audit", "manifest", "--pass", file, s(&path)], 1);
 }

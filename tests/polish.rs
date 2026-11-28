@@ -93,8 +93,15 @@ fn audit_commands_report_a_missing_archive_directory_as_an_error() {
     let pass = case.pass();
     let missing = case.path("nonexist");
     let missing = missing.to_str().expect("utf-8 path");
-    for command in ["audit-charges", "audit-receipts"] {
-        let output = case.run(&[command, pass.to_str().expect("utf-8"), missing]);
+    for command in ["charges", "receipts"] {
+        let output = case.run(&[
+            "audit",
+            command,
+            "--pass",
+            pass.to_str().expect("utf-8"),
+            "--archive",
+            missing,
+        ]);
         let text = all_text(&output);
         assert_eq!(code(&output), Some(1), "{command}: {text}");
         assert!(text.contains("no such file; check the path."), "{text}");
@@ -109,8 +116,15 @@ fn audit_commands_reject_a_file_given_as_the_archive_directory() {
     let file = case.path("not-a-dir");
     write_private(&file, "x");
     let file = file.to_str().expect("utf-8 path");
-    for command in ["audit-charges", "audit-receipts"] {
-        let output = case.run(&[command, pass.to_str().expect("utf-8"), file]);
+    for command in ["charges", "receipts"] {
+        let output = case.run(&[
+            "audit",
+            command,
+            "--pass",
+            pass.to_str().expect("utf-8"),
+            "--archive",
+            file,
+        ]);
         let text = all_text(&output);
         assert_eq!(code(&output), Some(1), "{command}: {text}");
         assert!(text.contains("must be a real directory"), "{text}");
@@ -125,8 +139,15 @@ fn audit_commands_reject_a_world_readable_archive_directory() {
     fs::create_dir_all(&dir).expect("mkdir");
     fs::set_permissions(&dir, fs::Permissions::from_mode(0o755)).expect("chmod");
     let dir = dir.to_str().expect("utf-8 path");
-    for command in ["audit-charges", "audit-receipts"] {
-        let output = case.run(&[command, pass.to_str().expect("utf-8"), dir]);
+    for command in ["charges", "receipts"] {
+        let output = case.run(&[
+            "audit",
+            command,
+            "--pass",
+            pass.to_str().expect("utf-8"),
+            "--archive",
+            dir,
+        ]);
         let text = all_text(&output);
         assert_eq!(code(&output), Some(1), "{command}: {text}");
         assert!(text.contains("chmod 700"), "{text}");
@@ -140,7 +161,15 @@ fn window_boundary_refusal_says_the_work_would_end_at_the_close() {
     let pass = pass.to_str().expect("utf-8");
     let target = "192.0.2.10:443/tcp";
 
-    let refused = case.run(&["permits", pass, "--to", target, "--duration", "60"]);
+    let refused = case.run(&[
+        "permits",
+        "--pass",
+        pass,
+        "--to",
+        target,
+        "--duration",
+        "60",
+    ]);
     let text = all_text(&refused);
     assert_eq!(code(&refused), Some(2), "{text}");
     assert!(
@@ -151,7 +180,15 @@ fn window_boundary_refusal_says_the_work_would_end_at_the_close() {
     );
     assert!(!text.contains("but only"), "{text}");
 
-    let allowed = case.run(&["permits", pass, "--to", target, "--duration", "59"]);
+    let allowed = case.run(&[
+        "permits",
+        "--pass",
+        pass,
+        "--to",
+        target,
+        "--duration",
+        "59",
+    ]);
     assert_eq!(code(&allowed), Some(0), "{}", all_text(&allowed));
 }
 
@@ -161,7 +198,7 @@ fn hexadecimal_ipv4_spelling_is_named_as_non_standard() {
     let pass = case.pass();
     let pass = pass.to_str().expect("utf-8");
     for spelling in ["0xcb007101:443/tcp", "0x7f.0.0.1:443/tcp"] {
-        let output = case.run(&["permits", pass, "--to", spelling]);
+        let output = case.run(&["permits", "--pass", pass, "--to", spelling]);
         let text = all_text(&output);
         assert_eq!(code(&output), Some(1), "{text}");
         assert!(text.contains("is a non-standard IPv4 spelling; write it in dotted decimal, four parts (for example 10.0.0.1)."), "{text}");
@@ -175,14 +212,14 @@ fn refusal_messages_end_with_a_full_stop_before_the_suffix() {
     let case = Case::new();
     let pass = case.pass();
     let pass = pass.to_str().expect("utf-8");
-    let output = case.run(&["permits", pass, "--to", "10.1:443/tcp"]);
+    let output = case.run(&["permits", "--pass", pass, "--to", "10.1:443/tcp"]);
     let text = all_text(&output);
     assert!(
         text.contains("write all four parts (for example 10.0.0.1).\nNothing was permitted."),
         "{text}"
     );
 
-    let name = case.run(&["permits", pass, "--to", "sip.example.net:443/tcp"]);
+    let name = case.run(&["permits", "--pass", pass, "--to", "sip.example.net:443/tcp"]);
     let text = all_text(&name);
     assert!(
         text.contains("pass the name with --name.\nNothing was permitted."),
@@ -195,11 +232,11 @@ fn insecure_ledger_mode_gives_ledger_advice() {
     let case = Case::new();
     let pass = case.pass();
     let pass = pass.to_str().expect("utf-8");
-    let spend = case.run(&["spend", pass, "req"]);
+    let spend = case.run(&["spend", "--pass", pass, "req"]);
     assert_eq!(code(&spend), Some(0), "{}", all_text(&spend));
     let ledger = case.path("pass.toml.ledger");
     fs::set_permissions(&ledger, fs::Permissions::from_mode(0o644)).expect("chmod");
-    let output = case.run(&["ledger", pass]);
+    let output = case.run(&["ledger", "show", "--pass", pass]);
     let text = all_text(&output);
     assert!(
         text.contains("check that no other user or process changed it"),

@@ -28,7 +28,7 @@ pub const MAX_RECONCILED_REFERENCES: usize = 10_000;
 pub const MAX_REFERENCE_LIST_BYTES: u64 = 8 * 1_048_576;
 
 /// The `event` of a reference reconciliation line.
-pub(super) const RECONCILE_EVENT: &str = "reconcile-references";
+pub(super) const RECONCILE_EVENT: &str = "ledger references";
 
 /// Bounded history from a refused guarded debit.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -305,7 +305,7 @@ impl<'a> ReferenceMatches<'a> {
             (
                 RefusalCode::ReferenceInconclusive,
                 format!(
-                    "cannot establish that the caller reference is new: the adoption at ledger sequence {seq} may have lost lines that held earlier references, and no reference reconciliation follows that adoption. Check the reference against your run record. To let guarded spends resume, list every caller reference that may be in the lost lines (every reference your run records used on this pass) and record the list with `hallpass reconcile-references {} --adoption {seq} --references REFERENCES.json --reason \"...\"`: guarded spends then refuse the listed references as duplicates and check others against the ledger. Spend without --require-new-ref only if your run record shows this unit was never submitted",
+                    "cannot establish that the caller reference is new: the adoption at ledger sequence {seq} may have lost lines that held earlier references, and no reference reconciliation follows that adoption. Check the reference against your run record. To let guarded spends resume, list every caller reference that may be in the lost lines (every reference your run records used on this pass) and record the list with `hallpass ledger references --pass {} --adoption {seq} --references REFERENCES.json --reason \"...\"`: guarded spends then refuse the listed references as duplicates and check others against the ledger. Spend without --require-new-ref only if your run record shows this unit was never submitted",
                     loaded.path.display()
                 ),
             )
@@ -313,7 +313,7 @@ impl<'a> ReferenceMatches<'a> {
             (
                 RefusalCode::ReferenceInconclusive,
                 format!(
-                    "cannot establish that the caller reference is new: the last sequence is {} and no local witness shows that later data was not lost. If this ledger is the complete history (it moved here with the pass), run `hallpass adopt {} --reason \"...\"`: it keeps every line, carries nothing, records a witness, and later guarded spends check references here. A copy still in use elsewhere means two budgets. {MOVED_ON_PURPOSE} Otherwise reconcile the reference with your run record",
+                    "cannot establish that the caller reference is new: the last sequence is {} and no local witness shows that later data was not lost. If this ledger is the complete history (it moved here with the pass), run `hallpass ledger adopt --pass {} --reason \"...\"`: it keeps every line, carries nothing, records a witness, and later guarded spends check references here. A copy still in use elsewhere means two budgets. {MOVED_ON_PURPOSE} Otherwise reconcile the reference with your run record",
                     self.lines,
                     loaded.path.display(),
                     MOVED_ON_PURPOSE = crate::MOVED_ON_PURPOSE

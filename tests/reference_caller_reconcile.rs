@@ -1,7 +1,7 @@
 #![cfg(feature = "cli")]
 //! The reference caller always passes `--require-new-ref`, so after an
 //! adoption that may have lost lines it can spend again only once the
-//! references are reconciled. Its `reconcile-references` builds the list
+//! references are reconciled. Its `ledger references` builds the list
 //! from its journals and records it; then it sends new units, and `handoff`
 //! explains the units whose debits were lost.
 
@@ -27,7 +27,7 @@ impl Shift {
         let shift = Self {
             root: tempfile::tempdir().expect("directory"),
         };
-        for dir in ["archive", "home"] {
+        for dir in ["pass", "archive", "--pass", "home"] {
             fs::create_dir(shift.path(dir)).expect("directory");
             fs::set_permissions(shift.path(dir), fs::Permissions::from_mode(0o700))
                 .expect("private directory");
@@ -151,10 +151,18 @@ fn the_reference_caller_reconciles_its_journals_and_sends_again() {
         shift.path("lost.ledger"),
     )
     .expect("lose the ledger");
-    let (_, preview) = shift.hallpass(&["adopt", &pass, "--preview"]);
+    let (_, preview) = shift.hallpass(&["ledger", "adopt", "--pass", &pass, "--preview"]);
     let token = preview["token"].as_str().expect("token").to_owned();
-    let (code, adopted) =
-        shift.hallpass(&["adopt", &pass, "--reason", "ledger lost", "--token", &token]);
+    let (code, adopted) = shift.hallpass(&[
+        "ledger",
+        "adopt",
+        "--pass",
+        &pass,
+        "--reason",
+        "ledger lost",
+        "--token",
+        &token,
+    ]);
     assert_eq!(code, Some(0), "{adopted}");
     assert_eq!(adopted["carried"], json!({"calls": 3}));
 
@@ -191,7 +199,7 @@ fn the_reference_caller_reconciles_its_journals_and_sends_again() {
         stdout.contains("reconciled 4 references for the adoption at seq 1: ledger seq 2"),
         "{stdout}"
     );
-    let (_, ledger) = shift.hallpass(&["ledger", &pass]);
+    let (_, ledger) = shift.hallpass(&["ledger", "show", "--pass", &pass]);
     assert!(ledger["unreconciled_adoption"].is_null(), "{ledger}");
     assert_eq!(
         ledger["reference_reconciliations"][0]["references"],
@@ -213,6 +221,7 @@ fn the_reference_caller_reconciles_its_journals_and_sends_again() {
     assert_eq!(shift.sent(), ["a-1", "b-1", "a-2", "a-4"]);
     let (code, refused) = shift.hallpass(&[
         "spend",
+        "--pass",
         &pass,
         "calls",
         "--to",

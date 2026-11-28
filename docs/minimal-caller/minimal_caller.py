@@ -16,7 +16,7 @@ that the bytes were reviewed or signed: an edit made before the preflight, or
 a torn in-place save that the preflight itself read (the settle time is 250 ms),
 is pinned as it is. To pin the bytes a person reviewed or verified earlier, set
 HALLPASS_REVIEWED_DIGEST to that digest (for example the `digest` that
-`verify-approval` printed). Then the preflight asks `permits --digest` too, and
+`pass verify` printed). Then the preflight asks `permits --digest` too, and
 a pass that differs is refused with `pass-changed` before any spend. For a
 journaled pin that requires a verified signature, use the reference caller.
 """
@@ -69,7 +69,7 @@ def do_work():
 # 1. Preflight: hallpass gives the canonical target spelling, the pass id and the digest.
 #    With HALLPASS_REVIEWED_DIGEST set, the digest is the reviewed one, not what is on disk now.
 reviewed = os.environ.get("HALLPASS_REVIEWED_DIGEST")
-code, out = hallpass("permits", "--to", to, *(["--digest", reviewed] if reviewed else []), "--", pass_file)
+code, out = hallpass("permits", "--to", to, *(["--digest", reviewed] if reviewed else []), f"--pass={pass_file}")
 if code == 2:  # refused: show the message, do not send
     print("refused:", refusal_message(out), file=sys.stderr)
     sys.exit(2)
@@ -99,11 +99,11 @@ expected = {"file": pass_file, "pass_id": pre["pass_id"], "digest": pre["digest"
             "record_targets": False, "caller_ref": ref, "note": None}
 dest = target["target"] + ("@" + target["name"] if target["name"] else "")
 code, out = hallpass("spend", "--digest", pre["digest"], "--caller-ref", ref, "--require-new-ref",
-                     "--to", dest, "--n", "1", "--", pass_file, counter)
+                     "--to", dest, "--n", "1", f"--pass={pass_file}", "--", counter)
 if rehearsal and code == 0:  # a debug build says test_clock = true; accept that one field in tests only
     if b'"test_clock":true' not in out:  # the preflight said true, so this is not expected: a debit may exist
         print("reconcile: rehearsal, but the spend reply is not on the test clock; the debit is live. "
-              "Do not send; look up this ref with hallpass receipt", file=sys.stderr)
+              "Do not send; look up this ref with hallpass ledger receipt", file=sys.stderr)
         sys.exit(3)
     out = out.replace(b'"test_clock":true', b'"test_clock":false')
 
@@ -115,7 +115,7 @@ elif code == 2:  # refused: nothing was recorded, do not send
     print("refused:", refusal_message(out), file=sys.stderr)
     sys.exit(2)
 elif verdict == "reconcile":  # a debit may exist (also exit 1 with no reply: hallpass could not write it): never retry, see EVIDENCE.md
-    print("reconcile: the spend may be recorded; look up this ref with hallpass receipt", file=sys.stderr)
+    print("reconcile: the spend may be recorded; look up this ref with hallpass ledger receipt", file=sys.stderr)
     sys.exit(3)
 else:  # error, crash, odd reply: unknown outcome, do not send
     detail = error_message(out)

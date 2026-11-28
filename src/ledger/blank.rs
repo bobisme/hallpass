@@ -1,4 +1,4 @@
-//! `hallpass repair --drop-blank-tail`: remove empty lines, or lines of only
+//! `hallpass ledger repair --drop-blank-tail`: remove empty lines, or lines of only
 //! white space, that were added after the last line hallpass wrote (for
 //! example by `echo >> ledger`).
 //!
@@ -10,7 +10,7 @@
 //! - when a witness exists, the hash of the last complete line is the tail
 //!   the witness recorded at the last sequence number of the ledger. With no
 //!   witness (a copy moved here), the lines must still verify, and the ledger
-//!   stays unwitnessed: `hallpass adopt` is the next step.
+//!   stays unwitnessed: `hallpass ledger adopt` is the next step.
 //!
 //! Anything else is refused and nothing is changed. No line hallpass wrote is
 //! changed or removed, so no copy is kept: the removed bytes carry nothing.
@@ -87,7 +87,7 @@ pub fn drop_blank_tail(
         .is_none_or(|d| d.parse::<Digest>().is_err())
     {
         return Err(Error::Usage(format!(
-            "{} is not a repair token (a token looks like {TOKEN_PREFIX}sha256:<64 hex digits>); nothing was changed. Run `hallpass repair {} --drop-blank-tail --preview` and use the token it prints",
+            "{} is not a repair token (a token looks like {TOKEN_PREFIX}sha256:<64 hex digits>); nothing was changed. Run `hallpass ledger repair --pass {} --drop-blank-tail --preview` and use the token it prints",
             super::display_quoted(token),
             pass_path.display()
         )));
@@ -104,7 +104,7 @@ pub fn drop_blank_tail(
     let mut done = inspect(pass_path, &path, &file, &loaded, witness.as_ref(), state)?;
     if loaded.pass.id != id || done.token != token {
         return Err(Error::Usage(format!(
-            "the repair token is stale: the pass, the ledger or the witness changed since that preview; nothing was changed. Run `hallpass repair {} --drop-blank-tail --preview` again and use the new token",
+            "the repair token is stale: the pass, the ledger or the witness changed since that preview; nothing was changed. Run `hallpass ledger repair --pass {} --drop-blank-tail --preview` again and use the new token",
             pass_path.display()
         )));
     }
@@ -160,7 +160,7 @@ fn inspect(
         ))
     };
     let status = format!(
-        "Run `hallpass status {}` to see whether the ledger is damaged",
+        "Run `hallpass status --pass {}` to see whether the ledger is damaged",
         pass_path.display()
     );
     let len = file.metadata().map_err(|e| Error::io(path, &e))?.len();
@@ -170,7 +170,7 @@ fn inspect(
                 "after its last line of content, the ledger {} has no line end to cut back to (it has no complete line, or its last line is cut short)",
                 path.display()
             ),
-            "If the last line is cut short, `hallpass repair --drop-torn-tail --preview` may apply. Otherwise restore the ledger from a backup: `hallpass compare-backups` shows which copy is the good one",
+            "If the last line is cut short, `hallpass ledger repair --drop-torn-tail --preview` may apply. Otherwise restore the ledger from a backup: `hallpass ledger backups` shows which copy is the good one",
         ));
     };
     if kept == len {
@@ -184,7 +184,7 @@ fn inspect(
     }
     // With no witness, the lines before the tail must still verify as a
     // whole ledger. The removed bytes carry nothing, so the cut is safe; the
-    // ledger stays unwitnessed until `hallpass adopt` records its arrival.
+    // ledger stays unwitnessed until `hallpass ledger adopt` records its arrival.
     let parsed = parse_kept(path, file, kept, loaded, witness.map(|w| w.seq))?;
     let witness_json =
         witness.map(|w| serde_json::json!({"seq": w.seq, "tail": w.tail.to_string()}));

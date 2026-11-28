@@ -106,8 +106,16 @@ fn every_spend_before_the_latest_time_warns_until_the_clock_passes_it() {
     let case = Case::new();
     let pass = case.pass();
     let pass = pass.to_str().expect("utf8");
-    let spend = ["spend", pass, "requests", "--to", TARGET];
-    let debit = ["spend", pass, "--charge", "requests=1", "--to", TARGET];
+    let spend = ["spend", "--pass", pass, "requests", "--to", TARGET];
+    let debit = [
+        "spend",
+        "--pass",
+        pass,
+        "--charge",
+        "requests=1",
+        "--to",
+        TARGET,
+    ];
     // The lead's repro: 12:00, then a clock set back to 09:00.
     for (at, args, warns) in [
         ("12:00", &spend[..], false),
@@ -130,11 +138,18 @@ fn every_spend_before_the_latest_time_warns_until_the_clock_passes_it() {
     // Every command that decides at the clock names the new latest time,
     // the debit at 12:01 (sequence 7).
     for args in [
-        vec!["permits", pass, "--to", TARGET],
-        vec!["status", pass],
-        vec!["spend", pass, "requests", "--dry-run"],
-        vec!["spend", pass, "--charge", "requests=1", "--dry-run"],
-        vec!["capacity", pass, "requests"],
+        vec!["permits", "--pass", pass, "--to", TARGET],
+        vec!["status", "--pass", pass],
+        vec!["spend", "--pass", pass, "requests", "--dry-run"],
+        vec![
+            "spend",
+            "--pass",
+            pass,
+            "--charge",
+            "requests=1",
+            "--dry-run",
+        ],
+        vec!["pass", "capacity", "--pass", pass, "requests"],
     ] {
         let reply = case.json("09:00", &args);
         assert_eq!(
@@ -156,7 +171,13 @@ fn every_spend_before_the_latest_time_warns_until_the_clock_passes_it() {
     .expect("scenario");
     let reply = case.json(
         "12:01",
-        &["rehearse", pass, scenario.to_str().expect("utf8")],
+        &[
+            "pass",
+            "rehearse",
+            "--pass",
+            pass,
+            scenario.to_str().expect("utf8"),
+        ],
     );
     assert_eq!(
         clock_warnings(&reply),

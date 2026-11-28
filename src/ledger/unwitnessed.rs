@@ -6,7 +6,7 @@
 //! it is the whole history, or whether a copy of it is still spent on
 //! elsewhere (two budgets for one approval). So nothing is recorded on it,
 //! and the preflights (`spend --dry-run`, `permits`, `capacity`) refuse it
-//! the same way, until `hallpass adopt` records its arrival as an adoption
+//! the same way, until `hallpass ledger adopt` records its arrival as an adoption
 //! line. A ledger with no entries yet (only its header, or none) still
 //! starts a witness on its first spend: there is no history to lose.
 //!
@@ -66,7 +66,7 @@ pub(super) fn warning(pass_id: &str, pass: &Path, seq: u64) -> String {
         );
     }
     format!(
-        "there is no witness for pass `{pass_id}` in this state directory, but its ledger has entries (last logical sequence {seq}): it was copied or moved here (from another machine, account or state directory, or a backup). Spends, permits and capacity refuse it as ledger-unwitnessed until it is adopted. Run `hallpass doctor {}`, which names the safe step.",
+        "there is no witness for pass `{pass_id}` in this state directory, but its ledger has entries (last logical sequence {seq}): it was copied or moved here (from another machine, account or state directory, or a backup). Spends, permits and capacity refuse it as ledger-unwitnessed until it is adopted. Run `hallpass doctor --pass {}`, which names the safe step.",
         crate::error::shell_word(&pass.display().to_string())
     )
 }

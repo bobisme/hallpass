@@ -12,7 +12,7 @@
 //! It never recommends `adopt` while a ledger for the pass may be intact
 //! elsewhere: the library classifies such a ledger as `ledger-elsewhere`,
 //! and for a `ledger-missing` pass whose ledger path the witness last saw
-//! still holds a file, doctor recommends `compare-backups` on that file.
+//! still holds a file, doctor recommends `ledger backups` on that file.
 
 use std::fmt::Write as _;
 use std::path::Path;
@@ -110,7 +110,7 @@ fn shown(path: &Path) -> String {
     path.display().to_string()
 }
 
-/// `hallpass doctor FILE [--archive DIR] [--checkpoint CHECKPOINT]`.
+/// `hallpass doctor --pass FILE [--archive DIR] [--checkpoint CHECKPOINT]`.
 pub fn doctor(
     file: &Path,
     archive: Option<&Path>,
@@ -208,7 +208,7 @@ fn diagnose(
             "Wait for the window to open; nothing needs changing.".to_owned()
         } else {
             format!(
-                "Ask the owner for a new written approval, then review it against this pass with `hallpass diff {} NEW` before it replaces this file.",
+                "Ask the owner for a new written approval, then review it against this pass with `hallpass pass diff --pass NEW --against {}` before it replaces this file.",
                 shown(file)
             )
         };
@@ -232,12 +232,12 @@ fn diagnose(
                 shown(dir),
                 loaded.digest
             )],
-            next: argv(["hallpass", "archive", &shown(file), &shown(dir)]),
-            step: "This keeps the exact pass bytes in the archive. For a signed approval, use `hallpass verify-approval --archive` instead, which also keeps the signature.".to_owned(),
+            next: argv(["hallpass", "pass", "archive", "--pass", &shown(file), "--archive", &shown(dir)]),
+            step: "This keeps the exact pass bytes in the archive. For a signed approval, use `hallpass pass verify --archive` instead, which also keeps the signature.".to_owned(),
         }),
         Some((_, hallpass::Provenance::Unsigned)) => d.find(
             "archived-unsigned",
-            "the archive holds this revision without a signature record; `hallpass verify-approval --archive` records one",
+            "the archive holds this revision without a signature record; `hallpass pass verify --archive` records one",
         ),
         _ => {}
     }
@@ -294,7 +294,7 @@ fn space_issue(d: &mut Diagnosis, file: &Path, loaded: &LoadedPass, state: &Stat
             )],
             next: None,
             step: format!(
-                "Remove files you no longer need from that file system (each file uses an inode; keep the pass, its ledger and its witness), then run `hallpass doctor {}` again.",
+                "Remove files you no longer need from that file system (each file uses an inode; keep the pass, its ledger and its witness), then run `hallpass doctor --pass {}` again.",
                 shown(file)
             ),
         });
@@ -336,7 +336,7 @@ fn space_issue(d: &mut Diagnosis, file: &Path, loaded: &LoadedPass, state: &Stat
         )],
         next: None,
         step: format!(
-            "Free space on that file system (remove files you no longer need; keep the pass, its ledger and its witness), then run `hallpass doctor {}` again. A spend that failed witness-not-updated is caught up by the next spend once there is room.",
+            "Free space on that file system (remove files you no longer need; keep the pass, its ledger and its witness), then run `hallpass doctor --pass {}` again. A spend that failed witness-not-updated is caught up by the next spend once there is room.",
             shown(file)
         ),
     });
@@ -422,7 +422,7 @@ fn held_issue(file: &Path, held: &[HeldLock]) -> Issue {
         lines,
         next: None,
         step: format!(
-            "{inspect}. If it is a spend in progress, wait for it to finish. If it is hung, stop it: the lock is released when its holder exits, and a stopped writer leaves the ledger and witness intact. Then run `hallpass doctor {}` again.",
+            "{inspect}. If it is a spend in progress, wait for it to finish. If it is hung, stop it: the lock is released when its holder exits, and a stopped writer leaves the ledger and witness intact. Then run `hallpass doctor --pass {}` again.",
             shown(file)
         ),
     }
@@ -454,7 +454,7 @@ fn lock_issue(file: &Path, path: &Path) -> Issue {
         )],
         next: None,
         step: format!(
-            "{inspect}; if it is stopped or stuck, stop it (the lock is released when its holder exits), or wait for it to finish. To wait longer, run `hallpass doctor {} --lock-timeout-ms MS`. Then run doctor again.",
+            "{inspect}; if it is stopped or stuck, stop it (the lock is released when its holder exits), or wait for it to finish. To wait longer, run `hallpass doctor --pass {} --lock-timeout-ms MS`. Then run doctor again.",
             shown(file)
         ),
     }
@@ -516,7 +516,9 @@ fn ledger_findings(
             )],
             next: argv([
                 "hallpass".to_owned(),
-                "reconcile-references".to_owned(),
+                "ledger".to_owned(),
+                "references".to_owned(),
+                "--pass".to_owned(),
                 file.display().to_string(),
                 "--adoption".to_owned(),
                 seq.to_string(),
@@ -588,7 +590,7 @@ fn ceiling_findings(d: &mut Diagnosis, file: &Path, loaded: &LoadedPass, view: &
             .collect(),
             next: None,
             step: format!(
-                "Stop. To spend more, ask the owner for a new written approval with higher ceilings, then review it against this pass with `hallpass diff {} NEW` before it replaces this file.",
+                "Stop. To spend more, ask the owner for a new written approval with higher ceilings, then review it against this pass with `hallpass pass diff --pass NEW --against {}` before it replaces this file.",
                 shown(file)
             ),
         });
@@ -612,7 +614,7 @@ fn ceiling_findings(d: &mut Diagnosis, file: &Path, loaded: &LoadedPass, view: &
             .collect(),
             next: None,
             step: format!(
-                "Stop. To spend more, ask the owner for a new written approval with a higher ceiling for {} (or without it in required_counters_v1), then review it against this pass with `hallpass diff {} NEW` before it replaces this file.",
+                "Stop. To spend more, ask the owner for a new written approval with a higher ceiling for {} (or without it in required_counters_v1), then review it against this pass with `hallpass pass diff --pass NEW --against {}` before it replaces this file.",
                 required_reached.join(", "),
                 shown(file)
             ),
@@ -655,7 +657,7 @@ fn no_witness_issue(
         ],
         next: adopt_preview(file, state),
         step: format!(
-            "Only if this ledger is the whole history: the preview prints the token; then run `hallpass adopt {pass} --reason \"...\" --token TOKEN`. {} {} Otherwise restore the complete ledger from a backup.",
+            "Only if this ledger is the whole history, run `hallpass ledger adopt --pass {pass} --reason \"...\" --token TOKEN` with the preview's token. {} {} Otherwise restore the complete ledger from a backup.",
             hallpass::COPY_IN_USE,
             hallpass::MOVED_ON_PURPOSE
         ),
@@ -669,7 +671,9 @@ fn adopt_preview(file: &Path, state: &StateDir) -> Option<Vec<String>> {
     let pass = shown(file);
     let mut words = vec![
         "hallpass".to_owned(),
+        "ledger".to_owned(),
         "adopt".to_owned(),
+        "--pass".to_owned(),
         pass,
         "--preview".to_owned(),
     ];
@@ -713,13 +717,13 @@ fn rehearsal_step(file: &Path, state: &StateDir, ledger: &Path) -> Step {
     else {
         return (
             None,
-            "Move the rehearsal ledger aside to a new name, then run `hallpass adopt PASS --preview --drop-rehearsal FILE` with that file.".to_owned(),
+            "Move the rehearsal ledger aside to a new name, then run `hallpass ledger adopt --pass PASS --preview --drop-rehearsal FILE` with that file.".to_owned(),
         );
     };
     (
         argv(["mv", "-n", &shown(ledger), &aside]),
         format!(
-            "Keep the rehearsal ledger there. Then run `hallpass adopt {pass} --preview --drop-rehearsal {aside}`: it checks that the file is the witnessed ledger and that every entry is a rehearsal, then shows an adoption that starts a live ledger carrying nothing. Adopt with `--reason \"...\" --drop-rehearsal {aside} --token TOKEN`."
+            "Keep the rehearsal ledger there. Then run `hallpass ledger adopt --pass {pass} --preview --drop-rehearsal {aside}`: it checks that the file is the witnessed ledger and that every entry is a rehearsal, then shows an adoption that starts a live ledger carrying nothing. Adopt with `--reason \"...\" --drop-rehearsal {aside} --token TOKEN`."
         ),
     )
 }
@@ -866,7 +870,7 @@ fn write_access(
     view: &LedgerView,
     state: &StateDir,
 ) {
-    let again = format!("Then run `hallpass doctor {}` again.", shown(file));
+    let again = format!("Then run `hallpass doctor --pass {}` again.", shown(file));
     let mut blocked = |code: &str,
                        what: String,
                        path: &Path,
@@ -984,12 +988,12 @@ fn witness_issue(
     reason: &str,
 ) -> Issue {
     let witness = state.witness_path(&loaded.pass.id).ok();
-    let again = format!("Then run `hallpass doctor {}` again.", shown(file));
+    let again = format!("Then run `hallpass doctor --pass {}` again.", shown(file));
     let (next, step) = match (&witness, state.path()) {
         (Some(w), _) if reason.contains("is damaged (") && view.exists => (
             argv(["mv", "-n", &shown(w), &aside(w)]),
             format!(
-                "The ledger beside the pass verifies, so it, not the damaged witness, holds the count: move the witness aside (keep it), then run `hallpass adopt {} --preview` and adopt the ledger with its token to record a new witness. Until then a spend with --require-new-ref is refused as reference-inconclusive. {again}",
+                "The ledger beside the pass verifies, so it, not the damaged witness, holds the count: move the witness aside (keep it), then run `hallpass ledger adopt --pass {} --preview` and adopt the ledger with its token to record a new witness. Until then a spend with --require-new-ref is refused as reference-inconclusive. {again}",
                 shown(file)
             ),
         ),
@@ -1000,7 +1004,7 @@ fn witness_issue(
         (Some(_), _) if reason.contains("so the witness was lost,") => (
             adopt_preview(file, state),
             format!(
-                "If a backup of the state directory holds the witness, put it back instead and run doctor again. Otherwise the preview compares the ledger with the copy of the witness, carries what the copy records beyond the ledger (so the count is not lowered), and prints its token; then run `hallpass adopt {} --reason \"...\" --token TOKEN`. A spend with --require-new-ref is then refused as reference-inconclusive until the references are reconciled. {again}",
+                "If a backup of the state directory holds the witness, put it back instead and run doctor again. Otherwise the preview compares the ledger with the copy of the witness, carries what the copy records beyond the ledger (so the count is not lowered), and prints its token; then run `hallpass ledger adopt --pass {} --reason \"...\" --token TOKEN`. A spend with --require-new-ref is then refused as reference-inconclusive until the references are reconciled. {again}",
                 shown(file)
             ),
         ),
@@ -1054,7 +1058,7 @@ fn aside(path: &Path) -> String {
 /// The issue for an error that a spend would fail with.
 fn error_issue(file: &Path, state: &StateDir, error: &Error) -> Issue {
     let pass = shown(file);
-    let again = format!("Then run `hallpass doctor {pass}` again.");
+    let again = format!("Then run `hallpass doctor --pass {pass}` again.");
     // A damaged ledger's message ends in a last resort that adopts; doctor
     // names the step itself, so it shows the form without it.
     let read_only = matches!(error, Error::LedgerCorrupt { .. });
@@ -1072,7 +1076,7 @@ fn error_issue(file: &Path, state: &StateDir, error: &Error) -> Issue {
             ),
         ),
         Error::Invalid { .. } => (
-            argv(["hallpass", "check", &pass]),
+            argv(["hallpass", "check", "--pass", &pass]),
             "It lists every problem with what to do.".to_owned(),
         ),
         Error::LedgerCorrupt { path, detail, .. } if detail == hallpass::CRLF_LINE => {
@@ -1145,7 +1149,7 @@ fn symlink_step(file: &Path, ledger: &Path) -> Option<Step> {
     Some((
         argv(["rm", &shown(ledger)]),
         format!(
-            "This removes only the link. Then `mv -n {} {}` moves the file it named into place, so the file is a regular file. Then run `hallpass doctor {}` again.",
+            "This removes only the link. Then `mv -n {} {}` moves the file it named into place, so the file is a regular file. Then run `hallpass doctor --pass {}` again.",
             shell_word(&shown(&real)),
             shell_word(&shown(ledger)),
             shown(file)
@@ -1153,7 +1157,7 @@ fn symlink_step(file: &Path, ledger: &Path) -> Option<Step> {
     ))
 }
 
-/// The step for a changed ledger: `compare-backups` on it, and on the
+/// The step for a changed ledger: `ledger backups` on it, and on the
 /// ledger where the witness last saw it when that is another file that is
 /// still there (a copy of the pass, with its ledger, spent from too).
 fn changed_step(file: &Path, state: &StateDir, ledger: &Path) -> Step {
@@ -1161,9 +1165,9 @@ fn changed_step(file: &Path, state: &StateDir, ledger: &Path) -> Step {
     other_ledger(file, state, ledger).map_or_else(
         || {
             (
-                argv(["hallpass", "compare-backups", &pass, &shown(ledger)]),
+                argv(["hallpass", "ledger", "backups", "--pass", &pass, &shown(ledger)]),
                 format!(
-                    "Add each backup copy of the ledger after {}: compare-backups shows which copy holds the line the witness recorded. Restore that copy beside the pass.{}",
+                    "Add each backup copy of the ledger after {}: ledger backups shows which copy holds the line the witness recorded. Restore that copy beside the pass.{}",
                     shown(ledger),
                     last_resort_text(file, state, LastResort::AdoptInPlace, ledger)
                 ),
@@ -1173,13 +1177,15 @@ fn changed_step(file: &Path, state: &StateDir, ledger: &Path) -> Step {
             (
                 argv([
                     "hallpass",
-                    "compare-backups",
+                    "ledger",
+                    "backups",
+                    "--pass",
                     &pass,
                     &shown(ledger),
                     &shown(&seen),
                 ]),
                 format!(
-                    "The witness last saw the ledger at {}, another ledger for this pass id, and spends from that copy moved the witness on. compare-backups shows which ledger holds the line the witness recorded: spend from that copy only. Give a second pass file its own id, or move this copy away. Add any backup copies after them.",
+                    "The witness last saw the ledger at {}, another ledger for this pass id, and spends from that copy moved the witness on. ledger backups shows which ledger holds the line the witness recorded: spend from that copy only. Give a second pass file its own id, or move this copy away. Add any backup copies after them.",
                     shown(&seen)
                 ),
             )
@@ -1195,7 +1201,7 @@ fn crlf_step(file: &Path, ledger: &Path) -> Step {
     (
         argv(["sed", "-i", r"s/\r$//", &shown_ledger]),
         format!(
-            "Keep a copy first: `cp -p {} {}.crlf`. Then the sed command removes the carriage returns and changes nothing else; then run `hallpass doctor {}` again.",
+            "Keep a copy first: `cp -p {} {}.crlf`. Then the sed command removes the carriage returns and changes nothing else; then run `hallpass doctor --pass {}` again.",
             shell_word(&shown_ledger),
             shell_word(&shown_ledger),
             shown(file)
@@ -1204,7 +1210,7 @@ fn crlf_step(file: &Path, ledger: &Path) -> Step {
 }
 
 /// The step for a damaged ledger: the repair preview for a cut-short last
-/// line it accepts, else `compare-backups`.
+/// line it accepts, else `ledger backups`.
 fn corrupt_step(
     file: &Path,
     state: &StateDir,
@@ -1216,7 +1222,7 @@ fn corrupt_step(
     let pass = shown(file);
     if hallpass::preview_drop_blank_tail(file, state).is_ok() {
         return (
-            argv(["hallpass", "repair", &pass, "--drop-blank-tail", "--preview"]),
+            argv(["hallpass", "ledger", "repair", "--pass", &pass, "--drop-blank-tail", "--preview"]),
             "Everything after the last line is empty lines or white space, and that last line is the one the witness recorded. The preview prints the token for the repair, which removes the blank tail and changes nothing else.".to_owned(),
         );
     }
@@ -1224,7 +1230,9 @@ fn corrupt_step(
         return (
             argv([
                 "hallpass",
+                "ledger",
                 "repair",
+                "--pass",
                 &pass,
                 "--restore-final-newline",
                 "--preview",
@@ -1241,7 +1249,15 @@ fn corrupt_step(
                     "The preview checks that the witness proves the cut-short line was never counted, and prints the token for the repair."
                 };
                 return (
-                    argv(["hallpass", "repair", &pass, "--drop-torn-tail", "--preview"]),
+                    argv([
+                        "hallpass",
+                        "ledger",
+                        "repair",
+                        "--pass",
+                        &pass,
+                        "--drop-torn-tail",
+                        "--preview",
+                    ]),
                     what.to_owned(),
                 );
             }
@@ -1252,11 +1268,11 @@ fn corrupt_step(
         }
     }
     let mut step = format!(
-        "Add each backup copy of the ledger after {}: compare-backups shows which copy is the good one. Restore that copy beside the pass. Do not edit the ledger by hand.",
+        "Add each backup copy of the ledger after {}: ledger backups shows which copy is the good one. Restore that copy beside the pass. Do not edit the ledger by hand.",
         shown(ledger)
     );
     if other_ledger(file, state, ledger).is_some() {
-        step.push_str(" Another ledger for this pass id may be intact, so do not adopt: add it to compare-backups too.");
+        step.push_str(" Another ledger for this pass id may be intact, so do not adopt: add it to ledger backups too.");
     } else {
         step.push_str(&last_resort_text(
             file,
@@ -1266,7 +1282,14 @@ fn corrupt_step(
         ));
     }
     (
-        argv(["hallpass", "compare-backups", &pass, &shown(ledger)]),
+        argv([
+            "hallpass",
+            "ledger",
+            "backups",
+            "--pass",
+            &pass,
+            &shown(ledger),
+        ]),
         step,
     )
 }
@@ -1284,7 +1307,7 @@ fn other_ledger(file: &Path, state: &StateDir, ledger: &Path) -> Option<std::pat
 
 /// The last resort for a damaged or changed ledger with no backup, in
 /// words (with a leading space): [`LastResort::steps`], with the number of
-/// verified entries an adoption in place keeps. compare-backups gives its
+/// verified entries an adoption in place keeps. ledger backups gives its
 /// first command as advice ([`last_resort`]).
 fn last_resort_text(file: &Path, state: &StateDir, which: LastResort, ledger: &Path) -> String {
     let entries = match which {
@@ -1319,7 +1342,9 @@ fn last_resort_argv(
         LastResort::AdoptInPlace => adopt_preview(file, state),
         LastResort::DropCountedTail => argv([
             "hallpass",
+            "ledger",
             "repair",
+            "--pass",
             &shown(file),
             "--drop-torn-tail",
             "--counted",
@@ -1329,7 +1354,7 @@ fn last_resort_argv(
     }
 }
 
-/// The advice `compare-backups` gives when its comparison leaves the
+/// The advice `ledger backups` gives when its comparison leaves the
 /// operator with no copy to restore: the first command of the last resort
 /// ([`hallpass::last_resort_for`]) in `argv`. For a changed ledger, which verifies
 /// as a chain, that is the adoption preview in place, which keeps its
@@ -1382,14 +1407,14 @@ pub fn last_resort(file: &Path, report: &hallpass::evidence::BackupReport) -> Op
         "level": "warn",
         "type": "last-resort",
         "message": format!(
-            "No copy given holds the line the witness recorded. Add any other backup copy of the ledger to compare-backups.{}",
+            "No copy given holds the line the witness recorded. Add any other backup copy of the ledger to ledger backups.{}",
             last_resort_text(file, &state, which, &ledger)
         ),
         "argv": first,
     }))
 }
 
-/// The advice `compare-backups` gives when a copy holds exactly the line
+/// The advice `ledger backups` gives when a copy holds exactly the line
 /// the witness recorded: restore that copy beside the pass (`cp -p COPY
 /// LEDGER` in `argv`), then run doctor. Given only when all of these hold,
 /// so that it is never given over an intact ledger:
@@ -1430,7 +1455,7 @@ pub fn restore_exact(file: &Path, report: &hallpass::evidence::BackupReport) -> 
         "level": "info",
         "type": "restore-backup",
         "message": safe_message(&format!(
-            "{} holds the line the witness recorded, and the ledger beside the pass is not usable. Restore that copy with `cp -p {} {}` (keep the damaged ledger first if you want it), then run `hallpass doctor {}`. Do this only because the ledger beside the pass is damaged or missing.",
+            "{} holds the line the witness recorded, and the ledger beside the pass is not usable. Restore that copy with `cp -p {} {}` (keep the damaged ledger first if you want it), then run `hallpass doctor --pass {}`. Do this only because the ledger beside the pass is damaged or missing.",
             shell_word(&copy.path),
             shell_word(&copy.path),
             shell_word(&shown(&ledger)),
@@ -1442,7 +1467,7 @@ pub fn restore_exact(file: &Path, report: &hallpass::evidence::BackupReport) -> 
 
 /// The step for a missing ledger. When a file is still where the witness
 /// last saw the ledger, it may be that ledger, so the step is
-/// `compare-backups` on it, never an adoption. Otherwise it is the adoption
+/// `ledger backups` on it, never an adoption. Otherwise it is the adoption
 /// preview, with `--carry-noted-totals` when the library refuses it without.
 fn missing_step(
     file: &Path,
@@ -1463,7 +1488,14 @@ fn missing_step(
             ),
         ];
         return (
-            argv(["hallpass", "compare-backups", &pass, &missing.last_seen]),
+            argv([
+                "hallpass",
+                "ledger",
+                "backups",
+                "--pass",
+                &pass,
+                &missing.last_seen,
+            ]),
             format!(
                 "It shows how that file relates to the witness. If it extends the witness, move it beside the pass ({}). Add any backup copies after it.",
                 shown(&missing.path)
@@ -1486,7 +1518,7 @@ fn missing_step(
         return (
             None,
             format!(
-                "The witness marks a rehearsal. If you moved the rehearsal ledger aside, run `hallpass adopt {pass} --preview --drop-rehearsal FILE` with that file: hallpass checks that it is the witnessed ledger and that every entry is a rehearsal, then carries nothing. If there is no such file, put the ledger back, or use a pass with a new id."
+                "The witness marks a rehearsal. If you moved the rehearsal ledger aside, run `hallpass ledger adopt --pass {pass} --preview --drop-rehearsal FILE` with that file: hallpass checks that it is the witnessed ledger and that every entry is a rehearsal, then carries nothing. If there is no such file, put the ledger back, or use a pass with a new id."
             ),
         );
     }
@@ -1567,7 +1599,7 @@ fn elsewhere_step(pass: &str, elsewhere: &hallpass::ElsewhereLedger) -> Step {
                 },
             );
             (
-                argv(["hallpass", "diff", &shown(live_pass), pass]),
+                argv(["hallpass", "pass", "diff", "--pass", pass, "--against", &shown(live_pass)]),
                 format!(
                     "It shows whether this pass file revises the live pass file {}. If it does, copy this pass file over that one and spend from it: the count carries on. If this pass file is a different approval that reused the id, give it its own id.{tail}",
                     shown(live_pass)
@@ -1621,7 +1653,10 @@ fn next_lines(text: &mut String, next: Option<&[String]>, step: &str) -> bool {
 /// The last line of a short report: the command that shows it in full,
 /// and the codes of the other findings it leaves out.
 fn more_line(file: &Path, findings: &[Finding]) -> String {
-    let how = format!("`hallpass --verbose doctor {}`", shell_word(&shown(file)));
+    let how = format!(
+        "`hallpass --verbose doctor --pass {}`",
+        shell_word(&shown(file))
+    );
     let what = match findings {
         [] => String::new(),
         [one] => format!(" (also 1 finding: {})", one.code),

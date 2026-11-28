@@ -1,5 +1,5 @@
 //! `diff --budget-impact` reads the live ledger, and read-only commands never
-//! advise `hallpass adopt`.
+//! advise `hallpass ledger adopt`.
 #![cfg(feature = "cli")]
 
 use hallpass::{
@@ -45,10 +45,34 @@ fn spend(dir: &Path, file: &str) {
 }
 
 fn impact(dir: &Path) -> (Value, String) {
-    let (code, text) = run(dir, false, &["diff", "old", "new", "--budget-impact"]);
+    let (code, text) = run(
+        dir,
+        false,
+        &[
+            "pass",
+            "diff",
+            "--pass",
+            "new",
+            "--against",
+            "old",
+            "--budget-impact",
+        ],
+    );
     assert_eq!(code, 0, "{text}");
-    assert!(!text.contains("hallpass adopt"), "{text}");
-    let (code, json) = run(dir, true, &["diff", "old", "new", "--budget-impact"]);
+    assert!(!text.contains("hallpass ledger adopt"), "{text}");
+    let (code, json) = run(
+        dir,
+        true,
+        &[
+            "pass",
+            "diff",
+            "--pass",
+            "new",
+            "--against",
+            "old",
+            "--budget-impact",
+        ],
+    );
     assert_eq!(code, 0, "{json}");
     let value: Value = serde_json::from_str(&json).expect("json");
     (value["budget_impact"].clone(), text)
@@ -92,9 +116,21 @@ fn new_ledger_wins_when_both_exist() {
     let tmp = fixture();
     spend(tmp.path(), "old");
     fs::write(tmp.path().join("new.ledger"), "corrupt").expect("decoy");
-    let (code, text) = run(tmp.path(), true, &["diff", "old", "new", "--budget-impact"]);
+    let (code, text) = run(
+        tmp.path(),
+        true,
+        &[
+            "pass",
+            "diff",
+            "--pass",
+            "new",
+            "--against",
+            "old",
+            "--budget-impact",
+        ],
+    );
     assert_eq!(code, 1, "{text}");
-    assert!(!text.contains("hallpass adopt"), "{text}");
+    assert!(!text.contains("hallpass ledger adopt"), "{text}");
 }
 
 #[test]
@@ -113,26 +149,46 @@ fn lost_ledger_is_reported_without_adopt_advice_by_read_only_commands() {
     spend(dir, "new");
     fs::remove_file(dir.join("new.ledger")).expect("lose");
     for args in [
-        vec!["diff", "old", "new", "--budget-impact"],
-        vec!["receipt", "new", "--caller-ref", "x"],
-        vec!["checkpoint", "new"],
-        vec!["reconcile", "new", "missing-manifest"],
-        vec!["audit-receipts", "new", "."],
-        vec!["audit-charges", "new", "."],
-        vec!["compare-backups", "new", "old"],
-        vec!["capacity", "new", "calls"],
-        vec!["ledger", "new"],
-        vec!["lint", "new"],
+        vec![
+            "pass",
+            "diff",
+            "--pass",
+            "new",
+            "--against",
+            "old",
+            "--budget-impact",
+        ],
+        vec!["ledger", "receipt", "--pass", "new", "--caller-ref", "x"],
+        vec!["ledger", "checkpoint", "--pass", "new"],
+        vec!["audit", "manifest", "--pass", "new", "missing-manifest"],
+        vec!["audit", "receipts", "--pass", "new", "--archive", "."],
+        vec!["audit", "charges", "--pass", "new", "--archive", "."],
+        vec!["ledger", "backups", "--pass", "new", "old"],
+        vec!["pass", "capacity", "--pass", "new", "calls"],
+        vec!["ledger", "show", "--pass", "new"],
+        vec!["pass", "lint", "--pass", "new"],
     ] {
         for json in [false, true] {
             let (_, text) = run(dir, json, &args);
-            assert!(!text.contains("hallpass adopt"), "{args:?}: {text}");
+            assert!(!text.contains("hallpass ledger adopt"), "{args:?}: {text}");
         }
     }
-    let (code, text) = run(dir, true, &["diff", "old", "new", "--budget-impact"]);
+    let (code, text) = run(
+        dir,
+        true,
+        &[
+            "pass",
+            "diff",
+            "--pass",
+            "new",
+            "--against",
+            "old",
+            "--budget-impact",
+        ],
+    );
     assert_eq!(code, 1);
     assert!(text.contains("\"ledger-missing\""), "{text}");
     // Commands that write keep the recovery advice.
-    let (_, text) = run(dir, false, &["spend", "new", "calls"]);
-    assert!(text.contains("hallpass adopt"), "{text}");
+    let (_, text) = run(dir, false, &["spend", "--pass", "new", "calls"]);
+    assert!(text.contains("hallpass ledger adopt"), "{text}");
 }

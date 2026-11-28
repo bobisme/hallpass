@@ -125,9 +125,14 @@ fn code(output: &Output) -> i32 {
 /// Run with `--format json`; return the exit code and the parsed object.
 /// Adopt as the README does: preview first, then record with its token.
 fn adopt_reviewed(file: &str, reason: &str, now: Option<&str>) -> (i32, Value) {
-    let (_, preview) = json(&["adopt", file, "--preview"], now);
+    let (_, preview) = json(&["ledger", "adopt", "--pass", file, "--preview"], now);
     let token = preview["token"].as_str().expect("token").to_owned();
-    json(&["adopt", file, "--reason", reason, "--token", &token], now)
+    json(
+        &[
+            "ledger", "adopt", "--pass", file, "--reason", reason, "--token", &token,
+        ],
+        now,
+    )
 }
 
 fn json(args: &[&str], now: Option<&str>) -> (i32, Value) {
@@ -158,7 +163,7 @@ fn fields(value: &Value) -> Vec<String> {
 }
 
 fn spend(file: &Path, counter: &str, now: &str) -> (i32, Value) {
-    json(&["spend", s(file), counter], Some(now))
+    json(&["spend", "--pass", s(file), counter], Some(now))
 }
 
 // ---- init --------------------------------------------------------------
@@ -172,11 +177,11 @@ fn init_writes_private_template_that_permits_nothing() {
     assert_eq!(out["result"], "ok");
     let mode = fs::metadata(&file).expect("meta").permissions().mode() & 0o777;
     assert_eq!(mode, 0o600);
-    let (rc, out) = json(&["check", s(&file)], None);
+    let (rc, out) = json(&["check", "--pass", s(&file)], None);
     assert_eq!(rc, 1);
     assert!(fields(&out).contains(&"destination".to_owned()));
     let (rc, out) = json(
-        &["permits", s(&file), "--to", "192.0.2.10:5060/udp"],
+        &["permits", "--pass", s(&file), "--to", "192.0.2.10:5060/udp"],
         Some(NOW),
     );
     assert_eq!(rc, 1, "{out}");
@@ -204,11 +209,11 @@ fn init_never_overwrites() {
 fn check_accepts_good_pass() {
     let case = Case::new();
     let file = case.pass("p.toml", PASS);
-    let (rc, out) = json(&["check", s(&file)], None);
+    let (rc, out) = json(&["check", "--pass", s(&file)], None);
     assert_eq!(rc, 0, "{out}");
     assert_eq!(out["result"], "ok");
     assert_eq!(out["pass_id"], "example-2026-11");
-    let text = run(&["check", s(&file)], None);
+    let text = run(&["check", "--pass", s(&file)], None);
     assert_eq!(code(&text), 0);
     assert!(String::from_utf8_lossy(&text.stdout).contains("OK"));
 }
@@ -216,7 +221,7 @@ fn check_accepts_good_pass() {
 fn check_problems(text: &str) -> Vec<(String, String)> {
     let case = Case::new();
     let file = case.pass("p.toml", text);
-    let (rc, out) = json(&["check", s(&file)], None);
+    let (rc, out) = json(&["check", "--pass", s(&file)], None);
     assert_eq!(rc, 1, "{out}");
     assert_eq!(out["error"]["code"], "invalid-pass");
     out["problems"]
@@ -263,7 +268,7 @@ fn check_refuses_network_broader_than_cap() {
         "p.toml",
         &v4.replace("ports = 443", "ports = 443\nwhole_network_approved = true"),
     );
-    assert_eq!(json(&["check", s(&approved)], None).0, 0);
+    assert_eq!(json(&["check", "--pass", s(&approved)], None).0, 0);
 }
 
 #[test]
@@ -326,9 +331,9 @@ fn a_window_end_beyond_the_calendar_is_a_problem_not_a_crash() {
     let case = Case::new();
     let file = case.pass("p.toml", &text);
     for args in [
-        vec!["status", s(&file)],
-        vec!["permits", s(&file), "--to", "192.0.2.10:5060/udp"],
-        vec!["spend", s(&file), "calls"],
+        vec!["status", "--pass", s(&file)],
+        vec!["permits", "--pass", s(&file), "--to", "192.0.2.10:5060/udp"],
+        vec!["spend", "--pass", s(&file), "calls"],
     ] {
         let (rc, out) = json(&args, Some(NOW));
         assert_eq!(rc, 1, "{args:?}: {out}");
@@ -344,17 +349,17 @@ fn check_refuses_bad_toml_and_files() {
     let file = case.pass("p.toml", PASS);
     let link = case.path("link.toml");
     std::os::unix::fs::symlink(&file, &link).expect("symlink");
-    let (rc, out) = json(&["check", s(&link)], None);
+    let (rc, out) = json(&["check", "--pass", s(&link)], None);
     assert_eq!((rc, out["error"]["code"].as_str()), (1, Some("symlink")));
     fs::set_permissions(&file, fs::Permissions::from_mode(0o664)).expect("chmod");
-    let (rc, out) = json(&["check", s(&file)], None);
+    let (rc, out) = json(&["check", "--pass", s(&file)], None);
     assert_eq!(
         (rc, out["error"]["code"].as_str()),
         (1, Some("insecure-permissions"))
     );
-    let (rc, out) = json(&["check", s(&case.path("missing.toml"))], None);
+    let (rc, out) = json(&["check", "--pass", s(&case.path("missing.toml"))], None);
     assert_eq!((rc, out["error"]["code"].as_str()), (1, Some("io")));
-    let (rc, out) = json(&["check", s(case.dir.path())], None);
+    let (rc, out) = json(&["check", "--pass", s(case.dir.path())], None);
     assert_eq!(
         (rc, out["error"]["code"].as_str()),
         (1, Some("not-regular-file"))
@@ -368,7 +373,7 @@ fn status_shows_everything() {
     let case = Case::new();
     let file = case.pass("p.toml", PASS);
     assert_eq!(spend(&file, "calls", NOW).0, 0);
-    let (rc, out) = json(&["status", s(&file)], Some(NOW));
+    let (rc, out) = json(&["status", "--pass", s(&file)], Some(NOW));
     assert_eq!(rc, 0, "{out}");
     assert_eq!(out["result"], "ok");
     assert_eq!(out["test_clock"], true);
@@ -382,7 +387,7 @@ fn status_shows_everything() {
     assert_eq!(out["counters"][0]["spent"], 1);
     assert_eq!(out["counters"][0]["remaining"], 5);
     assert_eq!(out["counters"][1]["remaining"], 500);
-    let text = run(&["status", s(&file)], Some(NOW));
+    let text = run(&["status", "--pass", s(&file)], Some(NOW));
     let stdout = String::from_utf8_lossy(&text.stdout);
     assert!(stdout.contains("VALID, 8 h 0 min left"), "{stdout}");
     assert!(String::from_utf8_lossy(&text.stderr).contains("test clock"));
@@ -392,11 +397,17 @@ fn status_shows_everything() {
 fn status_refuses_outside_window() {
     let case = Case::new();
     let file = case.pass("p.toml", PASS);
-    let (rc, out) = json(&["status", s(&file)], Some("2026-11-20T07:30:00Z"));
+    let (rc, out) = json(
+        &["status", "--pass", s(&file)],
+        Some("2026-11-20T07:30:00Z"),
+    );
     assert_eq!(rc, 2);
     assert_eq!(out["window"]["state"], "not-yet-valid");
     assert_eq!(out["window"]["seconds_until_open"], 1800);
-    let (rc, out) = json(&["status", s(&file)], Some("2026-11-20T17:00:00Z"));
+    let (rc, out) = json(
+        &["status", "--pass", s(&file)],
+        Some("2026-11-20T17:00:00Z"),
+    );
     assert_eq!(rc, 2);
     assert_eq!(out["window"]["state"], "expired");
     let revoked = case.pass(
@@ -406,7 +417,7 @@ fn status_refuses_outside_window() {
             "revoked = true\nrevoked_reason = \"owner asked to stop\"",
         ),
     );
-    let (rc, out) = json(&["status", s(&revoked)], Some(NOW));
+    let (rc, out) = json(&["status", "--pass", s(&revoked)], Some(NOW));
     assert_eq!(rc, 2);
     assert_eq!(out["window"]["state"], "revoked");
     assert_eq!(out["window"]["revoked_reason"], "owner asked to stop");
@@ -416,7 +427,7 @@ fn status_refuses_outside_window() {
 // ---- permits -----------------------------------------------------------
 
 fn permits(file: &Path, to: &str, now: &str) -> (i32, Value) {
-    json(&["permits", s(file), "--to", to], Some(now))
+    json(&["permits", "--pass", s(file), "--to", to], Some(now))
 }
 
 #[test]
@@ -430,7 +441,13 @@ fn permits_allowed() {
     let (rc, out) = permits(&file, "[2001:db8::1]:443/tcp", NOW);
     assert_eq!((rc, out["label"].as_str()), (0, Some("web")));
     let text = run(
-        &["permits", s(&file), "--to", "[2001:db8::1]:443/tcp"],
+        &[
+            "permits",
+            "--pass",
+            s(&file),
+            "--to",
+            "[2001:db8::1]:443/tcp",
+        ],
         Some(NOW),
     );
     assert!(String::from_utf8_lossy(&text.stdout).starts_with("ALLOWED"));
@@ -468,6 +485,7 @@ fn permits_refusals() {
     let (rc, out) = json(
         &[
             "permits",
+            "--pass",
             s(&file),
             "--to",
             "192.0.2.10:5060/udp",
@@ -496,7 +514,7 @@ fn permits_refuses_network_and_broadcast_addresses() {
     let text =
         text.replace("[ceilings]\ncalls = 6\nrequests = 500\n", "") + "\n[ceilings]\ncalls = 6\n";
     let file = case.pass("p.toml", &text);
-    assert_eq!(json(&["check", s(&file)], None).0, 0);
+    assert_eq!(json(&["check", "--pass", s(&file)], None).0, 0);
     for edge in ["198.51.100.0:443/tcp", "198.51.100.255:443/tcp"] {
         let (rc, out) = permits(&file, edge, NOW);
         assert_eq!(rc, 2, "{edge}: {out}");
@@ -538,6 +556,7 @@ fn spend_until_ceiling_reached() {
     let (rc, out) = json(
         &[
             "spend",
+            "--pass",
             s(&file),
             "calls",
             "--n",
@@ -587,12 +606,14 @@ fn spend_until_ceiling_reached() {
 }
 
 #[test]
+#[allow(clippy::too_many_lines)]
 fn spend_to_a_destination_is_one_decision() {
     let case = Case::new();
     let file = named_pass(&case);
     let (rc, out) = json(
         &[
             "spend",
+            "--pass",
             s(&file),
             "calls",
             "--to",
@@ -630,7 +651,7 @@ fn spend_to_a_destination_is_one_decision() {
             "name-not-listed",
         ),
     ] {
-        let mut args = vec!["spend", s(&file), "calls", "--to", to];
+        let mut args = vec!["spend", "--pass", s(&file), "calls", "--to", to];
         if let Some(name) = name {
             args.extend(["--name", name]);
         }
@@ -645,6 +666,7 @@ fn spend_to_a_destination_is_one_decision() {
     let (rc, out) = json(
         &[
             "spend",
+            "--pass",
             s(&file),
             "calls",
             "--to",
@@ -664,7 +686,7 @@ fn spend_to_a_destination_is_one_decision() {
         vec!["--to", "192.0.2.10:5060"],
         vec!["--to", "192.0.2.10:5060/udp", "--name", "*.example.com"],
     ] {
-        let mut args = vec!["spend", s(&file), "calls"];
+        let mut args = vec!["spend", "--pass", s(&file), "calls"];
         args.extend(extra);
         let (rc, out) = json(&args, Some(NOW));
         assert_eq!(
@@ -675,15 +697,29 @@ fn spend_to_a_destination_is_one_decision() {
     }
     // A name without a target is refused by the command line itself.
     let lone = run(
-        &["spend", s(&file), "calls", "--name", "app.example.com"],
+        &[
+            "spend",
+            "--pass",
+            s(&file),
+            "calls",
+            "--name",
+            "app.example.com",
+        ],
         Some(NOW),
     );
     assert_eq!(code(&lone), 1);
-    let (_, out) = json(&["status", s(&file)], Some(NOW));
+    let (_, out) = json(&["status", "--pass", s(&file)], Some(NOW));
     assert_eq!(out["counters"][0]["spent"], 3);
 
     let text = run(
-        &["spend", s(&file), "calls", "--to", "192.0.2.10:5060/udp"],
+        &[
+            "spend",
+            "--pass",
+            s(&file),
+            "calls",
+            "--to",
+            "192.0.2.10:5060/udp",
+        ],
         Some(NOW),
     );
     let stdout = String::from_utf8_lossy(&text.stdout).into_owned();
@@ -710,20 +746,20 @@ fn spend_refusals_record_nothing() {
             "window-too-short",
         ),
     ] {
-        let mut all = vec!["spend", s(&file)];
+        let mut all = vec!["spend", "--pass", s(&file)];
         all.extend(args);
         let (rc, out) = json(&all, Some(now));
         assert_eq!(rc, 2, "{want}: {out}");
         assert_eq!(out["refusal"]["code"], want);
     }
-    let (_, out) = json(&["status", s(&file)], Some(NOW));
+    let (_, out) = json(&["status", "--pass", s(&file)], Some(NOW));
     assert_eq!(out["counters"][0]["spent"], 0);
     for bad in [
         vec!["--n", "0"],
         vec!["--note", "a\nb"],
         vec!["--digest", "nope"],
     ] {
-        let mut all = vec!["spend", s(&file), "calls"];
+        let mut all = vec!["spend", "--pass", s(&file), "calls"];
         all.extend(bad);
         let (rc, out) = json(&all, Some(NOW));
         assert_eq!(
@@ -763,16 +799,16 @@ fn spend_refused_after_revocation_between_two_spends() {
 fn spend_refused_when_pass_changed_under_digest() {
     let case = Case::new();
     let file = case.pass("p.toml", PASS);
-    let (_, d) = json(&["digest", s(&file)], None);
+    let (_, d) = json(&["pass", "digest", "--pass", s(&file)], None);
     let digest = d["digest"].as_str().expect("digest").to_owned();
     let (rc, _) = json(
-        &["spend", s(&file), "calls", "--digest", &digest],
+        &["spend", "--pass", s(&file), "calls", "--digest", &digest],
         Some(NOW),
     );
     assert_eq!(rc, 0);
     fs::write(&file, format!("{PASS}# edited\n")).expect("edit");
     let (rc, out) = json(
-        &["spend", s(&file), "calls", "--digest", &digest],
+        &["spend", "--pass", s(&file), "calls", "--digest", &digest],
         Some(NOW),
     );
     assert_eq!(
@@ -813,7 +849,7 @@ fn spend_two_concurrent_spenders_never_exceed_total() {
         let children: Vec<_> = (0..12)
             .map(|_| {
                 hallpass()
-                    .args(["spend", s(&file), "requests", "--n", "15"])
+                    .args(["spend", "--pass", s(&file), "requests", "--n", "15"])
                     .env(CLOCK, NOW)
                     .stdout(std::process::Stdio::null())
                     .stderr(std::process::Stdio::null())
@@ -830,7 +866,7 @@ fn spend_two_concurrent_spenders_never_exceed_total() {
             "round {round}: {codes:?}"
         );
         recorded += codes.iter().filter(|c| **c == 0).count() as u64;
-        let (_, out) = json(&["status", s(&file)], Some(NOW));
+        let (_, out) = json(&["status", "--pass", s(&file)], Some(NOW));
         let spent = out["counters"][1]["spent"].as_u64().expect("spent");
         assert_eq!(
             spent,
@@ -873,7 +909,10 @@ fn spend_fails_closed_on_corrupt_ledger() {
         ),
     ] {
         fs::write(&ledger, &damaged).expect("damage");
-        for args in [vec!["spend", s(&file), "calls"], vec!["status", s(&file)]] {
+        for args in [
+            vec!["spend", "--pass", s(&file), "calls"],
+            vec!["status", "--pass", s(&file)],
+        ] {
             let (rc, out) = json(&args, Some(NOW));
             assert_eq!(rc, 1, "{what}: {out}");
             assert_eq!(out["error"]["code"], "ledger-corrupt", "{what}");
@@ -940,7 +979,7 @@ fn spend_on_invalid_pass_is_an_error() {
 fn digest_tracks_every_byte() {
     let case = Case::new();
     let file = case.pass("p.toml", PASS);
-    let first = run(&["digest", s(&file)], None);
+    let first = run(&["pass", "digest", "--pass", s(&file)], None);
     assert_eq!(code(&first), 0);
     let first = String::from_utf8(first.stdout).expect("utf8");
     assert!(
@@ -948,11 +987,11 @@ fn digest_tracks_every_byte() {
         "{first}"
     );
     fs::write(&file, PASS.replace("# A test pass", "# A test pass.")).expect("edit");
-    let (rc, out) = json(&["digest", s(&file)], None);
+    let (rc, out) = json(&["pass", "digest", "--pass", s(&file)], None);
     assert_eq!(rc, 0);
     assert_ne!(out["digest"].as_str(), Some(first.trim()));
     let bad = case.pass("bad.toml", "format = 1\n");
-    assert_eq!(json(&["digest", s(&bad)], None).0, 1);
+    assert_eq!(json(&["pass", "digest", "--pass", s(&bad)], None).0, 1);
 }
 
 // ---- ledger ------------------------------------------------------------
@@ -961,13 +1000,13 @@ fn digest_tracks_every_byte() {
 fn ledger_without_entries_says_so() {
     let case = Case::new();
     let file = case.pass("p.toml", PASS);
-    let (rc, out) = json(&["ledger", s(&file)], None);
+    let (rc, out) = json(&["ledger", "show", "--pass", s(&file)], None);
     assert_eq!(rc, 0, "{out}");
     assert_eq!(out["exists"], false);
     assert_eq!(out["entries"].as_array().map(Vec::len), Some(0));
     assert_eq!(out["totals"][0]["name"], "calls");
     assert_eq!(out["totals"][0]["spent"], 0);
-    let text = run(&["ledger", s(&file)], None);
+    let text = run(&["ledger", "show", "--pass", s(&file)], None);
     assert_eq!(code(&text), 0);
     assert!(String::from_utf8_lossy(&text.stdout).contains("No ledger yet"));
     assert!(!case.path("p.toml.ledger").exists(), "ledger is read-only");
@@ -977,11 +1016,12 @@ fn ledger_without_entries_says_so() {
 fn ledger_lists_entries_and_totals() {
     let case = Case::new();
     let file = case.pass("p.toml", PASS);
-    let (_, d) = json(&["digest", s(&file)], None);
+    let (_, d) = json(&["pass", "digest", "--pass", s(&file)], None);
     let digest = d["digest"].as_str().expect("digest").to_owned();
     let (rc, _) = json(
         &[
             "spend",
+            "--pass",
             s(&file),
             "calls",
             "--n",
@@ -994,14 +1034,14 @@ fn ledger_lists_entries_and_totals() {
     assert_eq!(rc, 0);
     assert_eq!(
         json(
-            &["spend", s(&file), "requests", "--n", "40"],
+            &["spend", "--pass", s(&file), "requests", "--n", "40"],
             Some("2026-11-20T10:00:00Z")
         )
         .0,
         0
     );
     assert_eq!(spend(&file, "calls", NOW).0, 0);
-    let (rc, out) = json(&["ledger", s(&file)], None);
+    let (rc, out) = json(&["ledger", "show", "--pass", s(&file)], None);
     assert_eq!(rc, 0, "{out}");
     assert_eq!(out["result"], "ok");
     assert_eq!(out["exists"], true);
@@ -1023,13 +1063,23 @@ fn ledger_lists_entries_and_totals() {
     );
     assert_eq!(totals[1]["spent"], 40);
 
-    let (rc, out) = json(&["ledger", s(&file), "--counter", "requests"], None);
+    let (rc, out) = json(
+        &[
+            "ledger",
+            "show",
+            "--pass",
+            s(&file),
+            "--counter",
+            "requests",
+        ],
+        None,
+    );
     assert_eq!(rc, 0);
     assert_eq!(out["entries"].as_array().map(Vec::len), Some(1));
     assert_eq!(out["totals"].as_array().map(Vec::len), Some(1));
     assert_eq!(out["counter"], "requests");
 
-    let text = run(&["ledger", s(&file)], None);
+    let text = run(&["ledger", "show", "--pass", s(&file)], None);
     let stdout = String::from_utf8_lossy(&text.stdout);
     assert!(stdout.contains("matrix run 1"), "{stdout}");
     assert!(
@@ -1038,7 +1088,17 @@ fn ledger_lists_entries_and_totals() {
     );
     assert!(stdout.contains(&digest[..19]), "{stdout}");
 
-    let (rc, out) = json(&["ledger", s(&file), "--counter", "Bad Name"], None);
+    let (rc, out) = json(
+        &[
+            "ledger",
+            "show",
+            "--pass",
+            s(&file),
+            "--counter",
+            "Bad Name",
+        ],
+        None,
+    );
     assert_eq!((rc, out["error"]["code"].as_str()), (1, Some("usage")));
 }
 
@@ -1051,15 +1111,15 @@ fn ledger_reports_damage_with_its_line() {
     let ledger = case.path("p.toml.ledger");
     let text = fs::read_to_string(&ledger).expect("read");
     fs::write(&ledger, text.replacen("\"n\":1", "\"n\":2", 1)).expect("damage");
-    let (rc, out) = json(&["ledger", s(&file)], None);
+    let (rc, out) = json(&["ledger", "show", "--pass", s(&file)], None);
     assert_eq!(rc, 1, "{out}");
     assert_eq!(out["error"]["code"], "ledger-corrupt");
     assert_eq!(out["error"]["line"], 3);
-    let shown = run(&["ledger", s(&file)], None);
+    let shown = run(&["ledger", "show", "--pass", s(&file)], None);
     assert_eq!(code(&shown), 1);
     assert!(String::from_utf8_lossy(&shown.stderr).contains("damaged at line 3"));
     fs::write(&ledger, "").expect("empty");
-    let (rc, out) = json(&["ledger", s(&file)], None);
+    let (rc, out) = json(&["ledger", "show", "--pass", s(&file)], None);
     assert_eq!(
         (rc, out["error"]["code"].as_str()),
         (1, Some("ledger-corrupt"))
@@ -1077,7 +1137,10 @@ fn notes_cannot_forge_output_lines_or_control_the_terminal() {
         "x\u{2028}y",
         "evil\u{202e}txt.exe",
     ] {
-        let (rc, out) = json(&["spend", s(&file), "calls", "--note", bad], Some(NOW));
+        let (rc, out) = json(
+            &["spend", "--pass", s(&file), "calls", "--note", bad],
+            Some(NOW),
+        );
         assert_eq!(
             (rc, out["error"]["code"].as_str()),
             (1, Some("usage")),
@@ -1089,7 +1152,14 @@ fn notes_cannot_forge_output_lines_or_control_the_terminal() {
     // (0.1 refused only control characters). It is shown escaped.
     assert_eq!(
         json(
-            &["spend", s(&file), "calls", "--note", "PLACEHOLDER"],
+            &[
+                "spend",
+                "--pass",
+                s(&file),
+                "calls",
+                "--note",
+                "PLACEHOLDER"
+            ],
             Some(NOW)
         )
         .0,
@@ -1102,11 +1172,11 @@ fn notes_cannot_forge_output_lines_or_control_the_terminal() {
     fs::write(&ledger, format!("{}\n{entry}\n", lines[0])).expect("write");
     // This machine's witness notices the edit; a 0.1 ledger has no witness.
     assert_eq!(
-        json(&["ledger", s(&file)], None).1["error"]["code"],
+        json(&["ledger", "show", "--pass", s(&file)], None).1["error"]["code"],
         "ledger-changed"
     );
     fs::remove_file(case.state().join("example-2026-11.witness")).expect("forget witness");
-    let shown = run(&["ledger", s(&file)], None);
+    let shown = run(&["ledger", "show", "--pass", s(&file)], None);
     assert_eq!(code(&shown), 0, "{shown:?}");
     let stdout = String::from_utf8(shown.stdout).expect("utf8");
     assert!(
@@ -1114,7 +1184,7 @@ fn notes_cannot_forge_output_lines_or_control_the_terminal() {
         "{stdout}"
     );
     assert!(!stdout.contains('\u{202e}'));
-    let (_, out) = json(&["ledger", s(&file)], None);
+    let (_, out) = json(&["ledger", "show", "--pass", s(&file)], None);
     assert_eq!(out["entries"][0]["note"], "evil\u{202e}txt.exe \\u{000a}");
 }
 
@@ -1129,15 +1199,19 @@ fn deleting_the_ledger_does_not_reset_the_count() {
     let case = Case::new();
     let file = case.pass("p.toml", PASS);
     assert_eq!(
-        json(&["spend", s(&file), "calls", "--n", "4"], Some(NOW)).0,
+        json(
+            &["spend", "--pass", s(&file), "calls", "--n", "4"],
+            Some(NOW)
+        )
+        .0,
         0
     );
     fs::remove_file(case.path("p.toml.ledger")).expect("delete ledger");
     for args in [
-        vec!["spend", s(&file), "calls"],
-        vec!["status", s(&file)],
-        vec!["permits", s(&file), "--to", "192.0.2.10:5060/udp"],
-        vec!["ledger", s(&file)],
+        vec!["spend", "--pass", s(&file), "calls"],
+        vec!["status", "--pass", s(&file)],
+        vec!["permits", "--pass", s(&file), "--to", "192.0.2.10:5060/udp"],
+        vec!["ledger", "show", "--pass", s(&file)],
     ] {
         let (rc, out) = json(&args, Some(NOW));
         assert_eq!(
@@ -1149,19 +1223,19 @@ fn deleting_the_ledger_does_not_reset_the_count() {
         assert!(message.contains("spent: calls 4"), "{message}");
         // Only commands that write advise adoption; reads never do.
         assert_eq!(
-            message.contains("hallpass adopt"),
+            message.contains("hallpass ledger adopt"),
             matches!(args[0], "spend" | "status"),
             "{message}"
         );
     }
-    let text = run(&["status", s(&file)], Some(NOW));
+    let text = run(&["status", "--pass", s(&file)], Some(NOW));
     assert_eq!(code(&text), 1);
     assert!(!String::from_utf8_lossy(&text.stdout).contains("0 spent"));
     assert!(String::from_utf8_lossy(&text.stderr).contains("is missing"));
     assert!(!case.path("p.toml.ledger").exists(), "nothing was created");
 
     assert_eq!(
-        code(&run(&["adopt", s(&file)], Some(NOW))),
+        code(&run(&["ledger", "adopt", "--pass", s(&file)], Some(NOW))),
         1,
         "--reason is required"
     );
@@ -1175,13 +1249,17 @@ fn deleting_the_ledger_does_not_reset_the_count() {
     assert_eq!(out["created"], true);
     assert_eq!(out["carried"]["calls"], 4);
     assert_eq!(out["previous"]["seq"], 1);
-    let (rc, out) = json(&["status", s(&file)], Some(NOW));
+    let (rc, out) = json(&["status", "--pass", s(&file)], Some(NOW));
     assert_eq!(rc, 0, "{out}");
     assert_eq!(out["counters"][0]["spent"], 4);
     assert_eq!(out["ledger"]["witness"], "matches");
     assert_eq!(out["ledger"]["adoptions"], 1);
     assert_eq!(
-        json(&["spend", s(&file), "calls", "--n", "2"], Some(NOW)).0,
+        json(
+            &["spend", "--pass", s(&file), "calls", "--n", "2"],
+            Some(NOW)
+        )
+        .0,
         0
     );
     let (rc, out) = spend(&file, "calls", NOW);
@@ -1189,19 +1267,22 @@ fn deleting_the_ledger_does_not_reset_the_count() {
         (rc, out["refusal"]["code"].as_str()),
         (2, Some("ceiling-reached"))
     );
-    let (_, out) = json(&["ledger", s(&file)], None);
+    let (_, out) = json(&["ledger", "show", "--pass", s(&file)], None);
     assert_eq!(
         out["adoptions"][0]["reason"],
         "ledger lost when the laptop was reimaged"
     );
     assert_eq!(out["adoptions"][0]["carried"]["calls"], 4);
-    let shown = run(&["ledger", s(&file)], None);
+    let shown = run(&["ledger", "show", "--pass", s(&file)], None);
     assert!(
         String::from_utf8_lossy(&shown.stdout)
             .contains("ADOPTED, carried from the witness: calls 4")
     );
     // Nothing more to adopt.
-    let (rc, out) = json(&["adopt", s(&file), "--reason", "again"], Some(NOW));
+    let (rc, out) = json(
+        &["ledger", "adopt", "--pass", s(&file), "--reason", "again"],
+        Some(NOW),
+    );
     assert_eq!((rc, error_code(&out)), (1, Some("usage")));
 }
 
@@ -1211,7 +1292,16 @@ fn an_edited_last_line_is_caught_everywhere() {
     let file = case.pass("p.toml", PASS);
     assert_eq!(
         json(
-            &["spend", s(&file), "calls", "--n", "5", "--note", "run 1"],
+            &[
+                "spend",
+                "--pass",
+                s(&file),
+                "calls",
+                "--n",
+                "5",
+                "--note",
+                "run 1"
+            ],
             Some(NOW)
         )
         .0,
@@ -1221,10 +1311,10 @@ fn an_edited_last_line_is_caught_everywhere() {
     let good = fs::read_to_string(&ledger).expect("read");
     fs::write(&ledger, good.replace("\"n\":5", "\"n\":1")).expect("edit");
     for args in [
-        vec!["spend", s(&file), "calls"],
-        vec!["status", s(&file)],
-        vec!["permits", s(&file), "--to", "192.0.2.10:5060/udp"],
-        vec!["ledger", s(&file)],
+        vec!["spend", "--pass", s(&file), "calls"],
+        vec!["status", "--pass", s(&file)],
+        vec!["permits", "--pass", s(&file), "--to", "192.0.2.10:5060/udp"],
+        vec!["ledger", "show", "--pass", s(&file)],
     ] {
         let (rc, out) = json(&args, Some(NOW));
         assert_eq!(
@@ -1281,7 +1371,7 @@ fn a_pass_from_another_machine_is_refused_until_it_is_adopted() {
     assert_eq!(spend(&file, "calls", NOW).0, 0);
     // A second home: another machine or user, with no witness yet.
     let _other = Case::new();
-    let (rc, out) = json(&["status", s(&file)], Some(NOW));
+    let (rc, out) = json(&["status", "--pass", s(&file)], Some(NOW));
     assert_eq!(rc, 0, "{out}");
     assert_eq!(out["counters"][0]["spent"], 1);
     assert_eq!(out["ledger"]["witness"], "missing");
@@ -1291,7 +1381,7 @@ fn a_pass_from_another_machine_is_refused_until_it_is_adopted() {
             .expect("w")
             .contains("no witness")
     );
-    let text = run(&["status", s(&file)], Some(NOW));
+    let text = run(&["status", "--pass", s(&file)], Some(NOW));
     assert!(
         String::from_utf8_lossy(&text.stderr).contains("hallpass: warning: there is no witness")
     );
@@ -1300,11 +1390,21 @@ fn a_pass_from_another_machine_is_refused_until_it_is_adopted() {
     assert_eq!(rc, 1, "{out}");
     assert_eq!(out["error"]["code"], "ledger-unwitnessed");
     assert_eq!(out["error"]["recording"], "not-recorded");
-    let (rc, out) = json(&["adopt", s(&file), "--reason", "moved here"], Some(NOW));
+    let (rc, out) = json(
+        &[
+            "ledger",
+            "adopt",
+            "--pass",
+            s(&file),
+            "--reason",
+            "moved here",
+        ],
+        Some(NOW),
+    );
     assert_eq!(rc, 0, "{out}");
     assert_eq!(out["case"], "no-witness");
     assert_eq!(spend(&file, "calls", NOW).0, 0);
-    let (_, out) = json(&["status", s(&file)], Some(NOW));
+    let (_, out) = json(&["status", "--pass", s(&file)], Some(NOW));
     assert_eq!(out["ledger"]["witness"], "matches");
 }
 
@@ -1332,7 +1432,7 @@ fn an_unusable_state_directory_fails_closed_for_spends() {
         let value: Value = serde_json::from_slice(&output.stdout).expect("json");
         (code(&output), value)
     };
-    let spend_args = ["spend", s(&file), "calls"];
+    let spend_args = ["spend", "--pass", s(&file), "calls"];
     let (rc, out) = with_state(Some(&not_a_dir), None, &spend_args);
     assert_eq!(
         (rc, error_code(&out)),
@@ -1353,7 +1453,7 @@ fn an_unusable_state_directory_fails_closed_for_spends() {
     );
     assert!(!case.path("p.toml.ledger").exists(), "nothing was recorded");
     // Read-only commands still answer, with a warning.
-    let (rc, out) = with_state(None, None, &["status", s(&file)]);
+    let (rc, out) = with_state(None, None, &["status", "--pass", s(&file)]);
     assert_eq!(rc, 0, "{out}");
     assert_eq!(out["ledger"]["witness"], "not-checked");
     assert!(
@@ -1366,7 +1466,7 @@ fn an_unusable_state_directory_fails_closed_for_spends() {
     let (rc, out) = with_state(
         None,
         None,
-        &["permits", s(&file), "--to", "192.0.2.10:5060/udp"],
+        &["permits", "--pass", s(&file), "--to", "192.0.2.10:5060/udp"],
     );
     assert_eq!(rc, 0, "{out}");
 
@@ -1398,7 +1498,7 @@ fn an_unusable_state_directory_fails_closed_for_spends() {
         (1, Some("witness-unavailable")),
         "{out}"
     );
-    let (_, out) = with_state(None, Some(&home), &["ledger", s(&file)]);
+    let (_, out) = with_state(None, Some(&home), &["ledger", "show", "--pass", s(&file)]);
     assert_eq!(out["entries"].as_array().map(Vec::len), Some(1), "{out}");
 }
 
@@ -1408,9 +1508,9 @@ fn an_unusable_state_directory_fails_closed_for_spends() {
 fn malformed_test_clock_is_an_error() {
     let case = Case::new();
     let file = case.pass("p.toml", PASS);
-    let (rc, out) = json(&["status", s(&file)], Some("tomorrow"));
+    let (rc, out) = json(&["status", "--pass", s(&file)], Some("tomorrow"));
     assert_eq!((rc, out["error"]["code"].as_str()), (1, Some("usage")));
-    let (rc, out) = json(&["status", s(&file)], Some("2026-11-20T09:00:00"));
+    let (rc, out) = json(&["status", "--pass", s(&file)], Some("2026-11-20T09:00:00"));
     assert_eq!(rc, 1, "{out}");
 }
 
@@ -1421,7 +1521,7 @@ fn real_clock_without_variable() {
         .replace("2026-11-20T08:00:00Z", "2000-01-01T00:00:00Z")
         .replace("2026-11-20T17:00:00Z", "2000-01-02T00:00:00Z");
     let file = case.pass("p.toml", &past);
-    let (rc, out) = json(&["status", s(&file)], None);
+    let (rc, out) = json(&["status", "--pass", s(&file)], None);
     assert_eq!(out["test_clock"], false);
     assert_eq!(rc, 2, "a window in 2000 has ended on the real clock: {out}");
     assert_eq!(out["window"]["state"], "expired");
@@ -1440,7 +1540,7 @@ fn release_build_ignores_the_test_clock() {
     let file = case.pass("p.toml", &past);
     // The test clock says the window is open; the real clock says it ended.
     let output = run(
-        &["--format", "json", "spend", s(&file), "calls"],
+        &["--format", "json", "spend", "--pass", s(&file), "calls"],
         Some("2000-01-01T12:00:00Z"),
     );
     let out: Value = serde_json::from_slice(&output.stdout).expect("json");
@@ -1452,7 +1552,7 @@ fn release_build_ignores_the_test_clock() {
         out["warnings"].to_string().contains("is set but ignored"),
         "{out}"
     );
-    let (_, out) = json(&["ledger", s(&file)], None);
+    let (_, out) = json(&["ledger", "show", "--pass", s(&file)], None);
     assert_eq!(out["entries"].as_array().map(Vec::len), Some(0), "{out}");
 }
 
@@ -1507,7 +1607,10 @@ fn discover_every_command_from_machine_help() {
         );
         assert!(human.contains("--json"), "{name}");
     }
-    assert_eq!(json(&["help", "cases"], None).1["topic"], "test-pass");
+    assert_eq!(
+        json(&["help", "pass", "test"], None).1["topic"],
+        "pass test"
+    );
     assert_eq!(json(&["help", "missing-command"], None).0, 1);
 }
 
@@ -1570,7 +1673,7 @@ fn format_selection_covers_meta_errors_and_literal_arguments() {
     case.pass("--json", PASS);
     let out = hallpass()
         .current_dir(case.dir.path())
-        .args(["check", "--", "--json"])
+        .args(["check", "--pass=--json"])
         .output()
         .expect("literal path");
     assert!(out.status.success());
@@ -1578,7 +1681,7 @@ fn format_selection_covers_meta_errors_and_literal_arguments() {
     let out = hallpass()
         .env("HALLPASS_FORMAT", "json")
         .current_dir(case.dir.path())
-        .args(["check", "--", "--json"])
+        .args(["check", "--pass=--json"])
         .output()
         .expect("environment format");
     assert!(out.status.success());
@@ -1596,11 +1699,19 @@ fn usage_errors_are_json_when_json_was_asked_for() {
     for args in [
         vec!["frobnicate"],
         vec!["spend"],
-        vec!["permits", s(&file)],
-        vec!["spend", s(&file), "calls", "--n", "many"],
-        vec!["spend", s(&file), "calls", "--name", "app.example.com"],
+        vec!["permits", "--pass", s(&file)],
+        vec!["spend", "--pass", s(&file), "calls", "--n", "many"],
+        vec![
+            "spend",
+            "--pass",
+            s(&file),
+            "calls",
+            "--name",
+            "app.example.com",
+        ],
         vec![
             "permits",
+            "--pass",
             s(&file),
             "--to",
             "192.0.2.10:5060/udp",
@@ -1649,14 +1760,17 @@ fn named_pass(case: &Case) -> PathBuf {
 }
 
 fn permits_as(file: &Path, to: &str, name: &str) -> (i32, Value) {
-    json(&["permits", s(file), "--to", to, "--name", name], Some(NOW))
+    json(
+        &["permits", "--pass", s(file), "--to", to, "--name", name],
+        Some(NOW),
+    )
 }
 
 #[test]
 fn permits_with_names() {
     let case = Case::new();
     let file = named_pass(&case);
-    assert_eq!(json(&["check", s(&file)], None).0, 0);
+    assert_eq!(json(&["check", "--pass", s(&file)], None).0, 0);
     let to = "198.51.100.7:443/tcp";
 
     let (rc, out) = permits_as(&file, to, "App.Example.com.");
@@ -1696,7 +1810,15 @@ fn permits_with_names() {
     assert_eq!((rc, out["label"].as_str()), (0, Some("sip-edge")));
 
     let text = run(
-        &["permits", s(&file), "--to", to, "--name", "app.example.com"],
+        &[
+            "permits",
+            "--pass",
+            s(&file),
+            "--to",
+            to,
+            "--name",
+            "app.example.com",
+        ],
         Some(NOW),
     );
     let text = String::from_utf8_lossy(&text.stdout).into_owned();
@@ -1729,7 +1851,7 @@ fn permits_bad_name_is_an_error() {
 fn status_shows_names() {
     let case = Case::new();
     let file = named_pass(&case);
-    let (rc, out) = json(&["status", s(&file)], Some(NOW));
+    let (rc, out) = json(&["status", "--pass", s(&file)], Some(NOW));
     assert_eq!(rc, 0, "{out}");
     let destinations = out["destinations"].as_array().expect("list");
     let shared = destinations
@@ -1745,7 +1867,7 @@ fn status_shows_names() {
         .find(|d| d["label"] == "sip-edge")
         .expect("sip-edge");
     assert_eq!(plain["names"], serde_json::json!([]));
-    let text = run(&["status", s(&file)], Some(NOW));
+    let text = run(&["status", "--pass", s(&file)], Some(NOW));
     assert!(
         String::from_utf8_lossy(&text.stdout)
             .contains("[only as: app.example.com, admin.example.com]")
@@ -1760,7 +1882,7 @@ fn check_refuses_a_bad_names_list() {
         "names = [\"*.example.com\"]",
     );
     let file = case.pass("p.toml", &text);
-    let (rc, out) = json(&["check", s(&file)], None);
+    let (rc, out) = json(&["check", "--pass", s(&file)], None);
     assert_eq!(rc, 1, "{out}");
     assert_eq!(out["problems"][0]["field"], "destination[3].names[1]");
 }
@@ -1775,7 +1897,7 @@ fn a_planned_unit_then_a_pinned_followup_uses_one_debit() {
     let file = s(&pass);
     let a = "192.0.2.10:5060/udp";
     let b = "[2001:db8::1]:443/tcp@edge.example";
-    let pin = json(&["digest", file], None).1["digest"]
+    let pin = json(&["pass", "digest", "--pass", file], None).1["digest"]
         .as_str()
         .expect("pin")
         .to_owned();
@@ -1788,8 +1910,9 @@ fn a_planned_unit_then_a_pinned_followup_uses_one_debit() {
         "--digest",
         &pin,
         "--dry-run",
-        "--",
+        "--pass",
         file,
+        "--",
         "calls",
     ];
     let (rc, preview) = json(&args, Some(NOW));
@@ -1811,8 +1934,9 @@ fn a_planned_unit_then_a_pinned_followup_uses_one_debit() {
             a,
             "--to",
             "[2001:db8::1]:443/tcp",
-            "--",
+            "--pass",
             file,
+            "--",
             "calls",
         ],
         Some(NOW),
@@ -1822,7 +1946,7 @@ fn a_planned_unit_then_a_pinned_followup_uses_one_debit() {
     assert_eq!(denied.1["refusal"]["code"], "name-required");
     assert_eq!(
         json(
-            &["permits", "--to", b, "--digest", &pin, "--", file],
+            &["permits", "--to", b, "--digest", &pin, "--pass", file],
             Some(NOW)
         )
         .0,
@@ -1832,16 +1956,19 @@ fn a_planned_unit_then_a_pinned_followup_uses_one_debit() {
     changed.push_str("\n# revised\n");
     fs::write(&pass, changed).expect("edit");
     let (rc, reply) = json(
-        &["permits", "--to", b, "--digest", &pin, "--", file],
+        &["permits", "--to", b, "--digest", &pin, "--pass", file],
         Some(NOW),
     );
     assert_eq!(
         (rc, reply["refusal"]["code"].as_str()),
         (2, Some("pass-changed"))
     );
-    assert_eq!(json(&["permits", "--to", b, "--", file], Some(NOW)).0, 0);
     assert_eq!(
-        json(&["ledger", file], None).1["entries"]
+        json(&["permits", "--to", b, "--pass", file], Some(NOW)).0,
+        0
+    );
+    assert_eq!(
+        json(&["ledger", "show", "--pass", file], None).1["entries"]
             .as_array()
             .expect("entries")
             .len(),
@@ -1854,9 +1981,9 @@ fn preview_uses_current_totals_and_requires_usable_evidence() {
     let case = Case::new();
     let pass = case.pass("p.toml", &PASS.replace("calls = 6", "calls = 1"));
     let file = s(&pass);
-    let preview = ["spend", file, "calls", "--dry-run"];
+    let preview = ["spend", "--pass", file, "calls", "--dry-run"];
     assert_eq!(json(&preview, Some(NOW)).1["result"], "would-allow");
-    assert_eq!(json(&["spend", file, "calls"], Some(NOW)).0, 0);
+    assert_eq!(json(&["spend", "--pass", file, "calls"], Some(NOW)).0, 0);
     let before = fs::read(hallpass::ledger_path(&pass)).expect("ledger");
     assert_eq!(
         json(&preview, Some(NOW)).1["refusal"]["code"],
@@ -1874,8 +2001,8 @@ fn preview_uses_current_totals_and_requires_usable_evidence() {
     fs::set_permissions(case.state(), fs::Permissions::from_mode(0o700)).expect("chmod");
     fs::remove_file(hallpass::ledger_path(&pass)).expect("fixture removes ledger");
     for args in [
-        vec!["spend", file, "calls", "--dry-run"],
-        vec!["permits", file, "--to", "192.0.2.10:5060/udp"],
+        vec!["spend", "--pass", file, "calls", "--dry-run"],
+        vec!["permits", "--pass", file, "--to", "192.0.2.10:5060/udp"],
     ] {
         assert_eq!(json(&args, Some(NOW)).1["error"]["code"], "ledger-missing");
     }
@@ -1930,6 +2057,7 @@ fn caller_kit_consumes_genuine_production_decisions() {
         let mut args = vec![
             "--json",
             "spend",
+            "--pass",
             s(&p),
             "--digest",
             &digest,
@@ -1994,13 +2122,21 @@ fn caller_kit_consumes_genuine_production_decisions() {
 }
 
 #[test]
+#[allow(clippy::too_many_lines)]
 fn atomic_charges_race_filter_and_carry_forward() {
     let case = Case::new();
     let pass = PASS.replace("requests = 500", "requests = 1\nbytes = 100");
     let path = case.pass("atomic.toml", &pass);
     let file = s(&path);
     let ledger = hallpass::ledger_path(&path);
-    let args = ["spend", file, "--charge", "requests=1", "--charge"];
+    let args = [
+        "spend",
+        "--pass",
+        file,
+        "--charge",
+        "requests=1",
+        "--charge",
+    ];
     let preview = json(
         &[&args[..], &["bytes=100", "--dry-run"]].concat(),
         Some(NOW),
@@ -2059,11 +2195,14 @@ fn atomic_charges_race_filter_and_carry_forward() {
     );
     assert_eq!(committed["receipt"]["targets"][0]["label"], "sip-edge");
 
-    let (status, view) = json(&["status", file], Some(NOW));
+    let (status, view) = json(&["status", "--pass", file], Some(NOW));
     assert_eq!(status, 0);
     assert_eq!(view["ledger"]["entries"], 1);
     for counter in ["requests", "bytes"] {
-        let (status, filtered) = json(&["ledger", file, "--counter", counter], None);
+        let (status, filtered) = json(
+            &["ledger", "show", "--pass", file, "--counter", counter],
+            None,
+        );
         assert_eq!(status, 0);
         let entries = filtered["entries"].as_array().expect("entries");
         assert_eq!(entries.len(), 1);
@@ -2072,7 +2211,10 @@ fn atomic_charges_race_filter_and_carry_forward() {
         assert_eq!(entries[0]["digest"], committed["digest"]);
     }
     fs::write(&path, pass.replace("bytes = 100", "bytes = 150")).expect("edit pass");
-    let (_, filtered) = json(&["ledger", file, "--counter", "bytes"], None);
+    let (_, filtered) = json(
+        &["ledger", "show", "--pass", file, "--counter", "bytes"],
+        None,
+    );
     assert_eq!(filtered["entries"][0]["receipt"], committed["receipt"]);
     assert_eq!(filtered["entries"][0]["digest"], committed["digest"]);
     assert_ne!(filtered["digest"], committed["digest"]);
@@ -2081,7 +2223,10 @@ fn atomic_charges_race_filter_and_carry_forward() {
     let (status, _) = adopt_reviewed(file, "restored initial ledger", Some(NOW));
     assert_eq!(status, 0);
     for (counter, spent) in [("requests", 1), ("bytes", 100)] {
-        let (status, filtered) = json(&["ledger", file, "--counter", counter], None);
+        let (status, filtered) = json(
+            &["ledger", "show", "--pass", file, "--counter", counter],
+            None,
+        );
         assert_eq!(status, 0);
         assert_eq!(filtered["totals"][0]["spent"], spent);
         assert_eq!(filtered["adoptions"][0]["carried"][counter], spent);
@@ -2106,13 +2251,17 @@ fn invalid_multi_charge_and_receipt_arguments_leave_no_ledger() {
         vec!["requests", "--caller-ref", "bad\nline"],
         vec!["requests", "--record-target"],
     ] {
-        let (status, _) = json(&[&["spend", s(&path)][..], &suffix].concat(), Some(NOW));
+        let (status, _) = json(
+            &[&["spend", "--pass", s(&path)][..], &suffix].concat(),
+            Some(NOW),
+        );
         assert_eq!(status, 1, "{suffix:?}");
         assert!(!hallpass::ledger_path(&path).exists());
     }
     let (status, decision) = json(
         &[
             "spend",
+            "--pass",
             s(&path),
             "--charge",
             "requests=1",
@@ -2135,6 +2284,7 @@ fn charged_unit_preview_and_receipt_bind_every_target_in_order() {
     let ledger = hallpass::ledger_path(&path);
     let unit = [
         "spend",
+        "--pass",
         file,
         "--charge",
         "requests=1",
@@ -2173,7 +2323,7 @@ fn charged_unit_preview_and_receipt_bind_every_target_in_order() {
     assert!(!ledger.exists());
 
     let mut denied = allowed.clone();
-    denied[9] = "[2001:db8::1]:443/tcp@wrong.example";
+    denied[10] = "[2001:db8::1]:443/tcp@wrong.example";
     let (code, preview) = json(&[&denied[..], &["--dry-run"]].concat(), Some(NOW));
     assert_eq!(code, 2, "{preview}");
     assert_eq!(preview["refused_target"], 2);
@@ -2209,7 +2359,7 @@ fn charged_unit_preview_and_receipt_bind_every_target_in_order() {
 fn status_warns_on_strict_clock_rollback_for_each_event_kind() {
     let case = Case::new();
     let file = case.pass("rollback.toml", PASS);
-    let status = |when| json(&["status", s(&file)], Some(when)).1;
+    let status = |when| json(&["status", "--pass", s(&file)], Some(when)).1;
     let warns = |value: &Value| {
         value["warnings"]
             .as_array()
@@ -2227,7 +2377,7 @@ fn status_warns_on_strict_clock_rollback_for_each_event_kind() {
     let older = fs::read(&ledger).expect("ledger");
     assert_eq!(
         json(
-            &["spend", s(&file), "--charge", "calls=1"],
+            &["spend", "--pass", s(&file), "--charge", "calls=1"],
             Some("2026-11-20T09:10:00Z")
         )
         .0,
@@ -2249,11 +2399,11 @@ fn read_only_witness_policies_match_the_caller_contract() {
     let case = Case::new();
     let p = case.pass("matrix.pass", PASS);
     let file = s(&p);
-    let permits = ["permits", file, "--to", "192.0.2.10:5060/udp"];
-    let ledger = ["ledger", file];
-    let status = ["status", file];
-    let preview = ["spend", file, "calls", "--dry-run"];
-    let spend = ["spend", file, "calls"];
+    let permits = ["permits", "--pass", file, "--to", "192.0.2.10:5060/udp"];
+    let ledger = ["ledger", "show", "--pass", file];
+    let status = ["status", "--pass", file];
+    let preview = ["spend", "--pass", file, "calls", "--dry-run"];
+    let spend = ["spend", "--pass", file, "calls"];
     for query in [&permits[..], &status, &ledger, &preview] {
         assert_eq!(json(query, Some(NOW)).0, 0);
     }
@@ -2334,7 +2484,7 @@ fn file_backed_rust_and_cli_decide_the_same_named_targets() {
                 pair[1],
                 "--digest",
                 &pin.to_string(),
-                "--",
+                "--pass",
                 s(&path),
             ],
             Some(NOW),
@@ -2367,7 +2517,7 @@ fn budget_previews_match_policy_refusals_without_writes() {
             "pass-changed",
         ),
     ] {
-        let mut args = vec!["spend", p, "calls"];
+        let mut args = vec!["spend", "--pass", p, "calls"];
         args.extend_from_slice(&options);
         args.push("--dry-run");
         let (rc, preview) = json(&args, Some(NOW));
@@ -2376,7 +2526,7 @@ fn budget_previews_match_policy_refusals_without_writes() {
         args.pop();
         assert_eq!(json(&args, Some(NOW)).1["refusal"], preview["refusal"]);
     }
-    let no_debits = json(&["ledger", p], None).1;
+    let no_debits = json(&["ledger", "show", "--pass", p], None).1;
     assert_eq!(no_debits["entries"], serde_json::json!([]));
 }
 
@@ -2389,7 +2539,17 @@ fn diff_reports_equivalent_fields_and_all_approval_scope_changes() {
     );
     let old = case.pass("old.pass", &base);
     let equivalent = case.pass("equivalent.pass", &format!("# changed comment\n{base}"));
-    let (rc, report) = json(&["diff", s(&old), s(&equivalent)], None);
+    let (rc, report) = json(
+        &[
+            "pass",
+            "diff",
+            "--pass",
+            s(&equivalent),
+            "--against",
+            s(&old),
+        ],
+        None,
+    );
     assert_eq!(rc, 0, "{report}");
     assert_ne!(report["old_digest"], report["new_digest"]);
     assert_eq!(report["changes"].as_array().expect("changes").len(), 0);
@@ -2420,7 +2580,10 @@ fn diff_reports_equivalent_fields_and_all_approval_scope_changes() {
         )
         .replace("calls = 6", "calls = 9");
     let revised = case.pass("revised.pass", &revised_text);
-    let (rc, report) = json(&["diff", s(&old), s(&revised)], None);
+    let (rc, report) = json(
+        &["pass", "diff", "--pass", s(&revised), "--against", s(&old)],
+        None,
+    );
     assert_eq!(rc, 0, "{report}");
     let fields: Vec<_> = report["changes"]
         .as_array()
@@ -2441,7 +2604,14 @@ fn diff_reports_equivalent_fields_and_all_approval_scope_changes() {
     ] {
         assert!(fields.contains(&field), "missing {field}: {report}");
     }
-    let text = String::from_utf8(run(&["diff", s(&old), s(&revised)], None).stdout).expect("text");
+    let text = String::from_utf8(
+        run(
+            &["pass", "diff", "--pass", s(&revised), "--against", s(&old)],
+            None,
+        )
+        .stdout,
+    )
+    .expect("text");
     assert!(text.contains("never authorizes a spend"));
     assert!(text.contains("2026-11-20T17:00:00.5Z"), "{text}");
 }
@@ -2453,7 +2623,10 @@ fn diff_labels_invalid_old_side_and_fractional_equivalent_offsets() {
     let bad = case.path("bad.pass");
     fs::write(&bad, "not toml").expect("bad");
     fs::set_permissions(&bad, fs::Permissions::from_mode(0o600)).expect("mode");
-    let (rc, value) = json(&["diff", s(&bad), s(&new)], None);
+    let (rc, value) = json(
+        &["pass", "diff", "--pass", s(&new), "--against", s(&bad)],
+        None,
+    );
     assert_eq!(rc, 1);
     assert_eq!(value["file"], bad.display().to_string());
     let fractional = case.pass(
@@ -2470,7 +2643,17 @@ fn diff_labels_invalid_old_side_and_fractional_equivalent_offsets() {
             "valid_until = \"2026-11-20T19:00:00.250+01:00\"",
         ),
     );
-    let (_, value) = json(&["diff", s(&fractional), s(&offset)], None);
+    let (_, value) = json(
+        &[
+            "pass",
+            "diff",
+            "--pass",
+            s(&offset),
+            "--against",
+            s(&fractional),
+        ],
+        None,
+    );
     assert!(
         value["changes"]
             .as_array()
@@ -2487,7 +2670,8 @@ fn approval_id_handles_punctuation_owner_separation_and_revision_stability() {
     let reference = "Email / Legal #42: ‘quoted’, [revised] — 2026-11-20";
     let first = json(
         &[
-            "approval-id",
+            "pass",
+            "id",
             "--owner",
             "Owner One / EU",
             "--reference",
@@ -2499,7 +2683,8 @@ fn approval_id_handles_punctuation_owner_separation_and_revision_stability() {
         .clone();
     let same = json(
         &[
-            "approval-id",
+            "pass",
+            "id",
             "--owner",
             "Owner One / EU",
             "--reference",
@@ -2511,7 +2696,8 @@ fn approval_id_handles_punctuation_owner_separation_and_revision_stability() {
         .clone();
     let other = json(
         &[
-            "approval-id",
+            "pass",
+            "id",
             "--owner",
             "Owner Two / EU",
             "--reference",

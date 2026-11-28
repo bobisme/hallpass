@@ -73,7 +73,10 @@ fn the_moved_warning_does_not_promise_a_refusal_for_another_witness() {
     pass_at(&a.join("p.toml"));
     let state_a = root.path().join("state-a");
     for _ in 0..2 {
-        assert_eq!(run(&a, &state_a, &["spend", "p.toml", "calls"]).0, 0);
+        assert_eq!(
+            run(&a, &state_a, &["spend", "--pass", "p.toml", "calls"]).0,
+            0
+        );
     }
     // A second machine: the pass, the ledger and a copy of the state.
     let b = root.path().join("b");
@@ -90,7 +93,7 @@ fn the_moved_warning_does_not_promise_a_refusal_for_another_witness() {
         state_b.join("hallpass/moves-2026-11.witness"),
     )
     .expect("witness");
-    let (rc, v) = run(&b, &state_b, &["spend", "p.toml", "calls"]);
+    let (rc, v) = run(&b, &state_b, &["spend", "--pass", "p.toml", "calls"]);
     assert_eq!(rc, 0, "{v}");
     let text = v["warnings"].to_string();
     assert!(text.contains("moved or copied"), "{text}");
@@ -104,7 +107,7 @@ fn the_moved_warning_does_not_promise_a_refusal_for_another_witness() {
     );
     assert!(text.contains("ledger-missing"), "{text}");
     // The old copy keeps its own witness and is in fact still live.
-    let (rc, v) = run(&a, &state_a, &["spend", "p.toml", "calls"]);
+    let (rc, v) = run(&a, &state_a, &["spend", "--pass", "p.toml", "calls"]);
     assert_eq!(rc, 0, "{v}");
 }
 
@@ -116,7 +119,10 @@ fn a_damaged_counted_last_line_names_the_last_resort() {
     pass_at(&d.join("p.toml"));
     let state = root.path().join("state");
     for _ in 0..3 {
-        assert_eq!(run(&d, &state, &["spend", "p.toml", "calls"]).0, 0);
+        assert_eq!(
+            run(&d, &state, &["spend", "--pass", "p.toml", "calls"]).0,
+            0
+        );
     }
     let bytes = fs::read(d.join("p.toml.ledger")).expect("ledger");
     // Cut the counted last line in half.
@@ -124,28 +130,41 @@ fn a_damaged_counted_last_line_names_the_last_resort() {
     let (rc, v) = run(
         &d,
         &state,
-        &["repair", "p.toml", "--drop-torn-tail", "--preview"],
+        &[
+            "ledger",
+            "repair",
+            "--pass",
+            "p.toml",
+            "--drop-torn-tail",
+            "--preview",
+        ],
     );
     assert_eq!(rc, 1, "{v}");
     let m = v["error"]["message"].as_str().expect("message");
     assert!(m.contains("was counted"), "{m}");
     assert!(m.contains("last resort"), "{m}");
-    assert!(m.contains("hallpass adopt p.toml"), "{m}");
-    let (rc, v) = run(&d, &state, &["spend", "p.toml", "calls"]);
+    assert!(m.contains("hallpass ledger adopt --pass p.toml"), "{m}");
+    let (rc, v) = run(&d, &state, &["spend", "--pass", "p.toml", "calls"]);
     assert_eq!(rc, 1, "{v}");
     assert_eq!(v["error"]["code"], "ledger-corrupt");
     let m = v["error"]["message"].as_str().expect("message");
     assert!(m.contains("last resort"), "{m}");
-    assert!(m.contains("hallpass adopt"), "{m}");
+    assert!(m.contains("hallpass ledger adopt"), "{m}");
     // The path works: moved aside, adopt carries the witness totals.
     fs::rename(d.join("p.toml.ledger"), d.join("p.toml.ledger.damaged")).expect("move");
-    let (_, preview) = run(&d, &state, &["adopt", "p.toml", "--preview"]);
+    let (_, preview) = run(
+        &d,
+        &state,
+        &["ledger", "adopt", "--pass", "p.toml", "--preview"],
+    );
     let token = preview["token"].as_str().expect("token").to_owned();
     let (rc, v) = run(
         &d,
         &state,
         &[
+            "ledger",
             "adopt",
+            "--pass",
             "p.toml",
             "--reason",
             "damaged counted last line",
@@ -154,7 +173,7 @@ fn a_damaged_counted_last_line_names_the_last_resort() {
         ],
     );
     assert_eq!(rc, 0, "{v}");
-    let (rc, v) = run(&d, &state, &["spend", "p.toml", "calls"]);
+    let (rc, v) = run(&d, &state, &["spend", "--pass", "p.toml", "calls"]);
     assert_eq!(rc, 0, "{v}");
     assert_eq!(v["spent"], 4, "{v}");
 }

@@ -62,6 +62,7 @@ impl Case {
         let (rc, _, err) = case.run(
             &[
                 "spend",
+                "--pass",
                 "engagement.pass.toml",
                 "calls",
                 "--to",
@@ -124,6 +125,7 @@ fn the_spend_error_keeps_the_moved_account_condition() {
         &case,
         &[
             "spend",
+            "--pass",
             "engagement.pass.toml",
             "calls",
             "--to",
@@ -133,7 +135,7 @@ fn the_spend_error_keeps_the_moved_account_condition() {
     );
     assert!(msg.contains("ledger-missing"), "{msg}");
     assert!(msg.contains(MOVED), "{msg}");
-    assert!(msg.contains("hallpass adopt"), "{msg}");
+    assert!(msg.contains("hallpass ledger adopt"), "{msg}");
     let body = without_clock_warning(&msg);
     assert!(body.len() <= 600, "{} chars: {body}", body.len());
 }
@@ -142,13 +144,17 @@ fn the_spend_error_keeps_the_moved_account_condition() {
 fn the_default_doctor_keeps_the_moved_account_condition() {
     let case = Case::new(NOW);
     case.lose_ledger();
-    let msg = text(&case, &["doctor", "engagement.pass.toml"], NOW);
-    assert!(msg.contains("Next: hallpass adopt"), "{msg}");
+    let msg = text(&case, &["doctor", "--pass", "engagement.pass.toml"], NOW);
+    assert!(msg.contains("Next: hallpass ledger adopt"), "{msg}");
     assert!(msg.contains(MOVED), "{msg}");
     let body = without_clock_warning(&msg);
     assert!(body.len() <= 600, "{} chars: {body}", body.len());
     // The full text still says it once.
-    let verbose = text(&case, &["--verbose", "doctor", "engagement.pass.toml"], NOW);
+    let verbose = text(
+        &case,
+        &["--verbose", "doctor", "--pass", "engagement.pass.toml"],
+        NOW,
+    );
     assert_eq!(verbose.matches(MOVED).count(), 1, "{verbose}");
 }
 
@@ -157,14 +163,31 @@ fn the_adopt_preview_warns_about_a_move() {
     let case = Case::new(NOW);
     case.lose_ledger();
     let (rc, out, err) = case.run(
-        &["--json", "adopt", "engagement.pass.toml", "--preview"],
+        &[
+            "--json",
+            "ledger",
+            "adopt",
+            "--pass",
+            "engagement.pass.toml",
+            "--preview",
+        ],
         NOW,
     );
     assert_eq!(rc, 0, "{err}");
     let json: Value = serde_json::from_str(&out).expect("json");
     let warnings = json["warnings"].to_string();
     assert!(warnings.contains(MOVED), "{warnings}");
-    let shown = text(&case, &["adopt", "engagement.pass.toml", "--preview"], NOW);
+    let shown = text(
+        &case,
+        &[
+            "ledger",
+            "adopt",
+            "--pass",
+            "engagement.pass.toml",
+            "--preview",
+        ],
+        NOW,
+    );
     assert!(shown.contains(MOVED), "{shown}");
 }
 
@@ -175,6 +198,7 @@ fn a_dependent_sentence_goes_with_the_one_it_refers_to() {
     let (rc, _, err) = case.run(
         &[
             "spend",
+            "--pass",
             "engagement.pass.toml",
             "calls",
             "--to",
@@ -191,6 +215,7 @@ fn a_dependent_sentence_goes_with_the_one_it_refers_to() {
         &[
             "--verbose",
             "spend",
+            "--pass",
             "engagement.pass.toml",
             "calls",
             "--to",
@@ -229,14 +254,22 @@ fn no_short_message_points_above_or_below() {
         .expect("backdate");
     let mut outputs = Vec::new();
     for args in [
-        vec!["doctor", "copy/engagement.pass.toml"],
-        vec!["status", "copy/engagement.pass.toml"],
+        vec!["doctor", "--pass", "copy/engagement.pass.toml"],
+        vec!["status", "--pass", "copy/engagement.pass.toml"],
     ] {
         outputs.push(text(&case, &args, NOW));
     }
     case.lose_ledger();
-    outputs.push(text(&case, &["doctor", "engagement.pass.toml"], NOW));
-    outputs.push(text(&case, &["status", "engagement.pass.toml"], NOW));
+    outputs.push(text(
+        &case,
+        &["doctor", "--pass", "engagement.pass.toml"],
+        NOW,
+    ));
+    outputs.push(text(
+        &case,
+        &["status", "--pass", "engagement.pass.toml"],
+        NOW,
+    ));
     let elsewhere = &outputs[0];
     assert!(elsewhere.contains("ledger-elsewhere"), "{elsewhere}");
     for out in &outputs {
@@ -253,7 +286,9 @@ fn the_readme_ledger_missing_sample_is_the_real_output() {
     let readme =
         fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/README.md")).expect("README");
     let start = readme
-        .find("$ hallpass status engagement.pass.toml\nhallpass status: error: ledger-missing")
+        .find(
+            "$ hallpass status --pass engagement.pass.toml\nhallpass status: error: ledger-missing",
+        )
         .expect("sample in README");
     let sample: Vec<&str> = readme[start..]
         .lines()
@@ -262,7 +297,7 @@ fn the_readme_ledger_missing_sample_is_the_real_output() {
         .collect();
     let case = Case::new(NOW);
     case.lose_ledger();
-    let (_, out, err) = case.run(&["status", "engagement.pass.toml"], NOW);
+    let (_, out, err) = case.run(&["status", "--pass", "engagement.pass.toml"], NOW);
     let real = without_clock_warning(&format!("{err}{out}"));
     let real: Vec<&str> = real.lines().collect();
     assert_eq!(sample, real, "README sample differs from the real output");

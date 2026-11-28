@@ -3,8 +3,8 @@
 //! `HALLPASS_SSH_KEYGEN` pins the verifier (bn-11g7).
 //!
 //! At mode 0666 another local user could add a key under the owner's
-//! principal, sign a widened pass, and have `verify-approval` say `verified`
-//! and `audit-receipts` say `complete`.
+//! principal, sign a widened pass, and have `pass verify` say `verified`
+//! and `audit receipts` say `complete`.
 //!
 //! Tests that sign need OpenSSH `ssh-keygen` and return early without it.
 #![cfg(feature = "cli")]
@@ -146,7 +146,9 @@ impl Env {
     fn verify(&self, signature: &str, trust: &str, env: &[(&str, &Path)]) -> (i32, Value) {
         self.run(
             &[
-                "verify-approval",
+                "pass",
+                "verify",
+                "--pass",
                 "p.toml",
                 "--signature",
                 signature,
@@ -168,7 +170,9 @@ fn a_signers_file_others_can_write_is_refused_by_verify_and_the_audits() {
     let env = Env::new();
     let (code, reply) = env.run(
         &[
-            "verify-approval",
+            "pass",
+            "verify",
+            "--pass",
             "p.toml",
             "--signature",
             "p.toml.sig",
@@ -186,8 +190,11 @@ fn a_signers_file_others_can_write_is_refused_by_verify_and_the_audits() {
     let audit = |command: &str| {
         env.run(
             &[
-                command,
+                "audit",
+                &command["audit ".len()..],
+                "--pass",
                 "p.toml",
+                "--archive",
                 "arch",
                 "--allowed-signers",
                 "trust",
@@ -197,7 +204,7 @@ fn a_signers_file_others_can_write_is_refused_by_verify_and_the_audits() {
             &[],
         )
     };
-    for command in ["audit-receipts", "audit-charges"] {
+    for command in ["audit receipts", "audit charges"] {
         let (code, reply) = audit(command);
         assert_eq!((code, &reply["result"]), (0, &"complete".into()), "{reply}");
     }
@@ -210,7 +217,7 @@ fn a_signers_file_others_can_write_is_refused_by_verify_and_the_audits() {
         let message = reply["error"]["message"].as_str().expect("message");
         assert!(message.contains("chmod 600"), "{message}");
         assert!(message.contains("add a key"), "{message}");
-        for command in ["audit-receipts", "audit-charges"] {
+        for command in ["audit receipts", "audit charges"] {
             let (code, reply) = audit(command);
             assert_eq!(code, 1, "{reply}");
             assert_eq!(reply["error"]["code"], "insecure-permissions", "{reply}");

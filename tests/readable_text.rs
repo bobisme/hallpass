@@ -60,7 +60,7 @@ impl Case {
         for _ in 0..3 {
             let out = case.run(
                 case.dir.path(),
-                &["spend", &case.arg("p.toml"), "calls", "--to", TO],
+                &["spend", "--pass", &case.arg("p.toml"), "calls", "--to", TO],
             );
             assert_eq!(out.status.code(), Some(0), "{out:?}");
         }
@@ -161,6 +161,7 @@ fn an_error_shows_short_paths_and_one_step_per_line() {
     let args = [
         "--verbose",
         "spend",
+        "--pass",
         &case.arg("p.toml"),
         "calls",
         "--to",
@@ -170,7 +171,7 @@ fn an_error_shows_short_paths_and_one_step_per_line() {
     assert_eq!(code, Some(1), "{shown}");
     assert!(!shown.contains(&case.prefix()), "{shown}");
     assert!(
-        shown.contains("\nNext: run `hallpass doctor p.toml`, which"),
+        shown.contains("\nNext: run `hallpass doctor --pass p.toml`, which"),
         "{shown}"
     );
     let detail = block(&shown, "Next: ");
@@ -201,7 +202,10 @@ fn an_error_shows_short_paths_and_one_step_per_line() {
 fn doctor_details_are_bullets_and_its_next_command_pastes() {
     let case = Case::changed();
     let here = case.dir.path();
-    let (code, shown) = case.text(here, &["--verbose", "doctor", &case.arg("p.toml")]);
+    let (code, shown) = case.text(
+        here,
+        &["--verbose", "doctor", "--pass", &case.arg("p.toml")],
+    );
     assert_eq!(code, Some(2), "{shown}");
     assert!(!shown.contains(&case.prefix()), "{shown}");
     let next = shown
@@ -209,7 +213,7 @@ fn doctor_details_are_bullets_and_its_next_command_pastes() {
         .find_map(|l| l.strip_prefix("Next: "))
         .unwrap_or_else(|| panic!("{shown}"));
     assert_eq!(
-        next, "hallpass compare-backups p.toml p.toml.ledger",
+        next, "hallpass ledger backups --pass p.toml p.toml.ledger",
         "{shown}"
     );
     let details = block(&shown, "Details:");
@@ -226,25 +230,26 @@ fn doctor_details_are_bullets_and_its_next_command_pastes() {
     assert!(
         block(&shown, "Next: ")
             .iter()
-            .any(|l| l.contains("`hallpass adopt p.toml --preview`")),
+            .any(|l| l.contains("`hallpass ledger adopt --pass p.toml --preview`")),
         "{shown}"
     );
     assert!(
         !details
             .iter()
-            .any(|l| l.contains("`hallpass adopt p.toml --preview`")),
+            .any(|l| l.contains("`hallpass ledger adopt --pass p.toml --preview`")),
         "{shown}"
     );
     // The command as shown runs in this directory and does what the JSON
     // argument list does.
-    let (_, reply) = case.json(here, &["doctor", &case.arg("p.toml")]);
+    let (_, reply) = case.json(here, &["doctor", "--pass", &case.arg("p.toml")]);
     let argv: Vec<&str> = reply["next"]
         .as_array()
         .expect("next")
         .iter()
         .map(|w| w.as_str().expect("word"))
         .collect();
-    assert_eq!(argv[2], case.arg("p.toml"));
+    assert_eq!(argv[1..4], ["ledger", "backups", "--pass"]);
+    assert_eq!(argv[4], case.arg("p.toml"));
     let pasted: Vec<&str> = next.split(' ').skip(1).collect();
     let (pasted_code, pasted_shown) = case.text(here, &pasted);
     let (argv_code, argv_shown) = case.text(here, &argv[1..]);
@@ -255,10 +260,13 @@ fn doctor_details_are_bullets_and_its_next_command_pastes() {
 #[test]
 fn a_path_outside_the_current_directory_stays_absolute() {
     let case = Case::changed();
-    let (_, shown) = case.text(case.elsewhere.path(), &["doctor", &case.arg("p.toml")]);
+    let (_, shown) = case.text(
+        case.elsewhere.path(),
+        &["doctor", "--pass", &case.arg("p.toml")],
+    );
     assert!(
         shown.contains(&format!(
-            "Next: hallpass compare-backups {0}p.toml {0}p.toml.ledger",
+            "Next: hallpass ledger backups --pass {0}p.toml {0}p.toml.ledger",
             case.prefix()
         )),
         "{shown}"
@@ -270,9 +278,9 @@ fn a_path_outside_the_current_directory_stays_absolute() {
 fn json_does_not_depend_on_the_current_directory() {
     let case = Case::changed();
     for args in [
-        vec!["doctor", &case.arg("p.toml")],
-        vec!["spend", &case.arg("p.toml"), "calls", "--to", TO],
-        vec!["permits", &case.arg("p.toml"), "--to", TO],
+        vec!["doctor", "--pass", &case.arg("p.toml")],
+        vec!["spend", "--pass", &case.arg("p.toml"), "calls", "--to", TO],
+        vec!["permits", "--pass", &case.arg("p.toml"), "--to", TO],
     ] {
         let (inside, reply) = case.json(case.dir.path(), &args);
         let (outside, _) = case.json(case.elsewhere.path(), &args);
@@ -301,10 +309,20 @@ fn data_in_text_output_is_shown_as_it_is() {
     fs::set_permissions(case.path("archive"), fs::Permissions::from_mode(0o700)).expect("chmod");
     let (_, archived) = case.json(
         here,
-        &["archive", &case.arg("q.toml"), &case.arg("archive")],
+        &[
+            "pass",
+            "archive",
+            "--pass",
+            &case.arg("q.toml"),
+            "--archive",
+            &case.arg("archive"),
+        ],
     );
     let digest = archived["digest"].as_str().expect("digest").to_owned();
-    let out = case.run(here, &["retrieve", &case.arg("archive"), &digest]);
+    let out = case.run(
+        here,
+        &["archive", "get", "--archive", &case.arg("archive"), &digest],
+    );
     assert_eq!(out.status.code(), Some(0), "{out:?}");
     assert_eq!(String::from_utf8_lossy(&out.stdout), text);
 }

@@ -45,25 +45,25 @@ JSON callers should check the returned `command`, `result` and exit code.
 
 | If you need to… | Start with |
 |---|---|
-| Retain the precise approval an owner signed | `verify-approval --archive DIR` |
+| Retain the precise approval an owner signed | `pass verify --archive DIR` |
 | Check whether a proposed revision only narrows (endpoints, window, ceilings, requirements), or see remaining budget after an edit | `diff --containment --at TIMESTAMP`, `diff --budget-impact` |
-| Find restrictions an owner's regression suite fails to protect | `test-pass --strength` |
-| Compare a consumer's declared capabilities with the pass requirements | `consumer-coverage` |
+| Find restrictions an owner's regression suite fails to protect | `pass test --strength` |
+| Compare a consumer's declared capabilities with the pass requirements | `pass coverage` |
 | Estimate how many identical units fit, or where a varied sequence first exceeds budget | `capacity`, `rehearse` |
-| Reconcile a lost spend reply or a full run of expected debits | `receipt`, `reconcile` |
-| Audit recorded charges and destination receipts against archived approvals | `audit-charges`, `audit-receipts` |
-| Identify the newest verified copy on each backup branch | `compare-backups --ancestry` |
+| Reconcile a lost spend reply or a full run of expected debits | `receipt`, `audit manifest` |
+| Audit recorded charges and destination receipts against archived approvals | `audit charges`, `audit receipts` |
+| Identify the newest verified copy on each backup branch | `ledger backups --ancestry` |
 | Find out what is wrong and the one command that fixes it | `doctor` |
 
 ## Two-minute example
 
 ```sh
-hallpass init engagement.pass.toml      # commented template, mode 0600, approves nothing
+hallpass init engagement.pass.toml  # commented template, mode 0600, approves nothing
 $EDITOR engagement.pass.toml            # copy in the owner's written approval
-hallpass check engagement.pass.toml     # lists every problem, with what to do
+hallpass check --pass engagement.pass.toml  # lists every problem, with what to do
 ```
 
-If anything goes wrong, run `hallpass doctor engagement.pass.toml`. It
+If anything goes wrong, run `hallpass doctor --pass engagement.pass.toml`. It
 checks the pass, its ledger and its witness, changes nothing, and names the
 one command to run next (with the real paths), or says nothing needs doing.
 
@@ -95,7 +95,7 @@ calls = 6
 At 09:00 UTC on November 20, 2026, this pass produced the following results (output abbreviated).
 
 ```text
-$ hallpass status engagement.pass.toml
+$ hallpass status --pass engagement.pass.toml
 Pass example-2026-11 "Example voice edge" (engagement.pass.toml)
 Approved by: Pat Owner, Example Corp (reference: email of 2026-11-18)
 Operator: Sam Tester
@@ -108,17 +108,17 @@ Digest: sha256:…
 Declared breadth: IPv4 1, IPv6 0.
 Ledger: none yet (nothing spent)
 
-$ hallpass permits engagement.pass.toml --to 192.0.2.10:5060/udp
+$ hallpass permits --pass engagement.pass.toml --to 192.0.2.10:5060/udp
 ALLOWED: 192.0.2.10:5060/udp by destination sip-edge of pass example-2026-11 (…)
 
-$ hallpass permits engagement.pass.toml --to 192.0.2.11:5060/udp; echo $?
+$ hallpass permits --pass engagement.pass.toml --to 192.0.2.11:5060/udp; echo $?
 REFUSED: 192.0.2.11:5060/udp: 192.0.2.11 is not in any destination of this pass; do not touch it. …
 2
 
-$ hallpass spend engagement.pass.toml calls --to 192.0.2.10:5060/udp --note "first call"
+$ hallpass spend --pass engagement.pass.toml calls --to 192.0.2.10:5060/udp --note "first call"
 RECORDED: 1 calls for 192.0.2.10:5060/udp by destination sip-edge (1 of 6 spent, 5 left; ledger entry 1)
 
-$ hallpass ledger engagement.pass.toml
+$ hallpass ledger show --pass engagement.pass.toml
 Ledger of pass example-2026-11 (engagement.pass.toml.ledger)
     seq  time                  counter                 n  digest               details
       1  2026-11-20T09:00:00Z  calls                   1  sha256:b28f258fae01  note: first call
@@ -147,24 +147,24 @@ directory, `chmod 600` it, and `mv` it over the old file, so that no command
 reads a half-saved pass. See [Changing a pass](docs/PASS-FORMAT.md#changing-a-pass).
 
 If the ledger goes missing after the local witness recorded a debit, hallpass
-reports the missing history. `hallpass doctor engagement.pass.toml` says
+reports the missing history. `hallpass doctor --pass engagement.pass.toml` says
 which recovery applies. Restore the ledger if available. If it was lost,
 preview adoption and review the totals before recording recovery. Set
 `reviewed_token` to the `token` from that preview.
 
 ```text
-$ hallpass status engagement.pass.toml
+$ hallpass status --pass engagement.pass.toml
 hallpass status: error: ledger-missing: the ledger is missing, but the witness says spends were recorded
-Next: run `hallpass doctor engagement.pass.toml`, which names the safe step (add --verbose for the full text)
+Next: run `hallpass doctor --pass engagement.pass.toml`, which names the safe step (add --verbose for the full text)
   - the witness recorded sequence 1 (spent: calls 1).
   - Put the ledger back beside the pass if a copy exists.
     - If the ledger was moved to another account on purpose, do not adopt or spend here: that account now holds the count.
-  - If it is really lost: `hallpass adopt engagement.pass.toml --preview`, then adopt with its token.
+  - If it is really lost: `hallpass ledger adopt --pass engagement.pass.toml --preview`, then adopt with its token.
 Nothing was permitted.
 
-$ hallpass adopt engagement.pass.toml --preview --json
+$ hallpass ledger adopt --pass engagement.pass.toml --preview --json
 …
-$ hallpass adopt engagement.pass.toml --reason "original ledger lost" --token "$reviewed_token"
+$ hallpass ledger adopt --pass engagement.pass.toml --reason "original ledger lost" --token "$reviewed_token"
 ADOPTED: engagement.pass.toml.ledger for pass example-2026-11 (the ledger was missing; a new one was started).
   - Recorded as ledger entry 1 …
   - Carried from the witness: calls 1.
@@ -230,7 +230,7 @@ What it guards against:
   ledger's last witnessed sequence, hash and totals. A ledger lost in a copy or a `git clean`, a pass
   moved without its ledger, an older copy put back, or an edited last line
   is refused until it is restored or adopted with
-  `hallpass adopt FILE --preview` and then `hallpass adopt FILE --reason TEXT
+  `hallpass ledger adopt --pass FILE --preview` and then `hallpass ledger adopt --pass FILE --reason TEXT
   --token TOKEN`, which is recorded in the ledger and keeps the count. An
   adoption that carries totals or may lose lines is refused without the
   token.
@@ -251,7 +251,7 @@ What it does not guard against:
   since the snapshot are forgotten (a ceiling of 3 can be spent to 5 across
   the two histories). Keep a periodic `hallpass --json checkpoint PASS --output
   checkpoint.json` where the snapshot or backup does not reach, and after any
-  restore run `hallpass --json verify-checkpoint PASS.ledger checkpoint.json`:
+  restore run `hallpass --json ledger verify --pass PASS --checkpoint checkpoint.json`:
   `mismatch` (exit 2) means the ledger no longer holds the line you
   exported. See [After a restore](docs/EVIDENCE.md#after-a-restore);
 - the same pass used from two machines or user accounts (each has its own
@@ -293,25 +293,25 @@ with the owner's signature, and keep the checked target with each spend:
 
 ```sh
 mkdir -m 700 approval-archive
-hallpass verify-approval engagement.pass.toml --signature engagement.pass.toml.sig \
+hallpass pass verify --pass engagement.pass.toml --signature engagement.pass.toml.sig \
   --allowed-signers trusted_signers --principal owner@example.org --archive approval-archive
-hallpass spend engagement.pass.toml calls --to 192.0.2.10:5060/udp --record-target
-hallpass audit-receipts engagement.pass.toml approval-archive \
+hallpass spend --pass engagement.pass.toml calls --to 192.0.2.10:5060/udp --record-target
+hallpass audit receipts --pass engagement.pass.toml --archive approval-archive \
   --allowed-signers trusted_signers --principal owner@example.org
-hallpass --format json ledger engagement.pass.toml
-hallpass retrieve approval-archive "$reviewed_digest" --output reviewed-pass.toml
-hallpass --format json checkpoint engagement.pass.toml --output checkpoint.json
+hallpass --format json ledger show --pass engagement.pass.toml
+hallpass archive get --archive approval-archive "$reviewed_digest" --output reviewed-pass.toml
+hallpass --format json ledger checkpoint --pass engagement.pass.toml --output checkpoint.json
 ```
 
 Use the full pass digest from the ledger entry as `reviewed_digest`.
 `--output FILE` creates the file with mode 0600 and refuses an existing file or a link; a `>` redirect would use your umask, and under `umask 002` the 0664 file is one `diff` and `archive` refuse.
-Retain the checkpoint separately with the report. `checkpoint --output` writes the file the same way (mode 0600, never over an existing file), so give each export a new name, such as one with the date. `verify-checkpoint`, `doctor --checkpoint` and `adopt --checkpoint` refuse a checkpoint that group or others can write, or that another user owns, like `--allowed-signers`: a writer could swap in an older one so the check says `exact`. `retrieve` in text mode writes
+Retain the checkpoint separately with the report. `checkpoint --output` writes the file the same way (mode 0600, never over an existing file), so give each export a new name, such as one with the date. `ledger verify`, `doctor --checkpoint` and `adopt --checkpoint` refuse a checkpoint that group or others can write, or that another user owns, like `--allowed-signers`: a writer could swap in an older one so the check says `exact`. `archive get` in text mode writes
 exact original UTF-8 bytes, including comments and the original ending; JSON
 mode instead emits metadata and a JSON string. The archive is user-owned and
 may contain sensitive approval text. Its directory must be private and its
 entries private regular files. Archive retention is opt-in and ordinary spends
 do not depend on it. A matching digest identifies bytes, not who approved them.
-`hallpass archive engagement.pass.toml approval-archive` stores the bytes
+`hallpass pass archive --pass engagement.pass.toml --archive approval-archive` stores the bytes
 without a signature: an audit then puts every debit decided under them in an
 `approval-unverified` gap and is not `complete`. The audit verifies each
 recorded signature again only with `--allowed-signers` and a trusted signers
@@ -326,7 +326,7 @@ and what an audit proves is in [EVIDENCE.md](docs/EVIDENCE.md#what-an-audit-prov
 In a separate account, verify a ledger without creating a witness:
 
 ```sh
-hallpass --format json verify-checkpoint engagement.pass.toml.ledger checkpoint.json
+hallpass --format json ledger verify --pass engagement.pass.toml --checkpoint checkpoint.json
 ```
 
 `exact` and `extended` exit 0; `mismatch` exits 2; malformed inputs, missing
@@ -339,8 +339,8 @@ recovery. The preview creates no ledger or witness; its token represents a
 snapshot that may become stale:
 
 ```sh
-hallpass --format json adopt engagement.pass.toml --preview
-hallpass adopt engagement.pass.toml --reason 'restored from backup' --token "$reviewed_token"
+hallpass --format json ledger adopt --pass engagement.pass.toml --preview
+hallpass ledger adopt --pass engagement.pass.toml --reason 'restored from backup' --token "$reviewed_token"
 ```
 
 A stale token is refused. Obtain and review a fresh preview. If a witness update

@@ -82,7 +82,14 @@ impl Case {
 
     fn spend(&self, times: usize) {
         for _ in 0..times {
-            let out = self.run(&["spend", "p.toml", "calls", "--to", "192.0.2.10:443/tcp"]);
+            let out = self.run(&[
+                "spend",
+                "--pass",
+                "p.toml",
+                "calls",
+                "--to",
+                "192.0.2.10:443/tcp",
+            ]);
             assert!(
                 out.status.success(),
                 "{}",
@@ -112,7 +119,14 @@ fn a_counted_cut_short_line_has_its_own_code() {
         .and_then(|f| f.set_len(len - 5))
         .expect("cut the last line short");
 
-    let reply = case.json(&["repair", "p.toml", "--drop-torn-tail", "--preview"]);
+    let reply = case.json(&[
+        "ledger",
+        "repair",
+        "--pass",
+        "p.toml",
+        "--drop-torn-tail",
+        "--preview",
+    ]);
     assert_eq!(reply["result"], "error", "{reply}");
     assert_eq!(reply["error"]["code"], "torn-line-counted", "{reply}");
     let message = reply["error"]["message"].as_str().unwrap_or_default();
@@ -130,6 +144,7 @@ fn a_bad_duration_names_the_unit_and_range() {
     let case = Case::new("msgs-duration-1", "");
     let out = case.run(&[
         "permits",
+        "--pass",
         "p.toml",
         "--to",
         "192.0.2.10:443/tcp",
@@ -152,6 +167,7 @@ fn a_duration_over_the_limit_says_so_with_the_range() {
     let case = Case::new("msgs-duration-2", "");
     let out = case.run(&[
         "spend",
+        "--pass",
         "p.toml",
         "calls",
         "--to",
@@ -175,20 +191,36 @@ fn every_numeric_option_names_its_unit_and_range() {
     let case = Case::new("msgs-numbers-1", "");
     let cases: [(&[&str], &str); 4] = [
         (
-            &["ledger", "p.toml", "--lock-timeout-ms", "1s"],
+            &[
+                "ledger",
+                "show",
+                "--pass",
+                "p.toml",
+                "--lock-timeout-ms",
+                "1s",
+            ],
             r#""1s" is not a whole number of milliseconds"#,
         ),
         (
-            &["ledger", "p.toml", "--tail", "1x"],
+            &["ledger", "show", "--pass", "p.toml", "--tail", "1x"],
             r#""1x" is not a whole number of entries"#,
         ),
         (
-            &["ledger", "p.toml", "--since", "99999999999999999999999"],
+            &[
+                "ledger",
+                "show",
+                "--pass",
+                "p.toml",
+                "--since",
+                "99999999999999999999999",
+            ],
             r#""99999999999999999999999" is over the limit: a whole number of sequence numbers from 0 to 18446744073709551615"#,
         ),
         (
             &[
-                "reconcile-references",
+                "ledger",
+                "references",
+                "--pass",
                 "p.toml",
                 "--adoption",
                 "4.5",
@@ -210,7 +242,7 @@ fn every_numeric_option_names_its_unit_and_range() {
 #[test]
 fn a_leading_zero_still_gets_its_own_advice() {
     let case = Case::new("msgs-zero-1", "");
-    let out = case.run(&["ledger", "p.toml", "--tail", "018"]);
+    let out = case.run(&["ledger", "show", "--pass", "p.toml", "--tail", "018"]);
     let text = stderr(&out);
     assert!(text.contains("has a leading zero"), "{text}");
     assert!(text.contains("for example 18"), "{text}");
@@ -220,7 +252,7 @@ fn a_leading_zero_still_gets_its_own_advice() {
 fn a_non_ascii_name_shows_the_character_and_its_code_point() {
     let names = "names = [\"b\u{fc}cher.example.org\"]\n";
     let case = Case::new("msgs-name-1", names);
-    let out = case.run(&["check", "p.toml"]);
+    let out = case.run(&["check", "--pass", "p.toml"]);
     let text = stderr(&out) + &String::from_utf8_lossy(&out.stdout);
     assert!(
         text.contains("`b\u{fc}cher.example.org` has non-ASCII characters: \u{fc} (U+00FC);"),
@@ -234,7 +266,7 @@ fn a_hidden_character_in_a_name_keeps_its_escape() {
     // A Cyrillic letter is shown; a zero-width space is still an escape.
     let names = "names = [\"\u{430}pp\u{200b}.example.org\"]\n";
     let case = Case::new("msgs-name-2", names);
-    let out = case.run(&["check", "p.toml"]);
+    let out = case.run(&["check", "--pass", "p.toml"]);
     let text = stderr(&out) + &String::from_utf8_lossy(&out.stdout);
     assert!(text.contains("\u{430} (U+0430)"), "{text}");
     assert!(text.contains("\\u{200b}"), "{text}");

@@ -505,13 +505,15 @@ fn read_rows(f: &Fixture, bench: &Bench) {
             assert_eq!(report.match_count, 1);
         });
     }
-    let mut permits = vec!["permits", file];
+    let mut permits = vec!["permits", "--pass", file];
     permits.extend(&to_text);
     bench.row("cli permits", cli, || run_ok(f.cli(&permits)));
-    bench.row("cli status", cli, || run_ok(f.cli(&["status", file])));
+    bench.row("cli status", cli, || {
+        run_ok(f.cli(&["status", "--pass", file]));
+    });
     if bench.mix == Mix::Receipts {
         bench.row("cli receipt", cli, || {
-            run_ok(f.cli(&["receipt", file, "--caller-ref", &found]));
+            run_ok(f.cli(&["ledger", "receipt", "--pass", file, "--caller-ref", &found]));
         });
     }
 }
@@ -537,7 +539,7 @@ fn spend_rows(f: &Fixture, bench: &Bench) {
                 assert!(out.seq.is_some());
             });
             bench.row("cli spend", cli, || {
-                run_ok(f.cli(&["spend", file, "calls"]));
+                run_ok(f.cli(&["spend", "--pass", file, "calls"]));
             });
         }
         Mix::Receipts => {
@@ -552,7 +554,7 @@ fn spend_rows(f: &Fixture, bench: &Bench) {
             bench.row("cli receipt spend", cli, || {
                 k += 1;
                 let reference = format!("bench/cli-{k}");
-                let mut args = vec!["spend", file, "--charge", "calls=1"];
+                let mut args = vec!["spend", "--pass", file, "--charge", "calls=1"];
                 args.extend(["--charge", "bytes=1200"]);
                 args.extend(&to_text);
                 args.extend(["--caller-ref", &reference, "--require-new-ref"]);

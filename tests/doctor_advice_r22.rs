@@ -1,6 +1,6 @@
 //! Round 22 (bn-aoj3): default doctor shows the advice when `Next:` names no
 //! command; a sentence is not split at a path such as `.`; a CRLF-converted
-//! ledger is named as such and repaired; verify-checkpoint says why a ledger
+//! ledger is named as such and repaired; ledger verify says why a ledger
 //! is shorter; `ledger --counter` shows only that counter's charges.
 
 use std::fs::{self, File};
@@ -80,6 +80,7 @@ impl Case {
         self.run(&[
             "--json",
             "spend",
+            "--pass",
             "p.toml",
             "calls",
             "--to",
@@ -121,7 +122,7 @@ fn doctor_shows_the_advice_when_next_names_no_command() {
         text.replace("\"example-2026-11\"", "\"example-2026-12\""),
     )
     .expect("edit id");
-    let out = case.run(&["doctor", "p.toml"]);
+    let out = case.run(&["doctor", "--pass", "p.toml"]);
     assert_eq!(out.status.code(), Some(2), "{}", both(&out));
     let shown = stdout(&out);
     assert!(
@@ -143,7 +144,7 @@ fn a_symlinked_ledger_gets_the_concrete_fix_and_the_fix_works() {
     fs::rename(case.path("p.toml.ledger"), case.path("real.ledger")).expect("move");
     std::os::unix::fs::symlink("real.ledger", case.path("p.toml.ledger")).expect("link");
 
-    let out = case.run(&["doctor", "p.toml"]);
+    let out = case.run(&["doctor", "--pass", "p.toml"]);
     assert_eq!(out.status.code(), Some(2), "{}", both(&out));
     let shown = stdout(&out);
     assert!(shown.contains("Next: rm p.toml.ledger"), "{shown}");
@@ -157,7 +158,7 @@ fn a_symlinked_ledger_gets_the_concrete_fix_and_the_fix_works() {
     // The fix the text names: remove the link, then move the file into place.
     fs::remove_file(case.path("p.toml.ledger")).expect("rm link");
     fs::rename(case.path("real.ledger"), case.path("p.toml.ledger")).expect("mv -n");
-    let out = case.run(&["doctor", "p.toml"]);
+    let out = case.run(&["doctor", "--pass", "p.toml"]);
     assert_eq!(out.status.code(), Some(0), "{}", both(&out));
     let out = case.spend("after-fix");
     assert_eq!(out.status.code(), Some(0), "{}", both(&out));
@@ -177,7 +178,7 @@ fn a_crlf_converted_ledger_is_named_and_converting_back_repairs_it() {
     }
     fs::write(case.path("p.toml.ledger"), &crlf).expect("crlf");
 
-    let out = case.run(&["doctor", "p.toml"]);
+    let out = case.run(&["doctor", "--pass", "p.toml"]);
     assert_eq!(out.status.code(), Some(2), "{}", both(&out));
     let shown = stdout(&out);
     assert!(
@@ -190,7 +191,7 @@ fn a_crlf_converted_ledger_is_named_and_converting_back_repairs_it() {
     // The repair the text names: keep a copy, then remove the carriage returns.
     let back: Vec<u8> = crlf.iter().copied().filter(|b| *b != b'\r').collect();
     fs::write(case.path("p.toml.ledger"), back).expect("convert back");
-    let out = case.run(&["doctor", "p.toml"]);
+    let out = case.run(&["doctor", "--pass", "p.toml"]);
     assert_eq!(out.status.code(), Some(0), "{}", both(&out));
 }
 
@@ -212,7 +213,7 @@ fn a_sentence_is_not_split_at_a_path_that_is_a_full_stop_or_has_one() {
 fn verify_checkpoint_says_why_a_ledger_is_shorter() {
     let case = Case::new(PASS);
     three_spends(&case);
-    let checkpoint = case.run(&["checkpoint", "p.toml"]);
+    let checkpoint = case.run(&["ledger", "checkpoint", "--pass", "p.toml"]);
     assert_eq!(checkpoint.status.code(), Some(0), "{}", both(&checkpoint));
     fs::write(case.path("checkpoint.json"), &checkpoint.stdout).expect("checkpoint");
     // An older copy: the header and the first entry only.
@@ -221,7 +222,14 @@ fn verify_checkpoint_says_why_a_ledger_is_shorter() {
     fs::write(case.path("older.ledger"), older).expect("older");
     fs::set_permissions(case.path("older.ledger"), fs::Permissions::from_mode(0o600))
         .expect("chmod");
-    let out = case.run(&["verify-checkpoint", "older.ledger", "checkpoint.json"]);
+    let out = case.run(&[
+        "ledger",
+        "verify",
+        "--pass",
+        "older",
+        "--checkpoint",
+        "checkpoint.json",
+    ]);
     assert_eq!(out.status.code(), Some(2), "{}", both(&out));
     let shown = stdout(&out);
     assert!(
@@ -237,6 +245,7 @@ fn ledger_counter_shows_only_that_counters_charges() {
     let case = Case::new(PASS);
     let out = case.run(&[
         "spend",
+        "--pass",
         "p.toml",
         "--charge",
         "requests=1",
@@ -250,7 +259,7 @@ fn ledger_counter_shows_only_that_counters_charges() {
     ]);
     assert_eq!(out.status.code(), Some(0), "{}", both(&out));
 
-    let out = case.run(&["ledger", "p.toml", "--counter", "bytes"]);
+    let out = case.run(&["ledger", "show", "--pass", "p.toml", "--counter", "bytes"]);
     assert_eq!(out.status.code(), Some(0), "{}", both(&out));
     let shown = stdout(&out);
     let rows = shown.split("Totals:").next().unwrap_or_default();
@@ -258,7 +267,7 @@ fn ledger_counter_shows_only_that_counters_charges() {
     assert!(!rows.contains("requests"), "{shown}");
 
     // Without --counter, both charges are rows.
-    let out = case.run(&["ledger", "p.toml"]);
+    let out = case.run(&["ledger", "show", "--pass", "p.toml"]);
     let shown = stdout(&out);
     let rows = shown.split("Totals:").next().unwrap_or_default();
     assert!(

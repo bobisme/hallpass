@@ -152,6 +152,7 @@ impl Env {
         self.run(
             &[
                 "spend",
+                "--pass",
                 "p.toml",
                 "requests",
                 "--to",
@@ -182,7 +183,14 @@ impl Env {
     }
 
     fn adopt(&self, extra: &[&str]) -> (i32, Value) {
-        let mut args = vec!["adopt", "p.toml", "--reason", "rehearsal moved aside"];
+        let mut args = vec![
+            "ledger",
+            "adopt",
+            "--pass",
+            "p.toml",
+            "--reason",
+            "rehearsal moved aside",
+        ];
         args.extend_from_slice(extra);
         self.run(&args, None)
     }
@@ -190,17 +198,19 @@ impl Env {
     /// Adopt as the README does: preview with the same flags, then record
     /// with the token it printed.
     fn adopt_reviewed(&self, reason: &str, extra: &[&str], clock: Option<&str>) -> (i32, Value) {
-        let mut preview = vec!["adopt", "p.toml", "--preview"];
+        let mut preview = vec!["ledger", "adopt", "--pass", "p.toml", "--preview"];
         preview.extend_from_slice(extra);
         let (_, shown) = self.run(&preview, clock);
         let token = shown["token"].as_str().expect("token").to_owned();
-        let mut args = vec!["adopt", "p.toml", "--reason", reason, "--token", &token];
+        let mut args = vec![
+            "ledger", "adopt", "--pass", "p.toml", "--reason", reason, "--token", &token,
+        ];
         args.extend_from_slice(extra);
         self.run(&args, clock)
     }
 
     fn preview(&self, extra: &[&str]) -> (i32, Value) {
-        let mut args = vec!["adopt", "p.toml", "--preview"];
+        let mut args = vec!["ledger", "adopt", "--pass", "p.toml", "--preview"];
         args.extend_from_slice(extra);
         self.run(&args, None)
     }
@@ -242,13 +252,13 @@ fn the_clock_mix_message_and_doctor_name_the_safe_recovery() {
     let message = refused["error"]["message"].as_str().expect("message");
     for part in [
         "move the rehearsal ledger aside and keep it (`mv -n \"p.toml.ledger\" \"p.toml.ledger.rehearsal\"`)",
-        "then run `hallpass adopt \"p.toml\" --preview --drop-rehearsal \"p.toml.ledger.rehearsal\"`",
+        "then run `hallpass ledger adopt --pass \"p.toml\" --preview --drop-rehearsal \"p.toml.ledger.rehearsal\"`",
         "If it refuses, use a pass with a new id, with no ledger yet.",
     ] {
         assert!(message.contains(part), "{part}: {message}");
     }
 
-    let (code, doctor) = env.run(&["doctor", "p.toml"], None);
+    let (code, doctor) = env.run(&["doctor", "--pass", "p.toml"], None);
     assert_eq!(code, 2, "{doctor}");
     assert_eq!(doctor["problem"], "ledger-clock-mix", "{doctor}");
     assert_eq!(
@@ -258,13 +268,13 @@ fn the_clock_mix_message_and_doctor_name_the_safe_recovery() {
     );
     let step = doctor["next_step"].as_str().expect("step");
     assert!(
-        step.contains("`hallpass adopt p.toml --preview --drop-rehearsal p.toml.ledger.rehearsal`"),
+        step.contains("`hallpass ledger adopt --pass p.toml --preview --drop-rehearsal p.toml.ledger.rehearsal`"),
         "{step}"
     );
 
     // A file already there is never named as the target of the move.
     fs::write(env.dir.path().join("p.toml.ledger.rehearsal"), "kept").expect("file");
-    let (_, doctor) = env.run(&["doctor", "p.toml"], None);
+    let (_, doctor) = env.run(&["doctor", "--pass", "p.toml"], None);
     assert_eq!(
         doctor["next"],
         json!(["mv", "-n", "p.toml.ledger", "p.toml.ledger.rehearsal-2"]),
@@ -278,14 +288,16 @@ fn moved_aside_the_rehearsal_is_adopted_with_nothing_carried() {
     env.rehearse();
     env.move_aside();
 
-    let (code, doctor) = env.run(&["doctor", "p.toml"], None);
+    let (code, doctor) = env.run(&["doctor", "--pass", "p.toml"], None);
     assert_eq!(code, 2, "{doctor}");
     assert_eq!(doctor["problem"], "ledger-missing", "{doctor}");
     assert_eq!(
         doctor["next"],
         json!([
             "hallpass",
+            "ledger",
             "adopt",
+            "--pass",
             "p.toml",
             "--preview",
             "--drop-rehearsal",
@@ -333,7 +345,15 @@ fn moved_aside_the_rehearsal_is_adopted_with_nothing_carried() {
     assert_eq!(preview["previous"]["test_clock"], true, "{preview}");
     let warnings = preview["warnings"].to_string();
     assert!(!warnings.contains("reference-inconclusive"), "{warnings}");
-    let text = env.text(&["adopt", "p.toml", "--preview", "--drop-rehearsal", ASIDE]);
+    let text = env.text(&[
+        "ledger",
+        "adopt",
+        "--pass",
+        "p.toml",
+        "--preview",
+        "--drop-rehearsal",
+        ASIDE,
+    ]);
     assert!(
         text.contains(
             "Carry: nothing (the witness's requests 3 are rehearsal units: \"p.toml.ledger.rehearsal\" proves that every entry was recorded under a test clock, so --drop-rehearsal carries none of them)."
@@ -365,7 +385,7 @@ fn moved_aside_the_rehearsal_is_adopted_with_nothing_carried() {
     assert_eq!(spent["result"], "allowed", "{spent}");
     assert_eq!(spent["spent"], 1, "{spent}");
     assert_eq!(spent["remaining"], 4, "{spent}");
-    let (code, doctor) = env.run(&["doctor", "p.toml"], None);
+    let (code, doctor) = env.run(&["doctor", "--pass", "p.toml"], None);
     assert_eq!(code, 0, "{doctor}");
     assert_eq!(doctor["result"], "healthy", "{doctor}");
 }
@@ -385,7 +405,9 @@ fn carry_rehearsal_counts_the_units_and_names_them() {
     );
     let token = preview["token"].as_str().expect("token").to_owned();
     let text = env.text(&[
+        "ledger",
         "adopt",
+        "--pass",
         "p.toml",
         "--reason",
         "keep them",
@@ -422,7 +444,7 @@ fn a_witness_that_counts_live_units_is_never_dropped() {
     assert_eq!(code, 0, "{adopted}");
     assert_eq!(adopted["carried"], json!({"requests": 1}), "{adopted}");
     let (code, reply) = env.run(
-        &["spend", "p.toml", "requests", "--to", TARGET],
+        &["spend", "--pass", "p.toml", "requests", "--to", TARGET],
         Some(&clock),
     );
     assert_eq!(code, 0, "{reply}");

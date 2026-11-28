@@ -82,6 +82,7 @@ impl Case {
         self.run(&[
             "--json",
             "spend",
+            "--pass",
             "p.toml",
             "calls",
             "--to",
@@ -113,10 +114,10 @@ fn a_symlinked_witness_gets_the_concrete_fix_and_the_fix_works() {
     let out = case.spend("a2");
     let shown = both(&out);
     assert!(shown.contains("witness-unavailable"), "{shown}");
-    assert!(shown.contains("hallpass doctor p.toml"), "{shown}");
+    assert!(shown.contains("hallpass doctor --pass p.toml"), "{shown}");
     assert!(!shown.contains("exist and be writable"), "{shown}");
 
-    let out = case.run(&["doctor", "p.toml"]);
+    let out = case.run(&["doctor", "--pass", "p.toml"]);
     assert_eq!(out.status.code(), Some(2), "{}", both(&out));
     let shown = stdout(&out);
     let w = "home/state/hallpass/example-2026-11.witness".to_owned();
@@ -127,7 +128,7 @@ fn a_symlinked_witness_gets_the_concrete_fix_and_the_fix_works() {
 
     fs::remove_file(&witness).expect("rm link");
     fs::rename(witness.with_extension("witness.real"), &witness).expect("mv -n");
-    let out = case.run(&["doctor", "p.toml"]);
+    let out = case.run(&["doctor", "--pass", "p.toml"]);
     assert_eq!(out.status.code(), Some(0), "{}", both(&out));
     let out = case.spend("a3");
     assert_eq!(out.status.code(), Some(0), "{}", both(&out));
@@ -141,7 +142,7 @@ fn a_symlinked_witness_to_nothing_still_shows_advice() {
     let witness = case.path("home/state/hallpass/example-2026-11.witness");
     fs::remove_file(&witness).expect("rm");
     std::os::unix::fs::symlink("nowhere", &witness).expect("link");
-    let out = case.run(&["doctor", "p.toml"]);
+    let out = case.run(&["doctor", "--pass", "p.toml"]);
     let shown = stdout(&out);
     assert!(!shown.contains("Follow the advice"), "{shown}");
     assert!(shown.len() <= 700, "{shown}");
@@ -184,14 +185,14 @@ fn doctor_reports_a_full_state_file_system() {
     let case = Case::new();
     let script = format!(
         r#"{SETUP}
-$H spend st-pass.toml calls $T >/dev/null
+$H spend --pass st-pass.toml calls $T >/dev/null
 dd if=/dev/zero of=st/fill bs=1k count=1000 2>/dev/null
-echo "== spend"; $H --json spend st-pass.toml calls $T
-echo "== doctor"; $H doctor st-pass.toml
-echo "== json"; $H --verbose doctor st-pass.toml
-echo "== spend next"; $H --json spend st-pass.toml calls $T
+echo "== spend"; $H --json spend --pass st-pass.toml calls $T
+echo "== doctor"; $H doctor --pass st-pass.toml
+echo "== json"; $H --verbose doctor --pass st-pass.toml
+echo "== spend next"; $H --json spend --pass st-pass.toml calls $T
 rm st/fill
-echo "== after"; $H doctor st-pass.toml; echo "exit $?"
+echo "== after"; $H doctor --pass st-pass.toml; echo "exit $?"
 "#
     );
     let Some(shown) = in_namespace(&case, &script) else {
@@ -205,7 +206,10 @@ echo "== after"; $H doctor st-pass.toml; echo "exit $?"
     let spend = shown.split("== doctor").next().expect("section");
     // The failed spend names doctor as its next step.
     assert!(spend.contains("witness-not-updated"), "{shown}");
-    assert!(spend.contains("hallpass doctor st-pass.toml"), "{shown}");
+    assert!(
+        spend.contains("hallpass doctor --pass st-pass.toml"),
+        "{shown}"
+    );
     let doctor = shown.split("== doctor").nth(1).expect("section");
     let doctor_text = doctor.split("== json").next().expect("section");
     assert!(doctor_text.contains("NEEDS ACTION: disk-full"), "{shown}");
@@ -233,7 +237,9 @@ echo "== after"; $H doctor st-pass.toml; echo "exit $?"
         .next()
         .expect("section");
     assert!(
-        next.contains("the disk is full: free space, then run `hallpass doctor st-pass.toml`"),
+        next.contains(
+            "the disk is full: free space, then run `hallpass doctor --pass st-pass.toml`"
+        ),
         "{shown}"
     );
     assert!(!next.contains("exist and be writable"), "{shown}");
@@ -247,13 +253,13 @@ fn doctor_reports_a_full_ledger_file_system() {
     let case = Case::new();
     let script = format!(
         r#"{SETUP}
-$H spend lf/p.toml calls $T >/dev/null
+$H spend --pass lf/p.toml calls $T >/dev/null
 dd if=/dev/zero of=lf/fill bs=1k count=1000 2>/dev/null
-echo "== spend"; for i in 1 2 3 4 5 6 7 8; do $H --json spend lf/p.toml calls $T --note "$(printf 'z%.0s' $(seq 1 400))" >/dev/null 2>&1 || break; done
-$H --json spend lf/p.toml calls $T --note "$(printf 'z%.0s' $(seq 1 400))"
-echo "== doctor"; $H doctor lf/p.toml
-echo "== verbose"; $H --verbose doctor lf/p.toml
-echo "== after"; rm lf/fill; $H doctor lf/p.toml; echo "exit $?"
+echo "== spend"; for i in 1 2 3 4 5 6 7 8; do $H --json spend --pass lf/p.toml calls $T --note "$(printf 'z%.0s' $(seq 1 400))" >/dev/null 2>&1 || break; done
+$H --json spend --pass lf/p.toml calls $T --note "$(printf 'z%.0s' $(seq 1 400))"
+echo "== doctor"; $H doctor --pass lf/p.toml
+echo "== verbose"; $H --verbose doctor --pass lf/p.toml
+echo "== after"; rm lf/fill; $H doctor --pass lf/p.toml; echo "exit $?"
 "#
     );
     let Some(shown) = in_namespace(&case, &script) else {
@@ -266,7 +272,7 @@ echo "== after"; rm lf/fill; $H doctor lf/p.toml; echo "exit $?"
     let spend = shown.split("== doctor").next().expect("section");
     assert!(spend.contains("ledger-append-failed"), "{shown}");
     assert!(
-        spend.contains("the disk is full: free space, then run `hallpass doctor lf/p.toml`"),
+        spend.contains("the disk is full: free space, then run `hallpass doctor --pass lf/p.toml`"),
         "{shown}"
     );
     let doctor = shown.split("== doctor").nth(1).expect("section");

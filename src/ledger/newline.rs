@@ -1,4 +1,4 @@
-//! `hallpass repair --restore-final-newline`: add the line end that a failed
+//! `hallpass ledger repair --restore-final-newline`: add the line end that a failed
 //! write left off a last ledger line the witness counted.
 //!
 //! The repair appends one byte, `\n`, only when all of these hold:
@@ -83,7 +83,7 @@ pub fn restore_final_newline(
         .is_none_or(|d| d.parse::<Digest>().is_err())
     {
         return Err(Error::Usage(format!(
-            "{} is not a repair token (a token looks like {TOKEN_PREFIX}sha256:<64 hex digits>); nothing was changed. Run `hallpass repair {} --restore-final-newline --preview` and use the token it prints",
+            "{} is not a repair token (a token looks like {TOKEN_PREFIX}sha256:<64 hex digits>); nothing was changed. Run `hallpass ledger repair --pass {} --restore-final-newline --preview` and use the token it prints",
             super::display_quoted(token),
             pass_path.display()
         )));
@@ -100,7 +100,7 @@ pub fn restore_final_newline(
     let mut done = inspect(pass_path, &path, &file, &loaded, witness.as_ref(), state)?;
     if loaded.pass.id != id || done.token != token {
         return Err(Error::Usage(format!(
-            "the repair token is stale: the pass, the ledger or the witness changed since that preview; nothing was changed. Run `hallpass repair {} --restore-final-newline --preview` again and use the new token",
+            "the repair token is stale: the pass, the ledger or the witness changed since that preview; nothing was changed. Run `hallpass ledger repair --pass {} --restore-final-newline --preview` again and use the new token",
             pass_path.display()
         )));
     }
@@ -126,7 +126,7 @@ fn inspect(
         ))
     };
     let status = format!(
-        "Run `hallpass status {}` to see whether the ledger is damaged",
+        "Run `hallpass status --pass {}` to see whether the ledger is damaged",
         pass_path.display()
     );
     let len = file.metadata().map_err(|e| Error::io(path, &e))?.len();
@@ -196,7 +196,7 @@ fn inspect(
                 witness.seq,
                 witness.tail
             ),
-            "If the line is cut short and was never counted, `hallpass repair --drop-torn-tail --preview` may apply. Otherwise restore the ledger from a backup: `hallpass compare-backups` shows which copy is the good one",
+            "If the line is cut short and was never counted, `hallpass ledger repair --drop-torn-tail --preview` may apply. Otherwise restore the ledger from a backup: `hallpass ledger backups` shows which copy is the good one",
         ));
     }
     let input = serde_json::json!({
