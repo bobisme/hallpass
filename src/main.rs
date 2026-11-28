@@ -711,6 +711,31 @@ fn more_text(command: &str, file: Option<&Path>) -> String {
     }
 }
 
+/// The next step for a witness that is a symbolic link: doctor names the
+/// steps that fix it. A spend cannot, so it points there.
+fn witness_link_next(command: &str, file: Option<&Path>, error: &Error) -> Option<String> {
+    match (error, file) {
+        (Error::WitnessUnavailable { detail, .. }, Some(file))
+            if command != "doctor"
+                && detail.contains("is a symbolic link; hallpass does not follow") =>
+        {
+            Some(format!(
+                "run `hallpass doctor {}` for the steps that fix the link",
+                cli_short::shell_word(&file.display().to_string())
+            ))
+        }
+        (Error::WitnessUnavailable { detail, .. }, Some(file))
+            if command != "doctor" && detail.contains("No space left") =>
+        {
+            Some(format!(
+                "the disk is full: free space, then run `hallpass doctor {}`",
+                cli_short::shell_word(&file.display().to_string())
+            ))
+        }
+        _ => None,
+    }
+}
+
 fn error_output(command: &str, file: Option<&Path>, error: &Error) -> Output {
     error_output_with(command, file, error, None)
 }
@@ -740,7 +765,9 @@ fn error_output_with(
     // nothing in a path can add a line.
     let read_only = !matches!(command, "spend" | "adopt" | "status");
     let summary = error.summary(read_only);
-    let next = next.or_else(|| summary.next.clone());
+    let next = next
+        .or_else(|| witness_link_next(command, file, error))
+        .or_else(|| summary.next.clone());
     let mut text = format!(
         "hallpass {command}: error: {}: {}\n",
         error.code(),

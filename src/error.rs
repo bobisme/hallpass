@@ -465,9 +465,9 @@ impl Error {
                     _ => None,
                 },
             ),
-            Self::WitnessNotUpdated { .. } => (
+            Self::WitnessNotUpdated { path, .. } => (
                 "the spend was recorded, but the witness was not updated: treat it as NOT permitted".into(),
-                None,
+                doctor(&pass_of(path)),
             ),
             Self::LockTimeout { path } => (
                 "another process holds the lock, and the wait ran out; nothing was recorded".into(),
@@ -480,12 +480,19 @@ impl Error {
                 format!("could not confirm the {event} in the ledger; it may have been recorded"),
                 Some("inspect the ledger before you continue; do not retry automatically".into()),
             ),
-            Self::AppendRolledBack { event, .. } => (
+            Self::AppendRolledBack { event, path, detail } => (
                 format!("could not write the {event} to the ledger; nothing was recorded"),
-                Some(
+                if detail.contains("No space left") {
+                    Some(format!(
+                        "the disk is full: free space, then run `hallpass doctor {}`",
+                        shell_word(&pass_of(path).display().to_string())
+                    ))
+                } else {
+                    Some(
                     "free disk space or raise the file size limit, then run the command again"
                         .into(),
-                ),
+                    )
+                },
             ),
             Self::Insecure {
                 path,
@@ -914,7 +921,9 @@ impl std::fmt::Display for ElsewhereLedger {
 /// updated) gets nothing more; every other cause is a state directory that is
 /// missing, not writable or not usable, whose step is the directory.
 fn witness_advice(detail: &str) -> &'static str {
-    const OWN_STEP: [&str; 7] = [
+    const OWN_STEP: [&str; 9] = [
+        "No space left",
+        "is a symbolic link; hallpass does not follow",
         "--carry-noted-totals",
         "so the witness was lost,",
         "move it aside and run `hallpass adopt`",

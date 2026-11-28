@@ -179,6 +179,7 @@ fn diagnose(
             Err(e) => d.block(error_issue(file, state, &e)),
         }
     }
+    space_issue(&mut d, file, &loaded, state);
     if let Some(warning) = state.observe_pass_file(&loaded) {
         d.find("pass-edited-in-place", warning);
     }
@@ -221,6 +222,76 @@ fn diagnose(
         _ => {}
     }
     Ok(d)
+}
+
+/// Free space below which doctor reports a file system as low: about one
+/// witness, a ledger line with a long note, and room for the temporary file.
+const LOW_SPACE_BYTES: u64 = 64 * 1024;
+
+/// The bytes this user can still write on the file system that holds
+/// `path` (or its nearest existing parent). None when it cannot be read.
+fn free_bytes(path: &Path) -> Option<u64> {
+    let mut existing = path;
+    while std::fs::symlink_metadata(existing).is_err() {
+        match existing.parent() {
+            Some(parent) if !parent.as_os_str().is_empty() => existing = parent,
+            _ => {
+                existing = Path::new(".");
+                break;
+            }
+        }
+    }
+    let stat = rustix::fs::statvfs(existing).ok()?;
+    Some(stat.f_bavail.saturating_mul(stat.f_frsize))
+}
+
+/// A ledger or state file system with no room (or little): a spend then
+/// fails `ledger-append-failed`, or records the debit and fails
+/// `witness-not-updated`. A finding that needs action, not a block: a spend
+/// may still work while there is a little room.
+fn space_issue(d: &mut Diagnosis, file: &Path, loaded: &LoadedPass, state: &StateDir) {
+    let ledger = hallpass::ledger_path(file);
+    let witness = state.witness_path(&loaded.pass.id).ok();
+    let mut spots = vec![("the ledger", shown(&ledger), free_bytes(&ledger))];
+    if let Some(w) = &witness {
+        spots.push(("the witness", shown(w), free_bytes(w)));
+    }
+    let low: Vec<_> = spots
+        .iter()
+        .filter_map(|(what, path, free)| {
+            free.filter(|f| *f < LOW_SPACE_BYTES)
+                .map(|f| (what, path, f))
+        })
+        .collect();
+    let Some(least) = low.iter().map(|(_, _, f)| *f).min() else {
+        return;
+    };
+    let full = least == 0;
+    let places = low
+        .iter()
+        .map(|(what, path, free)| format!("{what} ({path}, {free} bytes free)"))
+        .collect::<Vec<_>>()
+        .join(" and ");
+    d.act(Issue {
+        code: if full { "disk-full" } else { "low-space" }.to_owned(),
+        headline: Some(
+            if full {
+                "a file system hallpass writes to is full"
+            } else {
+                "a file system hallpass writes to is almost full"
+            }
+            .to_owned(),
+        ),
+        lines: vec![format!(
+            "the file system of {places} {} room for a spend: a spend that cannot write the ledger is refused as ledger-append-failed, and one that cannot write the witness is recorded in the ledger but fails witness-not-updated (treat it as NOT permitted).",
+            if full { "has no" } else { "has little" }
+        )],
+        next: None,
+        step: format!(
+            "Free space on that file system (remove files you no longer need; keep the pass, its ledger and its witness), then run `hallpass doctor {}` again. A spend that failed witness-not-updated is caught up by the next spend once there is room.",
+            shown(file)
+        ),
+    });
 }
 
 /// A lock another process holds right now.
@@ -762,7 +833,18 @@ fn witness_issue(
         (Some(w), _) if reason.contains("run `chmod 600` on it") => {
             (argv(["chmod", "600", &shown(w)]), again)
         }
-        _ => (None, format!("Follow the advice in the message. {again}")),
+        (Some(w), _) if reason.contains("is a symbolic link; hallpass does not follow") => {
+            symlink_step(file, w).unwrap_or_else(|| {
+                (
+                    None,
+                    format!(
+                        "{} is a link that names no regular file, so there is no file to move into place. Restore the real witness there from a backup of the state directory; if there is none, move the link aside (keep it) and adopt the ledger. {again}",
+                        shown(w)
+                    ),
+                )
+            })
+        }
+        _ => (None, advice_step(&[reason.to_owned()], &again)),
     };
     Issue {
         code: "witness-unavailable".to_owned(),
@@ -833,7 +915,7 @@ fn error_issue(file: &Path, state: &StateDir, error: &Error) -> Issue {
             ..
         } => rehearsal_step(file, state, path),
         Error::Symlink { path } if is_ledger_of(path, file) => {
-            symlink_ledger_step(file, path).unwrap_or_else(|| (None, advice_step(&lines, &again)))
+            symlink_step(file, path).unwrap_or_else(|| (None, advice_step(&lines, &again)))
         }
         _ => (None, advice_step(&lines, &again)),
     };
@@ -867,10 +949,10 @@ fn is_ledger_of(path: &Path, file: &Path) -> bool {
     path.to_string_lossy() == format!("{}.ledger", file.display())
 }
 
-/// The step for a ledger that is a symbolic link: remove the link (the
+/// The step for a ledger or witness that is a symbolic link: remove the link (the
 /// file it names is kept), then move that file into its place with `mv -n`,
 /// which never replaces a file. None when the link names no regular file.
-fn symlink_ledger_step(file: &Path, ledger: &Path) -> Option<Step> {
+fn symlink_step(file: &Path, ledger: &Path) -> Option<Step> {
     let target = std::fs::read_link(ledger).ok()?;
     let real = ledger
         .parent()
@@ -882,7 +964,7 @@ fn symlink_ledger_step(file: &Path, ledger: &Path) -> Option<Step> {
     Some((
         argv(["rm", &shown(ledger)]),
         format!(
-            "This removes only the link. Then `mv -n {} {}` moves the file it named into place, so the ledger is a regular file. Then run `hallpass doctor {}` again.",
+            "This removes only the link. Then `mv -n {} {}` moves the file it named into place, so the file is a regular file. Then run `hallpass doctor {}` again.",
             shell_word(&shown(&real)),
             shell_word(&shown(ledger)),
             shown(file)
