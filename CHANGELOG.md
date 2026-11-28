@@ -442,8 +442,22 @@ Changes since commit d70c09f.
   here") and drop a dependent sentence with the one it depends on.
 - The reference caller's `pin` refuses older bytes after a later pin.
 
+- `archive` and `verify-approval --archive` write `DIGEST.entry` (first
+  entry time) beside the bytes. The audits order revisions by when their
+  bytes first entered the archive and can report
+  `superseded-revision-archived`.
+- `permits` and `capacity` refuse `ledger-clock-mix` (exit 1) as `spend`
+  does; `status` warns on such a ledger.
+- doctor's `next` changed for `ledger-foreign`, a symlinked ledger
+  (`rm LINK`, then `mv -n`) and a CRLF-converted ledger (`sed -i`);
+  CRLF ledgers are named as such. verify-checkpoint mismatch text is
+  reworded (JSON unchanged).
+
 ### Added
 
+- Audit gap `superseded-revision-archived` (`superseded_by`,
+  `superseded_at`); a warning for an ignored (unsigned or unverified)
+  revocation; `hallpass::CRLF_LINE`.
 - `hallpass::MOVED_ON_PURPOSE`; verify-checkpoint JSON `contradiction`.
 - Audit digest fields `later_revision`, `later_first_seq`, `revoked_by`,
   `revoked_at`.
@@ -952,3 +966,10 @@ Changes since commit d70c09f.
   showed; the README sample was the old long form (bn-1ad9).
 - A checkpoint whose totals contradicted its ledger verified `exact`;
   swapped FILE COUNTER arguments gave a misleading error (bn-2nj5).
+- Recording an old signature after a signed revocation turned the audit
+  `complete`; an archived but uninstalled signed narrowing was invisible;
+  an unsigned revocation was ignored silently (bn-3uhh).
+- `status`, `permits` and `capacity` looked healthy on a rehearsal ledger
+  that `spend` refused (bn-3q0k).
+- Default doctor hid its advice when Next named no command; a path `.`
+  split sentences; `ledger --counter` showed other counters (bn-aoj3).
