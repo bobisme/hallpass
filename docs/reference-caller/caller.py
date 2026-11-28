@@ -2,7 +2,7 @@
 """Reference caller: one journaled unit of work, gated by hallpass.
 
     caller.py pin     JOURNAL PASS ARCHIVE [--require-signature PRINCIPAL --allowed-signers FILE [--signature FILE]
-                      [--allow-pattern-principals]]
+                      [--allow-pattern-principals] [--accept-new-key FINGERPRINT]]
     caller.py run     JOURNAL PASS REF --to ADDR:PORT/PROTO[@NAME] --charge COUNTER=N
                       [--to ...] [--charge ...] [--duration S] [--outbox FILE] [--rehearsal]
     caller.py handoff JOURNAL PASS [--ref-prefix PREFIX] [--since SEQ] [--all]
@@ -289,6 +289,24 @@ def signed_digest(a):
     return verified["digest"], verified.get("key")
 
 
+def key_changes(records, pass_id):
+    """Every change of signing key between consecutive signed pins of this pass.
+
+    A change is `acked` only by a `key_ack` record written after its pin, for
+    the new key. Re-pinning never clears one: only `pin --accept-new-key` does."""
+    changes, previous = [], None
+    for at, r in enumerate(records):
+        if r.get("event") == "pin" and is_pass(r, pass_id) and r.get("signed_by") and r.get("signing_key"):
+            if previous is not None and previous["signing_key"] != r["signing_key"]:
+                changes.append({"at": at, "from": previous, "to": r})
+            previous = r
+    acks = [(at, r.get("fingerprint")) for at, r in enumerate(records)
+            if r.get("event") == "key_ack" and is_pass(r, pass_id)]
+    for c in changes:
+        c["acked"] = any(at > c["at"] and fpr == c["to"]["signing_key"] for at, fpr in acks)
+    return changes
+
+
 def pin(a):
     """Archive the reviewed bytes and pin their digest for the units that follow.
 
@@ -299,6 +317,8 @@ def pin(a):
         fail("--allowed-signers and --signature are used only with --require-signature PRINCIPAL")
     if a.allow_pattern_principals and a.require_signature is None:
         fail("--allow-pattern-principals is used only with --require-signature PRINCIPAL")
+    if a.accept_new_key is not None and a.require_signature is None:
+        fail("--accept-new-key is used only with --require-signature PRINCIPAL")
     signed, signing_key = signed_digest(a) if a.require_signature is not None else (None, None)
     code, out = hallpass("archive", "--", a.pass_file, a.archive)
     archived = decode(out)
@@ -319,10 +339,37 @@ def pin(a):
              f"Restore the last pinned bytes, or have the owner sign a new revision (with a new reference, "
              f"for example) and pin that")
     extra = {"signed_by": a.require_signature, "signing_key": signing_key} if signed is not None else {}
-    append(a.journal, event="pin", **{"pass": pass_key(a.pass_file)}, pass_id=current["pass_id"], digest=current["digest"],
-           **extra)
+    # A change of signing key since the last signed pin: warn and journal it. Judge
+    # it before anything is written, so a refused --accept-new-key leaves no pin.
+    history = read_journal(a.journal)
+    before = [r for r in history if r.get("event") == "pin" and is_pass(r, current["pass_id"])
+              and r.get("signed_by") and r.get("signing_key")]
+    changed = signed is not None and before and before[-1]["signing_key"] != signing_key
+    if a.accept_new_key is not None:
+        open_keys = {c["to"]["signing_key"] for c in key_changes(history, current["pass_id"]) if not c["acked"]}
+        if changed:
+            open_keys.add(signing_key)
+        if a.accept_new_key not in open_keys:
+            named = ", ".join(sorted(open_keys)) or "none"
+            fail(f"--accept-new-key {a.accept_new_key} names no signing key change that is waiting for "
+                 f"acknowledgement (waiting: {named}). Nothing was pinned. Use a fingerprint that "
+                 f"`handoff` or `pin` printed, as `--accept-new-key FINGERPRINT`")
+    pass_record = {"pass": pass_key(a.pass_file), "pass_id": current["pass_id"]}
+    append(a.journal, event="pin", **pass_record, digest=current["digest"], **extra)
     how = f" signed by {a.require_signature}" if signed is not None else ""
     print(f"pinned {current['pass_id']} {current['digest']}{how}")
+    if changed:
+        append(a.journal, event="key_changed", **pass_record, digest=current["digest"],
+               signed_by=a.require_signature, signing_key=signing_key,
+               previous_digest=before[-1]["digest"], previous_key=before[-1]["signing_key"])
+        print(f"caller: warning: {a.require_signature!r} signed {current['digest']} with key {signing_key}, but "
+              f"the signed pin before it ({before[-1]['digest']}) used key {before[-1]['signing_key']}. "
+              f"`handoff` flags this until it is acknowledged. Ask {a.require_signature!r} whether the new "
+              f"key is theirs, then acknowledge it with `pin --accept-new-key {signing_key}`.", file=sys.stderr)
+    if a.accept_new_key is not None:
+        append(a.journal, event="key_ack", **pass_record, digest=current["digest"],
+               signed_by=a.require_signature, fingerprint=a.accept_new_key)
+        print(f"acknowledged signing key {a.accept_new_key} for {a.require_signature!r}")
     return 0
 
 
@@ -563,14 +610,26 @@ def handoff(a):
                   f"({pins[-1]['digest']}). The ceilings below come from the file on disk, not from "
                   f"the pinned revision; review and pin it again, or restore the pinned bytes.")
         last = pins[-1]
-        before = [r for r in pins[:-1] if r.get("signed_by") and r.get("signing_key")]
-        if last.get("signed_by") and last.get("signing_key") and before \
-                and before[-1]["signing_key"] != last["signing_key"]:
+        by_digest = {}
+        for ref, rs in mine.items():
+            by_digest.setdefault(intent_record(rs)["digest"], []).append(ref)
+        for_pass = [(at, r) for at, r in enumerate(records) if r["event"] == "pin" and is_pass(r, ledger["pass_id"])]
+        changes = key_changes(records, ledger["pass_id"])
+        for n, c in enumerate(changes):
+            if c["acked"]:
+                continue
+            end = changes[n + 1]["at"] if n + 1 < len(changes) else len(records)
+            later = [r["digest"] for at, r in for_pass if c["at"] <= at < end]
+            old_units = ", ".join(by_digest.get(c["from"]["digest"], [])) or "none"
+            new_units = ", ".join(ref for d in dict.fromkeys(later) for ref in by_digest.get(d, [])) or "none"
             attention += 1
-            print(f"ATTENTION: the last pin ({last['digest']}) was signed with key {last['signing_key']}, but the "
-                  f"pin before it ({before[-1]['digest']}) was signed with key {before[-1]['signing_key']}. Both "
-                  f"are for {last['signed_by']!r}, so the signing key changed. Ask {last['signed_by']!r} whether "
-                  f"the new key is theirs; if not, stop work and restore the bytes they signed.")
+            print(f"ATTENTION: the signing key changed for {c['to']['signed_by']!r}: pin {c['from']['digest']} was "
+                  f"signed with key {c['from']['signing_key']} (units run under it: {old_units}), then pin "
+                  f"{c['to']['digest']} with key {c['to']['signing_key']} (units run under pins signed with the "
+                  f"new key: {new_units}). Ask {c['to']['signed_by']!r} whether the new key is theirs. If it is, "
+                  f"record that with `pin --require-signature {c['to']['signed_by']} ... --accept-new-key "
+                  f"{c['to']['signing_key']}`; pinning again does not clear this. If not, stop work and restore "
+                  f"the bytes they signed.")
         signed = [r for r in pins[:-1] if r.get("signed_by")]
         if not pins[-1].get("signed_by") and signed:
             attention += 1
@@ -699,6 +758,9 @@ def main():
     pin_command.add_argument("--allow-pattern-principals", action="store_true",
                              help="accept a key that the signers file trusts for the principal only on a pattern line "
                                   "(with --require-signature)")
+    pin_command.add_argument("--accept-new-key", default=None, metavar="FINGERPRINT",
+                             help="with --require-signature: acknowledge that the owner's signing key changed to "
+                                  "this one (the fingerprint `handoff` or `pin` printed)")
     handoff_command.add_argument("--ref-prefix", default=None, metavar="PREFIX",
                                  help="references this caller owns: a debit with it and no journal record needs attention")
     handoff_command.add_argument("--since", type=int, default=0, metavar="SEQ",

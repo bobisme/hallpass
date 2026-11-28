@@ -18,7 +18,7 @@ authority for what the caller did. Neither one can stand in for the other.
 
 ```text
 caller.py pin     JOURNAL PASS ARCHIVE [--require-signature PRINCIPAL --allowed-signers FILE [--signature FILE]
-                      [--allow-pattern-principals]]
+                      [--allow-pattern-principals] [--accept-new-key FINGERPRINT]]
 caller.py run     JOURNAL PASS REF --to ADDR:PORT/PROTO[@NAME] --charge COUNTER=N
                   [--to ...] [--charge ...] [--duration S] [--outbox FILE] [--rehearsal]
 caller.py handoff JOURNAL PASS [--ref-prefix PREFIX] [--since SEQ] [--all]
@@ -143,10 +143,35 @@ does not forbid the plain pin; `handoff` makes it visible. Have the signer
 sign the pass, then run `pin --require-signature` again, or restore the signed
 bytes. A journal that was never signed is not flagged.
 
-`handoff` also compares the `signing_key` of the last signed pin with that of
-the signed pin before it. If the key changed, it prints an `ATTENTION` line
-naming both keys and exits 2: the same principal signed, but with another key.
-Ask the principal whether the new key is theirs. Pins written before
+### A change of signing key
+
+The same principal can sign with more than one key, for example when the
+signers file lists a second key for the owner. `pin --require-signature`
+journals each signed pin's `signing_key`, and compares it with the signed pin
+before it. If it differs:
+
+- `pin` still pins, prints a `warning` on stderr naming both keys, and journals
+  a `key_changed` record;
+- `handoff` prints an `ATTENTION` line for every such change in the pass's
+  history that has not been acknowledged, not only the latest. Each line names
+  both pins (digests), both keys, and the units run under the old pin and under
+  the pins signed with the new key. It exits 2. More pins with the new key do
+  not hide it, and neither does pinning the same bytes again.
+
+Ask the principal whether the new key is theirs. If it is, acknowledge it with
+the key's fingerprint, as `handoff` and `pin` print it:
+
+```text
+caller.py pin JOURNAL PASS ARCHIVE --require-signature PRINCIPAL \
+    --allowed-signers FILE --accept-new-key SHA256:...
+```
+
+This pins as usual (the pass must be signed and verified), then journals a
+`key_ack` record. The fingerprint must be the new key of a change that is
+waiting; otherwise nothing is pinned and the command stops. An
+acknowledgement clears the changes to that key made before it. A later change,
+including a change back to the old key, is flagged again. If the key is not
+theirs, stop work and restore the bytes they signed. Pins written before
 `signing_key` existed are not compared.
 
 | Journal | Ledger | Verdict |
