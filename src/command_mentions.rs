@@ -324,3 +324,73 @@ fn every_command_hallpass_names_parses() {
     assert!(checked > 100, "only {checked} commands found");
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
+
+/// The command a help line shows: an indented line that is a command, or a
+/// `Next:` line whose step ends with one, joined across `\` line ends and
+/// without a closing parenthesis of prose.
+fn help_commands(text: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut lines = text.lines();
+    while let Some(line) = lines.next() {
+        let trimmed = line.trim_start();
+        let step = trimmed
+            .split_once(". ")
+            .filter(|(n, _)| n.chars().all(|c| c.is_ascii_digit()))
+            .map_or(trimmed, |(_, rest)| rest);
+        let indented = line.starts_with("  ") && !line.contains("[OPTIONS]");
+        let command = match line.strip_prefix("Next: ") {
+            Some(next) => next.find("hallpass ").map(|at| &next[at..]),
+            None if !indented => None,
+            None if step.starts_with("hallpass ") => Some(step),
+            None => step.find(": hallpass ").map(|at| &step[at + 2..]),
+        };
+        let Some(command) = command else { continue };
+        let mut command = command.to_owned();
+        while let Some(head) = command.strip_suffix('\\') {
+            command = format!("{head} {}", lines.next().unwrap_or_default().trim());
+        }
+        let command = command.split("   (").next().unwrap_or_default().trim();
+        out.push(command.trim_end_matches('.').to_owned());
+    }
+    out
+}
+
+#[test]
+fn every_command_in_help_and_topics_parses() {
+    fn walk(command: &mut clap::Command, path: &str, pages: &mut Vec<(String, String)>) {
+        pages.push((path.to_owned(), command.render_long_help().to_string()));
+        for sub in command.get_subcommands_mut() {
+            let name = format!("{path} {}", sub.get_name());
+            walk(sub, &name, pages);
+        }
+    }
+    let mut root = cli_help::definition_with(true);
+    root.build();
+    let mut pages: Vec<(String, String)> = super::cli_topics::TOPICS
+        .iter()
+        .map(|t| (format!("topic {}", t.name), t.body.to_owned()))
+        .collect();
+    walk(&mut root, "hallpass", &mut pages);
+    let mut checked = 0;
+    let mut failures = Vec::new();
+    for (page, text) in pages {
+        for span in help_commands(&text) {
+            let words = words(&span);
+            let end = words
+                .iter()
+                .position(|w| ["|", ">", "2>", "&&", ";"].contains(&w.as_str()))
+                .unwrap_or(words.len());
+            let argv = filled(&words[..end]);
+            let runnable = argv.iter().any(|w| w == "--pass" || w == "--archive");
+            checked += 1;
+            if let Some(why) = problem(&argv, runnable) {
+                failures.push(format!(
+                    "{page}: `{span}`: {}",
+                    why.lines().next().unwrap_or_default()
+                ));
+            }
+        }
+    }
+    assert!(checked > 60, "only {checked} commands found");
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}

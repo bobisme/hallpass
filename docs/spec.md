@@ -1,5 +1,9 @@
 # hallpass specification
 
+> **Implementer reference.** You do not need this page to use hallpass:
+> run `hallpass help`. It is for people who work on hallpass itself or
+> build on its library.
+
 This page describes what hallpass does at the current commit. Anything not
 yet built is marked **planned**. The exact file format is in
 [PASS-FORMAT.md](PASS-FORMAT.md); the reasons behind the decisions are in
@@ -1554,7 +1558,7 @@ one-line messages. Callers read the JSON, not this text.
 
 | Command | Exit 0 | Exit 2 | Exit 1 |
 |---|---|---|---|
-| `help` | the command directory, or one command's page | never | unknown topic |
+| `help` | the command directory, one command's page, or a concept topic | never | unknown topic |
 | `version` | the version | never | bad arguments |
 | `init` | template written (mode 0600; it does not validate until filled in) | never | file exists, write failed |
 | `check` | the pass validates (warnings can still be present) | never | any problem |
@@ -1715,9 +1719,11 @@ and `advice` (objects with `level`, `type` and `message`, and `argv` for a
 suggested help command). Both arrays can be empty. Commands that report a
 pass path use `file`. A `refusal` is `{code, message}` or null.
 
-- **help** includes `topic` (null for root), `description`, `commands`
-  (list of `{name, description}`), `usage`, `arguments`, `examples`,
-  `workflow` and `exit_codes`. Argument metadata describes unconditional
+- **help** includes `topic` (null for root), `kind` (`command`),
+  `description`, `commands` (list of `{name, description}`), `topics` (at
+  the root), `usage`, `arguments`, `examples`, `steps`, `next`, `workflow`
+  (the steps and every detail), `see_also` and `exit_codes`. A concept topic
+  (`hallpass help witness`) has `kind` `topic` and its `text`. Argument metadata describes unconditional
   requirements. Consult the usage forms for conditional ones.
 - **version** returns the package version in `version`.
 

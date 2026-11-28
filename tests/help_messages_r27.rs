@@ -175,7 +175,8 @@ fn a_bad_expected_code_with_no_near_match_gives_no_suggestion() {
 #[test]
 fn test_pass_help_lists_the_decision_codes() {
     let dir = tempfile::tempdir().expect("dir");
-    let (code, help) = text(dir.path(), &["help", "pass", "test"]);
+    // The full list is in the details, under --verbose.
+    let (code, help) = text(dir.path(), &["--verbose", "help", "pass", "test"]);
     assert_eq!(code, 0, "{help}");
     for name in CASE_CODES {
         assert!(help.contains(name), "missing {name}: {help}");

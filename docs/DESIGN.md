@@ -1,5 +1,9 @@
 # Design decisions
 
+> **Implementer reference.** You do not need this page to use hallpass:
+> run `hallpass help`. It is for people who work on hallpass itself or
+> build on its library.
+
 hallpass is the protocol-neutral part of an earlier assessment toolbox's
 safety model: nothing is sent unless the owner approved it in writing, to
 literal addresses, inside a time window, under ceilings. That toolbox kept

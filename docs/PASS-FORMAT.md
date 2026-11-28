@@ -1,5 +1,9 @@
 # Pass format (format 1)
 
+> **Implementer reference.** You do not need this page to use hallpass:
+> run `hallpass help`. It is for people who work on hallpass itself or
+> build on its library.
+
 A pass is one TOML file, written by hand from the owner's written approval.
 `hallpass init FILE` writes a commented template. `hallpass check --pass FILE`
 reports every problem at once, each with its field path and what to do.

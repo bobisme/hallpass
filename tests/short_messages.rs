@@ -1,8 +1,8 @@
 //! Short text messages (bn-u8fo): without `--verbose`, an error, a spend
 //! refusal and doctor's report are a headline, `Next:`, at most three
 //! bullets and a pointer to the full text; `--verbose` prints them in full,
-//! and JSON always has the full text. Help lists the agent workflow as
-//! numbered steps.
+//! and JSON always has the full text. Help lists at most five numbered
+//! steps, and the details with `--verbose`.
 
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
@@ -159,7 +159,7 @@ fn a_missing_ledger_is_short_and_full_with_verbose() {
         full.contains("hallpass will not count from zero."),
         "{full}"
     );
-    assert!(!full.contains("More: "), "{full}");
+    assert!(!full.contains("More: `hallpass --verbose"), "{full}");
     let reply = case.json(&["spend", "--pass", "p.toml", "calls", "--to", TO]);
     let verbose = case.json(&[
         "--verbose",
@@ -193,14 +193,17 @@ fn doctor_shows_details_and_findings_only_with_verbose() {
     assert!(!short.contains("Also:"), "{short}");
     assert!(short.len() <= SHORT, "{short}");
     assert!(
-        short.ends_with("More: `hallpass --verbose doctor --pass p.toml`.\n"),
+        short.ends_with(
+            "More: `hallpass --verbose doctor --pass p.toml`; `hallpass help witness`.\n"
+        ),
         "{short}"
     );
 
     let (code, full) = case.run(&["--verbose", "doctor", "--pass", "p.toml"]);
     assert_eq!(code, Some(2), "{full}");
     assert!(full.contains("\nDetails:\n"), "{full}");
-    assert!(!full.contains("More: "), "{full}");
+    // The full text names only the topic.
+    assert!(full.ends_with("More: `hallpass help witness`.\n"), "{full}");
     // The details never repeat a sentence of the advice under `Next:`.
     let details = &full[full.find("Details:").expect("details")..];
     assert!(!details.contains("First put the ledger back"), "{full}");
@@ -285,26 +288,30 @@ fn a_short_error_is_shown_whole() {
 }
 
 #[test]
-fn help_lists_the_agent_workflow_as_numbered_steps() {
+fn help_lists_at_most_five_steps_and_the_rest_with_verbose() {
     let case = Case::new();
     let (code, text) = case.run(&["help", "pass", "diff"]);
     assert_eq!(code, Some(0), "{text}");
-    let workflow: Vec<&str> = text
+    let steps: Vec<&str> = text
         .lines()
-        .skip_while(|l| *l != "Agent workflow")
+        .skip_while(|l| *l != "Steps")
         .skip(1)
         .take_while(|l| !l.is_empty())
         .collect();
-    assert!(workflow.len() > 5, "{text}");
-    for (n, line) in workflow.iter().enumerate() {
+    assert!((1..=5).contains(&steps.len()), "{text}");
+    for (n, line) in steps.iter().enumerate() {
         assert!(line.starts_with(&format!("  {}. ", n + 1)), "{line}");
     }
-    // JSON keeps the workflow as one paragraph with the same words.
+    assert!(!text.contains("Details"), "{text}");
+    let (_, full) = case.run(&["--verbose", "help", "pass", "diff"]);
+    assert!(full.contains("\nDetails\n"), "{full}");
+    // JSON keeps the steps and every detail as one paragraph.
     let page = case.json(&["help", "pass", "diff"]);
     let paragraph = page["workflow"].as_str().expect("workflow");
     assert!(!paragraph.contains('\n'));
-    for line in workflow {
+    for line in steps {
         let step = line.split_once(". ").expect("number").1;
         assert!(paragraph.contains(step), "{step}");
     }
+    assert!(paragraph.contains("more_counterexamples"), "{paragraph}");
 }

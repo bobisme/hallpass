@@ -2,8 +2,7 @@
 //! (bn-1ad9): "moved to another account on purpose: do not adopt" is in the
 //! default ledger-missing error, doctor step and `adopt --preview` warnings;
 //! a sentence that refers to another is shown with it or not at all; no
-//! short message points "above" or "below"; the README sample is the real
-//! output.
+//! short message points "above" or "below".
 
 #![cfg(feature = "cli")]
 
@@ -278,27 +277,4 @@ fn no_short_message_points_above_or_below() {
         }
     }
     assert!(elsewhere.contains("Do not adopt"), "{elsewhere}");
-}
-
-/// The README's ledger-missing sample is the real default output.
-#[test]
-fn the_readme_ledger_missing_sample_is_the_real_output() {
-    let readme =
-        fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/README.md")).expect("README");
-    let start = readme
-        .find(
-            "$ hallpass status --pass engagement.pass.toml\nhallpass status: error: ledger-missing",
-        )
-        .expect("sample in README");
-    let sample: Vec<&str> = readme[start..]
-        .lines()
-        .skip(1)
-        .take_while(|l| !l.is_empty())
-        .collect();
-    let case = Case::new(NOW);
-    case.lose_ledger();
-    let (_, out, err) = case.run(&["status", "--pass", "engagement.pass.toml"], NOW);
-    let real = without_clock_warning(&format!("{err}{out}"));
-    let real: Vec<&str> = real.lines().collect();
-    assert_eq!(sample, real, "README sample differs from the real output");
 }

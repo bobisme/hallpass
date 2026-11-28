@@ -10,6 +10,7 @@ mod cli_evidence;
 mod cli_help;
 mod cli_repair;
 mod cli_short;
+mod cli_topics;
 #[cfg(test)]
 mod command_mentions;
 mod readable;
@@ -72,7 +73,7 @@ enum Format {
 
 #[derive(Subcommand)]
 enum Command {
-    /// Discover commands, arguments, examples and the agent workflow.
+    /// Show the help of a command, or explain a topic such as `witness`.
     Help {
         /// Command to inspect, such as `spend` or `ledger adopt` (omit for the command directory).
         topic: Vec<String>,
@@ -126,16 +127,16 @@ enum Command {
     Spend {
         #[command(flatten)]
         unit: cli_debit::DebitUnit,
-        /// Maximum milliseconds to wait in total for both writer locks (with --dry-run, for the ledger lock) while another process holds them. Zero tries each lock once; without it, the spend waits as long as it takes.
+        /// Stop waiting for the locks after this many milliseconds. The limit is in total for both writer locks (with --dry-run, for the ledger lock) while another process holds them. Zero tries each lock once; without it, the spend waits as long as it takes.
         #[arg(long, value_name = "MILLISECONDS", value_parser = cli_debit::milliseconds)]
         lock_timeout_ms: Option<u64>,
         /// Retain this caller/run reference with the debit.
         #[arg(long, value_name = "TEXT")]
         caller_ref: Option<String>,
-        /// Refuse a caller reference already present in the local ledger, or whose absence is inconclusive.
+        /// Refuse a caller reference the ledger already holds. It also refuses one whose absence is inconclusive.
         #[arg(long, requires = "caller_ref")]
         require_new_ref: bool,
-        /// Retain the checked literal target, request name and matched destination label (the endpoint evidence that `audit receipts` replays).
+        /// Keep the checked target in the ledger, for `audit receipts`. It keeps the literal target, request name and matched destination label: the endpoint evidence that `audit receipts` replays.
         #[arg(long, requires = "to")]
         record_target: bool,
         /// Assess what would fit without recording anything or reserving budget.
@@ -561,7 +562,7 @@ struct DiffArgs {
 /// `--lock-timeout-ms` for a command that takes the ledger lock.
 #[derive(clap::Args)]
 struct LockArgs {
-    /// Maximum milliseconds to wait in total for the locks this command takes, while another process holds them. Zero tries each lock once; without it, the command waits as long as it takes.
+    /// Stop waiting for the locks after this many milliseconds. The limit is in total for the locks this command takes, while another process holds them. Zero tries each lock once; without it, the command waits as long as it takes.
     #[arg(long, value_name = "MILLISECONDS", value_parser = cli_debit::milliseconds)]
     lock_timeout_ms: Option<u64>,
 }
@@ -802,7 +803,7 @@ fn recording(command: &str, error: &Error) -> Option<&'static str> {
 
 /// Where the full text of a short error is. A command that can write is
 /// never run again for it: doctor, which only reads, explains the error.
-fn more_text(command: &str, file: Option<&Path>) -> String {
+fn more_how(command: &str, file: Option<&Path>) -> String {
     match file {
         Some(file)
             if matches!(
@@ -810,12 +811,12 @@ fn more_text(command: &str, file: Option<&Path>) -> String {
                 "spend" | "ledger adopt" | "ledger references" | "ledger repair"
             ) =>
         {
-            readable::more(&format!(
+            format!(
                 "`hallpass --verbose doctor --pass {}`",
                 cli_short::shell_word(&file.display().to_string())
-            ))
+            )
         }
-        _ => readable::more("add --verbose for the full text"),
+        _ => "add --verbose for the full text".to_owned(),
     }
 }
 
@@ -862,6 +863,21 @@ fn witnessed_resort(file: Option<&Path>, error: &Error) -> Option<hallpass::Last
         }
         _ => None,
     }
+}
+
+/// Ends a short error with where the rest is and the topic that explains
+/// it. When the next step or the rest is doctor's report, that report names
+/// the topic.
+fn end_error_text(
+    text: &mut String,
+    (command, file, error): (&str, Option<&Path>, &Error),
+    dropped: bool,
+    to_doctor: bool,
+) {
+    let how = (dropped && !to_doctor).then(|| more_how(command, file));
+    let to_doctor = to_doctor || how.as_deref().is_some_and(|h| h.contains(" doctor "));
+    let topic = (!to_doctor).then(|| error.code());
+    cli_topics::end_with_more(text, how.as_deref(), topic);
 }
 
 fn error_output(command: &str, file: Option<&Path>, error: &Error) -> Output {
@@ -953,9 +969,8 @@ fn error_output_with(
         }
         _ => "",
     });
-    if short.is_some_and(|s| s.dropped) && !to_doctor {
-        text.push_str(&more_text(command, file));
-    }
+    let dropped = short.is_some_and(|s| s.dropped);
+    end_error_text(&mut text, (command, file, error), dropped, to_doctor);
     Output {
         code: ERROR,
         json: json!({
@@ -1773,7 +1788,7 @@ fn permits(
                 &format!("REFUSED: {asked}: {}", sentence(&r.reason.message)),
                 "",
                 "  ",
-            )
+            ) + &cli_topics::more(None, Some(r.reason.code.as_str()))
         },
     );
     Output {
@@ -1871,8 +1886,9 @@ fn spend(args: &SpendArgs<'_>, clock: &Clock) -> Output {
             outcome.amount, outcome.counter
         ),
         (Some(r), _, _) => {
-            let (text, more) = refusal_text(&r.message, file);
-            text + &more
+            let (mut text, more) = refusal_text(&r.message, r.code.as_str(), file);
+            more.end(&mut text);
+            text
         }
         _ => "REFUSED: no decision.\n".to_owned(),
     };
@@ -1938,11 +1954,11 @@ fn debit_spend(
                 return error_output_with("spend", Some(file), &e, hint);
             }
         };
-    let mut more = String::new();
+    let mut more = None;
     let (result, code, mut text) = match (&outcome.refusal, outcome.seq) {
         (Some(r), _) => {
-            let (text, rest) = refusal_text(&r.message, file);
-            more = rest;
+            let (text, rest) = refusal_text(&r.message, r.code.as_str(), file);
+            more = Some(rest);
             ("refused", REFUSED, text)
         }
         (None, Some(seq)) => ("allowed", OK, format!("RECORDED: ledger entry {seq}\n")),
@@ -1965,7 +1981,9 @@ fn debit_spend(
     if let Some(receipt) = &outcome.receipt {
         let _ = writeln!(text, "  receipt {}", debit_receipt_text(receipt));
     }
-    text.push_str(&more);
+    if let Some(more) = &more {
+        more.end(&mut text);
+    }
     let json = cli_debit::SpendReply {
         result,
         file,
@@ -2983,12 +3001,15 @@ fn quoted(text: &str) -> String {
 /// A spend refusal as text: in full with --verbose, else its first
 /// sentence, a `Next:` command and at most three bullets; and, apart, the
 /// line that says where the rest is, for the end of the reply.
-fn refusal_text(message: &str, file: &Path) -> (String, String) {
+fn refusal_text(message: &str, code: &'static str, file: &Path) -> (String, cli_topics::Later) {
     let message = sentence(message);
     if readable::verbose() {
         return (
             readable::prose(&format!("REFUSED: {message}"), "", "  "),
-            String::new(),
+            cli_topics::Later {
+                how: None,
+                code: Some(code),
+            },
         );
     }
     let (first, next, short) = cli_short::refusal(&message);
@@ -2999,12 +3020,10 @@ fn refusal_text(message: &str, file: &Path) -> (String, String) {
     for line in &short.bullets {
         text.push_str(&readable::prose(line, "  - ", "    "));
     }
-    let more = if short.dropped {
-        more_text("spend", Some(file))
-    } else {
-        String::new()
-    };
-    (text, more)
+    // Doctor's report, when it holds the rest, names the topic.
+    let how = short.dropped.then(|| more_how("spend", Some(file)));
+    let code = how.is_none().then_some(code);
+    (text, cli_topics::Later { how, code })
 }
 
 fn sentence(message: &str) -> String {
@@ -4078,6 +4097,14 @@ fn add_warning(output: &mut Output, warning: &str) {
 
 fn main() -> ExitCode {
     let input = Invocation::read();
+    // `--help` is rendered while parsing: help is in full with --verbose.
+    readable::set_verbose(
+        input
+            .args
+            .iter()
+            .take_while(|arg| *arg != "--")
+            .any(|arg| arg == "--verbose"),
+    );
     let mut definition = cli_help::definition();
     let topic = input
         .topic

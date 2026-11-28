@@ -1602,7 +1602,7 @@ fn discover_every_command_from_machine_help() {
         );
         let human = String::from_utf8(run(&[name, "--help"], None).stdout).expect("text help");
         assert!(
-            human.contains("Examples") && human.contains("Agent workflow"),
+            human.contains("Example\n") && human.contains("Steps\n") && human.contains("Next: "),
             "{name}"
         );
         assert!(human.contains("--json"), "{name}");

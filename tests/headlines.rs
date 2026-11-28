@@ -213,7 +213,10 @@ fn a_rehearsal_ledger_under_the_real_clock_gets_a_short_headline() {
         Some(joined(&lines[2..]).as_str()),
         reply["error"]["message"].as_str()
     );
-    assert!(shown.ends_with("Nothing was permitted.\n"), "{shown}");
+    assert!(
+        shown.ends_with("Nothing was permitted.\nMore: `hallpass help rehearsal`.\n"),
+        "{shown}"
+    );
 }
 
 #[test]

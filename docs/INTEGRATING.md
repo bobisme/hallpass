@@ -1,5 +1,9 @@
 # Calling hallpass from another tool
 
+> **Implementer reference.** You do not need this page to use hallpass:
+> run `hallpass help`. It is for people who work on hallpass itself or
+> build on its library.
+
 This page is for the author of a tool that sends traffic and wants hallpass
 to decide whether it may. It covers the command line, the library, what a
 "yes" guarantees and what it does not. The rules themselves are in

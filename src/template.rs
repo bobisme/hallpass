@@ -10,7 +10,7 @@ use crate::error::Error;
 /// does not validate until it is filled in (it has no destination and
 /// empty names), so it can never be used by mistake.
 pub const TEMPLATE: &str = r#"# hallpass pass: the written permission slip for one authorized test.
-# Fill it in from the owner's WRITTEN approval only. See docs/PASS-FORMAT.md.
+# Fill it in from the owner's WRITTEN approval only. Run `hallpass help pass-file`.
 # Then run `hallpass check --pass FILE` until it reports no problems.
 #
 # Nothing here is approved yet: there are no destinations, so this pass

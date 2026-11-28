@@ -455,7 +455,7 @@ pub fn run_capacity(unit: &DebitUnit, clock: &Clock) -> Output {
                     &format!("REFUSED: {}", super::safe_message(&refusal.reason.message)),
                     "",
                     "  ",
-                ),
+                ) + &super::cli_topics::more(None, Some(refusal.reason.code.as_str())),
                 json,
             }
         }

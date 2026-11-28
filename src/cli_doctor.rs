@@ -1650,8 +1650,8 @@ fn next_lines(text: &mut String, next: Option<&[String]>, step: &str) -> bool {
     cut
 }
 
-/// The last line of a short report: the command that shows it in full,
-/// and the codes of the other findings it leaves out.
+/// Where the rest of a short report is: the command that shows it in
+/// full, and the codes of the other findings it leaves out.
 fn more_line(file: &Path, findings: &[Finding]) -> String {
     let how = format!(
         "`hallpass --verbose doctor --pass {}`",
@@ -1669,7 +1669,7 @@ fn more_line(file: &Path, findings: &[Finding]) -> String {
                 .join(", ")
         ),
     };
-    format!("More: {how}{what}.\n")
+    format!("{how}{what}")
 }
 
 /// The `Details:` lines of a problem, only with --verbose, without the
@@ -1760,16 +1760,19 @@ fn render(file: &Path, d: Diagnosis) -> Output {
         text.push_str("Next: nothing to do.\n");
         (head, message, None, "Nothing to do.".to_owned())
     };
-    if !readable::verbose() {
-        if cut || !findings.is_empty() {
-            text.push_str(&more_line(file, &findings));
+    let code = issue.as_ref().map(|i| i.code.as_str());
+    if readable::verbose() {
+        if !findings.is_empty() {
+            text.push_str("Also:\n");
+            for f in &findings {
+                let line = format!("{}: {}", f.code, safe_message(&f.message));
+                text.push_str(&readable::prose(&line, "  - ", "    "));
+            }
         }
-    } else if !findings.is_empty() {
-        text.push_str("Also:\n");
-        for f in &findings {
-            let line = format!("{}: {}", f.code, safe_message(&f.message));
-            text.push_str(&readable::prose(&line, "  - ", "    "));
-        }
+        text.push_str(&super::cli_topics::more(None, code));
+    } else {
+        let how = (cut || !findings.is_empty()).then(|| more_line(file, &findings));
+        super::cli_topics::end_with_more(&mut text, how.as_deref(), code);
     }
     let findings: Vec<Value> = findings
         .iter()

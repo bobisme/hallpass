@@ -1,5 +1,9 @@
 # Reference caller
 
+> **Implementer reference.** You do not need this page to use hallpass:
+> run `hallpass help`. It is for people who work on hallpass itself or
+> build on its library.
+
 [`caller.py`](caller.py) performs one unit of work at a time under a pass.
 It journals what it intends and what it did, asks hallpass for a debit, and
 calls the unit's callback only after a verified debit. Copy it and replace

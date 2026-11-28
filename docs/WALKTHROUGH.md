@@ -1,5 +1,9 @@
 # A first shift, from written approval to handoff
 
+> **Implementer reference.** You do not need this page to use hallpass:
+> run `hallpass help`. It is for people who work on hallpass itself or
+> build on its library.
+
 > **Build note.** This page, as written, needs a debug build (`cargo build`,
 > or a release build with `--features test-clock`). It pins the date with
 > `HALLPASS_UNSAFE_TEST_CLOCK` and passes `--rehearsal` to the reference

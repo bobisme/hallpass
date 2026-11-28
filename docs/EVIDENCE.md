@@ -1,5 +1,9 @@
 # Reading accounting evidence
 
+> **Implementer reference.** You do not need this page to use hallpass:
+> run `hallpass help`. It is for people who work on hallpass itself or
+> build on its library.
+
 Before any recovery below, run `hallpass doctor --pass PASS`. It reads only (its one write is a temporary
 file it creates and removes at once, to learn whether a spend can write). It
 says whether anything blocks a spend, names the one next command (for
