@@ -139,6 +139,7 @@ pub fn permits_with_clock_in(
     }
     let loaded = load(path)?;
     let mut view = read_summary(&loaded, state)?;
+    view.check_clock_kind()?;
     view.warnings.extend(state.observe_pass_file(&loaded));
     view.warnings
         .extend(crate::files::future_mtime_warning(path));

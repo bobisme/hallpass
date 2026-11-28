@@ -90,6 +90,7 @@ pub fn capacity_with_clock_in(
         crate::files::with_requested_wait(policy.lock_timeout, policy.on_lock_wait, || {
             preview_snapshot(path, state)
         })?;
+    view.check_clock_kind()?;
     let now = clock();
     check_clock(now)?;
     warn_clock_rollback(now, view.rollback_latest(), &mut view.warnings);

@@ -521,6 +521,8 @@ edit it. It is JSON Lines:
   in the hash chain. A line without it was written at the real time. A
   ledger holds one kind of line: hallpass refuses to add a test-clock line
   to a ledger with real-clock lines, and the reverse (`ledger-clock-mix`).
+  `spend --dry-run`, `permits` and `capacity` refuse it the same way;
+  `status` warns and names `hallpass doctor`.
   Audits report each test-clock line as `test-clock-entry`, so they never
   call such a ledger `complete`. A hallpass from before the marker fails
   closed (`ledger-corrupt`) on a marked line. See "Test-clock lines" in

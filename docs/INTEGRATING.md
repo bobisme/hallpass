@@ -285,6 +285,9 @@ what a real disk gives. All the numbers, with the setup, are in
   (`ledger-clock-mix`), and audits never call a marked ledger `complete`.
   A Rust caller that passes its own clock marks its lines with
   `hallpass::with_test_clock`.
+  `spend --dry-run`, `permits` and `capacity` refuse a mixed ledger the
+  same way, so a preflight never says yes where a spend would say no.
+  `status` still exits 0, but warns and names `hallpass doctor PASS`.
   A rehearsal run by mistake on the live pass is not lost work: move the
   rehearsal ledger aside (`mv -n PASS.ledger PASS.ledger.rehearsal`), then
   `hallpass adopt PASS --preview --drop-rehearsal PASS.ledger.rehearsal`.

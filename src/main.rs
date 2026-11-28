@@ -1383,6 +1383,13 @@ fn status_overlaps(
     }
 }
 
+/// The clock-rollback warning and the clock-mix warning, if any.
+fn clock_warnings(view: &hallpass::LedgerView, file: &Path, now: OffsetDateTime) -> Vec<String> {
+    let mut warnings: Vec<String> = view.clock_warning(now).into_iter().collect();
+    warnings.extend(view.clock_mix_warning(file));
+    warnings
+}
+
 fn status_with_clock(
     file: &Path,
     clock: &Clock,
@@ -1400,7 +1407,7 @@ fn status_with_clock(
     view.warnings.extend(state_dir.observe_pass_file(&loaded));
     view.warnings.extend(hallpass::future_mtime_warning(file));
     let now = sample();
-    view.warnings.extend(view.clock_warning(now));
+    view.warnings.extend(clock_warnings(&view, file, now));
     let tally = &view.tally;
     let pass = &loaded.pass;
     let state = pass.window_at(now);

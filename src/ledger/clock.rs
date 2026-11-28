@@ -73,6 +73,26 @@ impl LedgerView {
         check_view(self)
     }
 
+    /// A status warning when a spend on this thread would be refused as
+    /// [`Error::LedgerClockMix`], naming the next step; `pass` is the pass
+    /// file, for the `doctor` command. `None` when the clock kinds agree.
+    #[must_use]
+    pub fn clock_mix_warning(&self, pass: &Path) -> Option<String> {
+        let Err(Error::LedgerClockMix { seq, rehearsal, .. }) = self.check_clock_kind() else {
+            return None;
+        };
+        let pass = crate::witness::quote_path(pass);
+        Some(if rehearsal {
+            format!(
+                "the ledger holds rehearsal (test-clock) entries from entry {seq}, and this command uses the real clock, so spend, permits and capacity refuse with ledger-clock-mix. Run `hallpass doctor {pass}`, which names the safe step."
+            )
+        } else {
+            format!(
+                "the ledger holds live entries from entry {seq}, and this command runs under a test clock, so spend, permits and capacity refuse with ledger-clock-mix. Unset HALLPASS_UNSAFE_TEST_CLOCK, or run `hallpass doctor {pass}`."
+            )
+        })
+    }
+
     /// The latest time recorded in the ledger, for the clock-rollback
     /// warning: `None` when the ledger holds only test-clock lines and this
     /// thread uses the real clock, since a rehearsal's times say nothing about
