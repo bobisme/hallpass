@@ -3520,12 +3520,14 @@ fn emit(mut output: Output, format: Format) -> ExitCode {
                 .filter(|_| !short_warnings)
             {
                 let w = safe_message(w.as_str().unwrap_or_default());
-                // An evidence report already prints its warnings in its own text.
-                if output
-                    .text
-                    .lines()
-                    .any(|l| l.strip_prefix("Warning: ") == Some(w.as_str()))
-                {
+                // A reply that already prints a warning in its own text
+                // (an evidence report, or diff's name-restriction overlaps)
+                // does not print it again on stderr.
+                if output.text.lines().any(|l| {
+                    l.strip_prefix("Warning: ")
+                        .or_else(|| l.strip_prefix("WARNING: "))
+                        == Some(w.as_str())
+                }) {
                     continue;
                 }
                 stderr_text(&readable::prose(&w, "hallpass: warning: ", "  "));

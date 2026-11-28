@@ -494,7 +494,7 @@ fn found_again(case: &Case, pass: &str, ledger: &Value) {
         assert_eq!(code, 0, "{class}: {out}{err}");
         assert!(
             out.starts_with(&format!(
-                "Receipt found for {}. 1 matches.",
+                "Receipt found for {}. 1 match.",
                 shown_reference(*c)
             )),
             "{class}: {out}"

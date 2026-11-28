@@ -200,12 +200,12 @@ fn spend_ledger_and_receipt_text_show_one_rendering_of_a_reference() {
         let (code, receipt) = case.text(&["receipt", &pass, "--caller-ref", reference]);
         assert_eq!(code, 0, "{receipt}");
         assert!(
-            receipt.starts_with(&format!("Receipt found for {shown}. 1 matches.")),
+            receipt.starts_with(&format!("Receipt found for {shown}. 1 match.")),
             "{reference}: {receipt}"
         );
         let (value, rest) = quoted_after(&receipt, "Receipt found for ");
         assert_eq!(value, reference);
-        assert!(rest.starts_with(". 1 matches."), "{rest}");
+        assert!(rest.starts_with(". 1 match."), "{rest}");
     }
     // The crafted target appears only inside the quoted reference.
     let (_, ledger) = case.text(&["ledger", &pass]);
@@ -566,7 +566,7 @@ fn a_ledger_written_earlier_with_format_characters_still_reads_and_shows_them() 
     );
     assert_eq!(code, 0, "{out}{err}");
     assert!(
-        out.starts_with(r#"Receipt found for "ref\u{200b}1\u{e0065} ". 1 matches."#),
+        out.starts_with(r#"Receipt found for "ref\u{200b}1\u{e0065} ". 1 match."#),
         "{out}"
     );
     // A reconcile manifest can name it too.

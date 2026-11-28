@@ -363,7 +363,7 @@ impl Why {
     const fn advice(self) -> &'static str {
         match self {
             Self::Namespace => {
-                "the signature was made for a different namespace; sign again with `ssh-keygen -Y sign -n hallpass-approval-v1`"
+                "the signature was made for a different namespace, not hallpass-approval-v1, so it does not approve a pass; the owner signs the pass again with `ssh-keygen -Y sign -n hallpass-approval-v1 -f KEY PASS` (KEY is the owner's private key, PASS the pass file) and verifies the new PASS.sig"
             }
             Self::Tampered => {
                 "the signature does not match these exact bytes: the pass file was changed after signing, or another file was signed; sign the exact file again, or restore the signed bytes"

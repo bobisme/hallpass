@@ -25,8 +25,13 @@ pub fn receipt(file: &Path, reference: &str) -> Output {
         Ok(report) => report,
         Err(e) => return error_output("receipt", Some(file), &e),
     };
+    let noun = if report.match_count == 1 {
+        "match"
+    } else {
+        "matches"
+    };
     let mut text = format!(
-        "Receipt {} for {}. {} matches. Witness {}. Adoptions {}.\n",
+        "Receipt {} for {}. {} {noun}. Witness {}. Adoptions {}.\n",
         report.result,
         quoted(reference),
         report.match_count,
@@ -46,16 +51,7 @@ pub fn receipt(file: &Path, reference: &str) -> Output {
         );
     }
     for row in &report.matches {
-        let _ = writeln!(
-            text,
-            "  #{} {} {}  charges={} targets={}{}",
-            row.seq,
-            text_time(&row.time),
-            row.digest,
-            json!(row.charges),
-            json!(row.targets),
-            if row.test_clock { "  TEST CLOCK" } else { "" }
-        );
+        let _ = writeln!(text, "{}", receipt_row_text(row));
     }
     if report.truncated {
         text.push_str("  Additional matches omitted.\n");
@@ -71,6 +67,46 @@ pub fn receipt(file: &Path, reference: &str) -> Output {
         json!(report),
         text,
     )
+}
+
+/// One line per debit, in the columns of `ledger`: sequence, time, digest,
+/// the charges as `counter amount`, and the retained targets.
+fn receipt_row_text(row: &evidence::FoundReceipt) -> String {
+    let charges = row
+        .charges
+        .iter()
+        .map(|charge| format!("{} {}", safe(&charge.counter), charge.amount))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let targets = row
+        .targets
+        .iter()
+        .map(recorded_target_text)
+        .collect::<Vec<_>>()
+        .join("; ");
+    let to = if targets.is_empty() {
+        String::new()
+    } else {
+        format!("  to {targets}")
+    };
+    let rehearsal = if row.test_clock { "  TEST CLOCK" } else { "" };
+    format!(
+        "  {:>5}  {:<20}  {}  {charges}{to}{rehearsal}",
+        row.seq,
+        text_time(&row.time),
+        row.digest,
+    )
+}
+
+/// A retained target as `ADDR:PORT/PROTO`, with the request name and the
+/// pass label that matched, each quoted when present.
+fn recorded_target_text(target: &hallpass::RecordedTarget) -> String {
+    let mut text = safe(&target.target).into_owned();
+    if let Some(name) = &target.name {
+        let _ = write!(text, " as {}", quoted(name));
+    }
+    let _ = write!(text, " (label {})", quoted(&target.label));
+    text
 }
 
 /// Text shows times to the whole second, as `ledger` does; JSON keeps the

@@ -368,8 +368,8 @@ hallpass audit-receipts engagement.pass.toml approval-archive || echo "exit $?"
 ```
 
 ```text
-Receipt found for "shift-1/unit-3". 1 matches. Witness matches. Adoptions 0.
-  #2 2026-11-20T09:00:00Z sha256:27c3a869c61aab46b652d0b378fb969c1834c23e6d4798947ec1941ef64a3bdb  charges=[{"counter":"requests","n":1},{"counter":"bytes","n":24}] targets=[{"label":"web","name":"app.example.org","target":"192.0.2.10:443/tcp"}]  TEST CLOCK
+Receipt found for "shift-1/unit-3". 1 match. Witness matches. Adoptions 0.
+      2  2026-11-20T09:00:00Z  sha256:27c3a869c61aab46b652d0b378fb969c1834c23e6d4798947ec1941ef64a3bdb  requests 1, bytes 24  to 192.0.2.10:443/tcp as "app.example.org" (label "web")  TEST CLOCK
 Receipt audit incomplete. Witness matches.
 corroborated 2
   #1 target 1 at 2026-11-20T09:00:00Z 192.0.2.10:443/tcp name app.example.org: recorded label web matches the archived revision, which no verified signature approved

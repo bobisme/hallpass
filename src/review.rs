@@ -1037,23 +1037,70 @@ struct ReviewCase {
     duration: u32,
 }
 
+/// The codes a case's `expected` may name: `allowed`, or the stable refusal
+/// code a decision gives.
+pub const CASE_CODES: &[&str] = &[
+    "allowed",
+    "not-yet-valid",
+    "expired",
+    "revoked",
+    "window-too-short",
+    "embedded-ipv4",
+    "network-or-broadcast",
+    "address-not-listed",
+    "port-not-listed",
+    "name-required",
+    "name-not-listed",
+    "unknown-counter",
+    "ceiling-reached",
+    "pass-changed",
+];
+
+/// Edit distance between two strings, counted in characters.
+fn edit_distance(a: &str, b: &str) -> usize {
+    let b: Vec<char> = b.chars().collect();
+    let mut row: Vec<usize> = (0..=b.len()).collect();
+    for (i, ca) in a.chars().enumerate() {
+        let mut diag = row[0];
+        row[0] = i + 1;
+        for (j, cb) in b.iter().enumerate() {
+            let above = row[j + 1];
+            let cost = usize::from(ca != *cb);
+            row[j + 1] = (diag + cost).min(above + 1).min(row[j] + 1);
+            diag = above;
+        }
+    }
+    row[b.len()]
+}
+
+/// The valid code nearest to `given`, when it is close enough to be a typo
+/// of it (at most two edits away).
+fn nearest_case_code(given: &str) -> Option<&'static str> {
+    CASE_CODES
+        .iter()
+        .map(|code| (edit_distance(&given.to_ascii_lowercase(), code), *code))
+        .min()
+        .filter(|(distance, _)| *distance <= 2)
+        .map(|(_, code)| code)
+}
+
+/// The message for an `expected` that is not a valid code: the value, the
+/// nearest valid code when there is one, and every valid code.
+fn bad_expected_message(given: &str) -> String {
+    let shown = crate::display_quoted(given);
+    let codes = CASE_CODES.join(", ");
+    nearest_case_code(given).map_or_else(
+        || format!("case.expected {shown} is not a stable decision code. Use one of: {codes}."),
+        |code| {
+            format!(
+                "case.expected {shown} is not a stable decision code; did you mean {}? Use one of: {codes}.",
+                crate::display_quoted(code)
+            )
+        },
+    )
+}
+
 fn parse_cases(text: &str) -> Result<Vec<ReviewCase>, String> {
-    const CODES: &[&str] = &[
-        "allowed",
-        "not-yet-valid",
-        "expired",
-        "revoked",
-        "window-too-short",
-        "embedded-ipv4",
-        "network-or-broadcast",
-        "address-not-listed",
-        "port-not-listed",
-        "name-required",
-        "name-not-listed",
-        "unknown-counter",
-        "ceiling-reached",
-        "pass-changed",
-    ];
     if text.len() > 256 * 1024 {
         return Err("case suite exceeds 256 KiB".into());
     }
@@ -1123,10 +1170,8 @@ fn parse_cases(text: &str) -> Result<Vec<ReviewCase>, String> {
             .get("expected")
             .and_then(Value::as_str)
             .ok_or("case.expected missing")?;
-        if !CODES.contains(&expected) {
-            return Err(format!(
-                "case.expected `{expected}` is not a stable decision code"
-            ));
+        if !CASE_CODES.contains(&expected) {
+            return Err(bad_expected_message(expected));
         }
         out.push(ReviewCase {
             id: id.to_owned(),
