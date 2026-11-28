@@ -903,3 +903,7 @@
 1795900746808343	hallpass-dev	itc:AQ		item.assign	bn-3pzp	{"action":"assign","agent":"hallpass-dev"}	blake3:ZCNv8FsyFBRUkNXWFWu3p7ngReX89ZpNciqSuML72UU
 1795900746829893	hallpass-dev	itc:AQ		item.move	bn-1oh4	{"state":"doing"}	blake3:qk7eehUUBQ4YAw3Ir6KjKs4qf_cUwA_L45ki7-LWKRY
 1795900746835934	hallpass-dev	itc:AQ		item.assign	bn-1oh4	{"action":"assign","agent":"hallpass-dev"}	blake3:MRugfu131_5-yc2HypOIMT183ucDsaZgj_yNOBiK15M
+1795902072556456	hallpass-dev	itc:AQ		item.move	bn-3hq5	{"state":"done"}	blake3:oirYoJddLONu4xGPcsnzHo9z6xbKeX_P7DSjQTpYbcI
+1795902072576437	hallpass-dev	itc:AQ		item.move	bn-r5m6	{"state":"done"}	blake3:5prRTH4QyV6Em8ZwPjAe0zlmLpGhTe7BgbF2mRlKScc
+1795902072592661	hallpass-dev	itc:AQ		item.move	bn-3pzp	{"state":"done"}	blake3:bV4i2kGuIX6ZGXLs5o3ftL58G4Z0bdTCc2t0cMa7KyU
+1795902072610561	hallpass-dev	itc:AQ		item.move	bn-1oh4	{"state":"done"}	blake3:lN-B7dB3ym8h67jJrJLKOEh4Ay4z0E5jx4M59nLvo8E

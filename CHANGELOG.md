@@ -496,8 +496,26 @@ Changes since commit d70c09f.
 - `adopt --preview` text prints at most three warning sentences and keeps
   the stop conditions (`--verbose` for all).
 
+- Every command that reads a pass and knows its state directory, doctor
+  included, records revisions and revocations; `revoked-earlier` compares
+  declared fields, so a restored old revision with only comments or
+  spacing changed is refused. Re-approval needs a declared change.
+- Lines under a revision that is not in the archive are no longer
+  `superseded-revision-archived` or `revision-order-ambiguous`.
+- A counted torn last line is recovered with `repair --drop-torn-tail
+  --counted` then adopt in place, which keeps the earlier receipts; doctor,
+  spend and compare-backups name that path.
+- `compare-backups` reports a fork as `diverged` (was `shorter`).
+- `--references` takes `REFERENCES.json` (placeholder was LIST).
+  `repair --drop-blank-tail` runs on an unwitnessed ledger;
+  `reconcile-references` on one refuses as `ledger-unwitnessed`.
+
 ### Added
 
+- `repair --drop-torn-tail --counted`; `last_resort_for`,
+  `LastResort::DropCountedTail`; compare-backups `diverged_at`,
+  `diverged_from`, `unwitnessed_adoption`, `ancestry.witnessed_groups`;
+  `ElsewhereLedger.stale_seq`, `aside_path`.
 - Codes `ledger-unwitnessed`, `revoked-earlier`, `torn-line-counted`;
   `hallpass::COPY_IN_USE`, `EarlierRevocation`,
   `LedgerView::check_witnessed`.
@@ -1043,3 +1061,11 @@ Changes since commit d70c09f.
 - Restoring revoked bytes was caught only by the audit (bn-vyk8).
 - A counted torn line returned `usage`; raw Rust parse errors; escaped
   non-ASCII names (bn-1mls).
+- doctor and other read commands did not arm the revocation memory, and a
+  comment-only restore evaded it (bn-3hq5).
+- The supersession gap misfired for an unarchived revision; a counted torn
+  tail had no prefix-keeping recovery (bn-r5m6).
+- Forks were labelled `shorter`; ledger-elsewhere ignored a stale copy
+  beside the pass (bn-3pzp).
+- Short doctor hid the reused-id stop; spec omitted approval.reference
+  from the loosenings (bn-1oh4).
