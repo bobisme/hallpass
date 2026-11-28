@@ -382,6 +382,32 @@ pub fn describe_disguising(c: char) -> String {
     format!("{kind} (U+{n:04X})")
 }
 
+/// The non-ASCII characters of `text` for a message, each once, in order:
+/// `ü (U+00FC)`. A control or disguising character is named by its kind, as
+/// [`describe_disguising`] names it, so a message never shows an invisible
+/// character as itself.
+#[must_use]
+pub fn describe_non_ascii(text: &str) -> String {
+    let mut seen: Vec<char> = Vec::new();
+    for c in text.chars().filter(|c| !c.is_ascii()) {
+        if !seen.contains(&c) {
+            seen.push(c);
+        }
+    }
+    seen.into_iter()
+        .map(|c| {
+            if c.is_control() {
+                format!("a control character (U+{:04X})", u32::from(c))
+            } else if is_disguising(c) {
+                describe_disguising(c)
+            } else {
+                format!("{c} (U+{:04X})", u32::from(c))
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
 /// `text` made safe to print on a terminal as part of one line.
 ///
 /// Control characters, line and paragraph separators, Unicode format

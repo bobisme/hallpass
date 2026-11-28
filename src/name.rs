@@ -75,8 +75,9 @@ impl FromStr for HostName {
         }
         if !text.is_ascii() {
             return Err(format!(
-                "`{}` has non-ASCII characters; write an internationalized name in its `xn--` form",
-                text.escape_default()
+                "`{}` has non-ASCII characters: {}; write an internationalized name in its `xn--` form",
+                crate::ledger::display_safe(text),
+                crate::ledger::describe_non_ascii(text)
             ));
         }
         if text.contains('*') {

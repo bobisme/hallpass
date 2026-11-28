@@ -158,11 +158,12 @@ fn inspect(
     witness: Option<&Witnessed>,
     state: &StateDir,
 ) -> Result<TornTail, Error> {
-    let refuse = |problem: String, action: &str| {
-        Error::Usage(format!(
+    let refuse_text = |problem: String, action: &str| {
+        format!(
             "{problem}. Nothing was changed: `--drop-torn-tail` removes only a last line that is cut short (it has no line end) and that the witness proves was never counted. {action}"
-        ))
+        )
     };
+    let refuse = |problem: String, action: &str| Error::Usage(refuse_text(problem, action));
     let status = format!(
         "Run `hallpass status {}` to see whether the ledger is damaged",
         pass_path.display()
@@ -211,7 +212,7 @@ fn inspect(
     ) {
         Ok((WitnessStatus::Matches | WitnessStatus::Extended { .. }, _)) => {}
         Ok(_) | Err(Error::LedgerChanged { .. }) if witness.seq > parsed.seq => {
-            return Err(refuse(
+            return Err(Error::TornLineCounted(refuse_text(
                 format!(
                     "the witness recorded sequence {}, but the complete lines of the ledger end at sequence {}: the cut-short line was counted, so removing it would lower the count",
                     witness.seq, parsed.seq
@@ -221,7 +222,7 @@ fn inspect(
                     pass_path.display(),
                     BACKUP.replacen('R', "r", 1)
                 ),
-            ));
+            )));
         }
         Ok(_) | Err(Error::LedgerChanged { .. }) => {
             return Err(refuse(

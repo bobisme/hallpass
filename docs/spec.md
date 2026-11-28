@@ -905,6 +905,7 @@ is still reported in that candidate's row.
 | the ledger is missing but its witness recorded lines | `ledger-missing` |
 | the ledger is missing (or, for `adopt`, does not hold the witnessed line), but the ledger the witness last saw at another path is intact, perhaps with entries after the witness (a second pass file with the same id, or a pass moved without its ledger) | `ledger-elsewhere` |
 | the ledger does not hold the line its witness recorded | `ledger-changed` |
+| `repair --drop-torn-tail` (preview or repair): the last line is cut short, but the witness recorded it, so it was counted and must stay | `torn-line-counted` |
 | `spend`, `adopt`, `reconcile-references`: no state directory, or it is not a private writable directory, or the witness is damaged or not private | `witness-unavailable` |
 | the command used up its `--lock-timeout-ms` (or `lock_timeout`) waiting for a ledger or witness lock, before it read or recorded anything | `lock-timeout` |
 | writing the line failed, and the ledger was cut back to its length before the write and synced, under the lock and before the witness was updated: nothing was recorded | `ledger-append-failed` |

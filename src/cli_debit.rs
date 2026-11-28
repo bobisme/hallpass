@@ -164,24 +164,68 @@ impl SpendReply<'_> {
     }
 }
 
-/// A whole-number flag value without a leading zero, which some tools read as
-/// octal. Other malformed text gets the type's own message.
-pub fn whole<T>(text: &str) -> Result<T, String>
+/// `--duration`: a whole number of seconds.
+pub fn seconds(text: &str) -> Result<u32, String> {
+    whole_in(text, "seconds", u64::from(u32::MAX))
+}
+
+/// A whole number of milliseconds, as `--lock-timeout-ms` takes.
+pub fn milliseconds(text: &str) -> Result<u64, String> {
+    whole_in(text, "milliseconds", u64::MAX)
+}
+
+/// `--tail`: a whole number of entries.
+pub fn entries(text: &str) -> Result<usize, String> {
+    whole_in(
+        text,
+        "entries",
+        u64::try_from(usize::MAX).unwrap_or(u64::MAX),
+    )
+}
+
+/// `--since` and `--adoption`: a sequence number.
+pub fn sequence(text: &str) -> Result<u64, String> {
+    whole_in(text, "sequence numbers", u64::MAX)
+}
+
+/// A whole-number flag value: digits only, without a leading zero (some
+/// tools read that as octal), and at most `max`. Each message names the
+/// unit and the range, and never shows the parser's own words.
+fn whole_in<T>(text: &str, unit: &str, max: u64) -> Result<T, String>
 where
-    T: std::str::FromStr,
-    T::Err: std::fmt::Display,
+    T: TryFrom<u64>,
 {
     if has_leading_zero(text) {
+        return Err(leading_zero(text));
+    }
+    if text.is_empty() || !text.bytes().all(|b| b.is_ascii_digit()) {
         return Err(format!(
-            "`{text}` has a leading zero, which some tools read as octal; write the number without leading zeros (for example {})",
-            if text.trim_start_matches('0').is_empty() {
-                "0"
-            } else {
-                text.trim_start_matches('0')
-            }
+            "{} is not a whole number of {unit}: write digits only, with no unit letters, a number from 0 to {max}",
+            hallpass::display_quoted(text)
         ));
     }
-    text.parse::<T>().map_err(|e| e.to_string())
+    let over = || {
+        format!(
+            "{} is over the limit: a whole number of {unit} from 0 to {max}; write a smaller number",
+            hallpass::display_quoted(text)
+        )
+    };
+    let value = text.parse::<u64>().map_err(|_| over())?;
+    if value > max {
+        return Err(over());
+    }
+    T::try_from(value).map_err(|_| over())
+}
+
+fn leading_zero(text: &str) -> String {
+    format!(
+        "`{text}` has a leading zero, which some tools read as octal; write the number without leading zeros (for example {})",
+        if text.trim_start_matches('0').is_empty() {
+            "0"
+        } else {
+            text.trim_start_matches('0')
+        }
+    )
 }
 
 fn has_leading_zero(text: &str) -> bool {
@@ -192,7 +236,7 @@ fn has_leading_zero(text: &str) -> bool {
 /// instead of clap's advice to pass them after `--`, which does not work.
 fn parse_amount(text: &str) -> Result<u64, String> {
     if has_leading_zero(text) {
-        return whole::<u64>(text);
+        return Err(leading_zero(text));
     }
     if !text.is_empty() && text.bytes().all(|b| b.is_ascii_digit()) {
         text.parse::<u64>().map_err(|_| {
@@ -236,7 +280,7 @@ pub struct DebitUnit {
     #[arg(long, value_name = "DIGEST")]
     digest: Option<String>,
     /// Refuse unless the window stays open this many seconds more.
-    #[arg(long, value_name = "SECONDS", default_value_t = 0, value_parser = whole::<u32>)]
+    #[arg(long, value_name = "SECONDS", default_value_t = 0, value_parser = seconds)]
     duration: u32,
 }
 

@@ -93,8 +93,11 @@ fn name_error_shows_one_backslash_in_text() {
         "bücher.example.com",
     ]);
     let text = all_text(&out);
-    assert!(text.contains(r"b\u{fc}cher.example.com"), "message: {text}");
-    assert!(!text.contains(r"\\u{fc}"), "doubled escape: {text}");
+    assert!(
+        text.contains("`bücher.example.com` has non-ASCII characters: ü (U+00FC)"),
+        "message: {text}"
+    );
+    assert!(!text.contains(r"\u{fc}"), "escape: {text}");
 }
 
 #[test]
@@ -113,8 +116,8 @@ fn name_error_has_one_backslash_in_json_message() {
     ]);
     let value: Value = serde_json::from_slice(&out.stdout).expect("json");
     let message = value["error"]["message"].as_str().expect("message");
-    assert_eq!(message.matches('\\').count(), 1, "message: {message}");
-    assert!(message.contains(r"b\u{fc}cher"), "message: {message}");
+    assert_eq!(message.matches('\\').count(), 0, "message: {message}");
+    assert!(message.contains("ü (U+00FC)"), "message: {message}");
 }
 
 #[test]

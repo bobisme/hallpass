@@ -227,6 +227,10 @@ pub enum Error {
     /// The request itself is malformed (for example `--n 0`).
     #[error("{0}")]
     Usage(String),
+    /// `repair --drop-torn-tail` refused: the cut-short last line is one the
+    /// witness counted, so removing it would lower the count.
+    #[error("{0}")]
+    TornLineCounted(String),
     /// Archived bytes do not match their digest, or a signature record or
     /// its `.sig` file is damaged. The archive was changed or is broken.
     #[error("{0}")]
@@ -567,7 +571,8 @@ impl Error {
             ),
             Self::Io { .. }
             | Self::UntrustedOwner { .. }
-            | Self::Usage(_) => return None,
+            | Self::Usage(_)
+            | Self::TornLineCounted(_) => return None,
             Self::ArchiveCorrupt(why) if why.starts_with("signature record") => (
                 "a signature record in the archive is damaged".into(),
                 Some("restore that record from a copy, or remove it and its .sig, then run `hallpass verify-approval` with --archive again".into()),
@@ -609,6 +614,7 @@ impl Error {
             Self::WitnessNotUpdated { .. } => "witness-not-updated",
             Self::Exists { .. } => "exists",
             Self::Usage(_) => "usage",
+            Self::TornLineCounted(_) => "torn-line-counted",
             Self::ArchiveCorrupt(_) => "archive-corrupt",
         }
     }
@@ -1239,7 +1245,8 @@ mod tests {
                 path: path.clone(),
                 message: detail.clone(),
             });
-            messages.push(Error::Usage(detail));
+            messages.push(Error::Usage(detail.clone()));
+            messages.push(Error::TornLineCounted(detail));
         }
         messages.extend([
             Error::Symlink { path: path.clone() },
