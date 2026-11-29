@@ -349,9 +349,10 @@ fn history_guide(name: &str) -> Guide {
             &[
                 "hallpass audit manifest --pass engagement.pass.toml manifest.json",
                 "hallpass --format json audit manifest --pass engagement.pass.toml manifest.json",
+                "hallpass audit manifest --pass engagement.pass.toml --complete manifest.json",
             ],
-            "Write a manifest of the units you expected: {\"version\": 1, \"pass_id\": ID, \"units\": [{\"caller_ref\": REF, \"digest\": DIGEST, \"charges\": [{\"counter\": \"requests\", \"n\": 1}]}]}.\nAdd \"targets\": [{\"target\": \"192.0.2.10:443/tcp\", \"name\": \"app.example.com\"}] to a unit to require recorded targets.\nRead rows[].differences; a complete match exits 0, a discrepancy exits 2.",
-            "reconcile each row that differs with your run record",
+            "Write a manifest of the units you expected: {\"version\": 1, \"pass_id\": ID, \"units\": [{\"caller_ref\": REF, \"digest\": DIGEST, \"charges\": [{\"counter\": \"requests\", \"n\": 1}]}]}.\nAdd \"targets\": [{\"target\": \"192.0.2.10:443/tcp\", \"name\": \"app.example.com\"}] to a unit to require recorded targets.\nRead rows[].differences; a complete match exits 0, a discrepancy exits 2.\nThe report always says how many ledger entries the manifest does not cover (uncovered); add --complete to exit 2 when there are any.",
+            "reconcile each row that differs with your run record, and each uncovered entry",
             &["references"],
             "Rows keep manifest order. References must be distinct, charges positive and unique by counter, and optional targets canonical and ordered.\nThe manifest is limited to 1,048,576 bytes and 1,024 rows.\nEach entry of rows[].differences names a field that differs (digest, charge.COUNTER, targets.count, target[n] or name[n]), the candidate sequence, the manifest value (expected) and the ledger value (recorded); null means that side has none.\nMissing or duplicate references and mismatched or unrecorded details exit 2; invalid input or history exits 1.\nThis is accounting evidence, not proof of external work.",
         ),

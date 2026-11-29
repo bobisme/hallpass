@@ -805,7 +805,17 @@ Create a JSON manifest with the pass ID and the reviewed digest returned by
 hallpass spend --pass engagement.toml --charge requests=1 --to 192.0.2.10:443/tcp@app.example.com --record-target --caller-ref run-42
 hallpass audit manifest --pass engagement.toml manifest.json
 hallpass --json audit manifest --pass engagement.toml manifest.json
+hallpass audit manifest --pass engagement.toml --complete manifest.json
 ```
+
+The manifest need not name every ledger entry, because several tools may
+share one pass. The report always says how many it left out: the text has an
+`Uncovered:` line, and the JSON has `uncovered` (a count of recorded debits
+that no manifest unit names, including debits with no caller reference),
+`uncovered_sequences` (the first 64) and `uncovered_truncated`. A manifest
+that names 2 of 33 entries still matches and exits 0, with `uncovered: 31`.
+Add `--complete` to exit 2 when any entry is uncovered: the JSON `result` is
+`discrepancy` and `refusal.code` is `manifest-incomplete`.
 
 Rows preserve manifest order. References must be distinct, charges positive and
 unique by counter, and optional targets canonical and ordered. Omit `targets`
@@ -831,7 +841,7 @@ are incomplete, with `reason` `targets-unrecorded` (null on every other row),
 and duplicate references are ambiguous. The result only
 reconciles recorded accounting; it does not establish external actions, retries
 or refunds. Verification failures and malformed manifests exit 1, discrepancies
-exit 2, and a complete match exits 0.
+exit 2 (with `--complete`, so does any uncovered ledger entry), and a complete match exits 0.
 
 ## Export and verify a checkpoint
 

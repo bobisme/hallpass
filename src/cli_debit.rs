@@ -374,50 +374,51 @@ pub fn run_capacity(unit: &DebitUnit, clock: &Clock) -> Output {
         "test_clock": clock.test,
         "warnings": outcome.warnings,
     });
-    match outcome.decision {
-        Ok(budget) => {
-            json["result"] = json!("capacity");
-            json["units"] = json!(budget.units);
-            json["limiting_counters"] = json!(budget.limiting_counters);
-            json["counters"] = json!(budget.counters);
-            json["targets"] = targets_json(&targets, &budget.labels);
-            let unit_refusal = budget.unit_refusal.clone().map(without_recording_note);
-            json["unit_refusal"] = json!(unit_refusal.as_ref().map(refusal_json));
-            let mut text = format!(
-                "{}  {} unit(s)  limited by {}\n",
-                outcome.pass_id,
-                budget.units,
-                budget.limiting_counters.join(", ")
-            );
-            for c in &budget.counters {
-                let _ = writeln!(
-                    text,
-                    "{}  {} per unit  {} left  {} left after {} unit(s)",
-                    c.counter, c.cost, c.remaining, c.remaining_after, budget.units
-                );
-            }
-            Output {
-                code: OK,
+    if let Some(budget) = outcome.capacity {
+        json["result"] = json!("capacity");
+        json["units"] = json!(budget.units);
+        json["limiting_counters"] = json!(budget.limiting_counters);
+        json["counters"] = json!(budget.counters);
+        json["targets"] = targets_json(&targets, &budget.labels);
+        let unit_refusal = budget.unit_refusal.clone().map(without_recording_note);
+        json["unit_refusal"] = json!(unit_refusal.as_ref().map(refusal_json));
+        let mut text = format!(
+            "{}  {} unit(s)  limited by {}\n",
+            outcome.pass_id,
+            budget.units,
+            budget.limiting_counters.join(", ")
+        );
+        for c in &budget.counters {
+            let _ = writeln!(
                 text,
-                json,
-            }
+                "{}  {} per unit  {} left  {} left after {} unit(s)",
+                c.counter, c.cost, c.remaining, c.remaining_after, budget.units
+            );
         }
-        Err(mut refusal) => {
-            refusal.reason = without_recording_note(refusal.reason);
-            json["result"] = json!("refused");
-            json["refusal"] = refusal_json(&refusal.reason);
-            json["refused_target"] = json!(refusal.index);
-            json["targets"] = targets_json(&targets, &[]);
-            json["units"] = Value::Null;
-            Output {
-                code: REFUSED,
-                text: super::readable::prose(
-                    &format!("REFUSED: {}", super::safe_message(&refusal.reason.message)),
-                    "",
-                    "  ",
-                ) + &super::cli_topics::more(None, Some(refusal.reason.code.as_str())),
-                json,
-            }
+        Output {
+            code: OK,
+            text,
+            json,
+        }
+    } else {
+        let reason = without_recording_note(
+            outcome
+                .refusal
+                .expect("a capacity outcome without a count has a refusal"),
+        );
+        json["result"] = json!("refused");
+        json["refusal"] = refusal_json(&reason);
+        json["refused_target"] = json!(outcome.refused_target);
+        json["targets"] = targets_json(&targets, &[]);
+        json["units"] = Value::Null;
+        Output {
+            code: REFUSED,
+            text: super::readable::prose(
+                &format!("REFUSED: {}", super::safe_message(&reason.message)),
+                "",
+                "  ",
+            ) + &super::cli_topics::more(None, Some(reason.code.as_str())),
+            json,
         }
     }
 }

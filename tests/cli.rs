@@ -2468,7 +2468,6 @@ fn file_backed_rust_and_cli_decide_the_same_named_targets() {
     let evaluate = || {
         pass.permits(&PermitRequest::targets(targets.clone()).digest(pin))
             .expect("decision")
-            .decision
     };
     let cli = || {
         json(
@@ -2486,15 +2485,19 @@ fn file_backed_rust_and_cli_decide_the_same_named_targets() {
             Some(NOW),
         )
     };
-    let labels = evaluate().expect("allow");
+    let allowed = evaluate();
+    assert!(allowed.is_allowed());
+    let labels = allowed.labels;
     let (rc, reply) = cli();
     assert_eq!(rc, 0);
     assert_eq!(labels, ["sip-edge", "web"]);
     assert_eq!(reply["targets"][1]["label"], labels[1]);
     fs::write(&path, format!("# changed\n{PASS}")).expect("edit");
-    let err = evaluate().expect_err("stale revision");
-    assert_eq!(err.reason.code.as_str(), "pass-changed");
-    assert_eq!(cli().1["refusal"]["code"], err.reason.code.as_str());
+    let changed = evaluate();
+    assert!(!changed.is_allowed());
+    let err = changed.refusal.expect("changed revision");
+    assert_eq!(err.code.as_str(), "pass-changed");
+    assert_eq!(cli().1["refusal"]["code"], err.code.as_str());
 }
 
 #[test]

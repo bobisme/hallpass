@@ -150,6 +150,16 @@ pub struct Reconciliation {
     pub pass_id: String,
     pub result: &'static str,
     pub rows: Vec<ReconcileRow>,
+    /// How many recorded debits the manifest does not cover: debits whose
+    /// caller reference no manifest unit names, and debits with no caller
+    /// reference. Several tools may share one pass, so this does not change
+    /// `result`; a caller that needs every debit accounted for checks that it
+    /// is zero.
+    pub uncovered: u64,
+    /// The ledger sequences of the first 64 uncovered debits, in order.
+    pub uncovered_sequences: Vec<u64>,
+    /// True when more uncovered debits exist than `uncovered_sequences` lists.
+    pub uncovered_truncated: bool,
     pub witness: &'static str,
     pub adoption_count: u64,
     pub warnings: Vec<String>,
@@ -368,6 +378,7 @@ fn absent_rows(units: &[Unit]) -> Vec<ReconcileRow> {
 ///
 /// # Errors
 /// Returns an error for malformed input, unverified history, or unavailable witness.
+#[allow(clippy::too_many_lines)]
 pub fn reconcile(
     loaded: &LoadedPass,
     state: &StateDir,
@@ -382,6 +393,8 @@ pub fn reconcile(
         .collect();
     let mut rows = absent_rows(&manifest.units);
     let mut reconciled_rows = 0_usize;
+    let mut uncovered = 0_u64;
+    let mut uncovered_sequences = Vec::new();
     let view = visit_view(loaded, state, false, &mut |event| {
         if let VerifiedEvent::Reconcile(r) = event {
             for listed in &r.references {
@@ -395,18 +408,28 @@ pub fn reconcile(
                 }
             }
         }
+        if let VerifiedEvent::Spend(spend) = event {
+            // A plain spend has no receipt, so no manifest unit can name it.
+            uncovered += 1;
+            if uncovered_sequences.len() < DETAIL_LIMIT {
+                uncovered_sequences.push(spend.seq);
+            }
+            return Ok(());
+        }
         let VerifiedEvent::Debit(d) = event else {
             return Ok(());
         };
-        let Some(receipt) = &d.receipt else {
-            return Ok(());
-        };
-        let Some(i) = receipt
-            .caller_ref
-            .as_deref()
+        let covered = d
+            .receipt
+            .as_ref()
+            .and_then(|receipt| receipt.caller_ref.as_deref())
             .and_then(|r| index.get(r))
-            .copied()
-        else {
+            .copied();
+        let (Some(receipt), Some(i)) = (&d.receipt, covered) else {
+            uncovered += 1;
+            if uncovered_sequences.len() < DETAIL_LIMIT {
+                uncovered_sequences.push(d.seq);
+            }
             return Ok(());
         };
         let unit = &manifest.units[i];
@@ -460,6 +483,9 @@ pub fn reconcile(
         pass_id: loaded.pass.id.clone(),
         result,
         rows,
+        uncovered,
+        uncovered_truncated: uncovered > uncovered_sequences.len() as u64,
+        uncovered_sequences,
         witness: view.witness.as_str(),
         adoption_count: view.adoption_count,
         warnings,

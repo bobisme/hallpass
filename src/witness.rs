@@ -56,7 +56,15 @@ pub struct StateDir {
 }
 
 impl StateDir {
-    /// The given directory (the `hallpass` directory itself, not its parent).
+    /// The given directory, used as it is: it is the `hallpass` state
+    /// directory itself, not its parent. The witnesses are kept directly in
+    /// it.
+    ///
+    /// A caller that holds an `XDG_STATE_HOME` value and wants the same
+    /// witness as the `hallpass` command line must not pass it here: the
+    /// command line keeps witnesses in `$XDG_STATE_HOME/hallpass`. Use
+    /// [`StateDir::from_xdg_state_home`], or [`StateDir::from_env`] to read
+    /// the environment as the command line does.
     #[must_use]
     pub fn new(path: impl Into<PathBuf>) -> Self {
         Self {
@@ -75,8 +83,24 @@ impl StateDir {
         self
     }
 
+    /// The state directory for an `XDG_STATE_HOME` value: `hallpass` inside
+    /// `xdg_state_home`, as the command line and [`StateDir::from_env`] do.
+    /// A caller that passes the same value as the command line's
+    /// `XDG_STATE_HOME` gets the same witnesses. To use a directory as it
+    /// is, see [`StateDir::new`].
+    ///
+    /// The path is not checked here. A relative path is used as given; the
+    /// command line ignores a relative `XDG_STATE_HOME` and uses
+    /// `$HOME/.local/state/hallpass` instead, so pass an absolute path.
+    #[must_use]
+    pub fn from_xdg_state_home(xdg_state_home: impl AsRef<Path>) -> Self {
+        Self::new(xdg_state_home.as_ref().join("hallpass"))
+    }
+
     /// The state directory named by the environment (`XDG_STATE_HOME`, else
-    /// `HOME`).
+    /// `HOME`): the one the command line uses. See
+    /// [`StateDir::from_xdg_state_home`] and [`StateDir::new`] for naming
+    /// one directly.
     #[must_use]
     pub fn from_env() -> Self {
         Self {

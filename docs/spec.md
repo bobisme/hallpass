@@ -1580,7 +1580,7 @@ one-line messages. Callers read the JSON, not this text.
 | `ledger receipt` | `found` | `absent`, `ambiguous` | the reference, pass, ledger or witness could not be checked |
 | `audit receipts` | `complete`: and `--allowed-signers` verified a signature over every revision used again, for a `--principal` | `incomplete`, `mismatch` | unusable ledger, archive entry, signature record or trusted signers file; `ssh-keygen` cannot run for a recorded signature, or does not accept `-O verify-time` |
 | `audit charges` | `complete`: and `--allowed-signers` verified a signature over every revision used again, for a `--principal` | `incomplete`, `mismatch`, `empty` | unusable ledger, archive entry, signature record or trusted signers file; `ssh-keygen` cannot run for a recorded signature, or does not accept `-O verify-time` |
-| `audit manifest` | `match` | `discrepancy` | invalid manifest, pass or history |
+| `audit manifest` | `match`; with `--complete`, also every ledger entry covered | `discrepancy`; with `--complete`, also any uncovered entry (`manifest-incomplete`) | invalid manifest, pass or history |
 | `ledger backups` | `preserved` | `no-match`, `ambiguous`, `inconclusive` | `partial-error` (a candidate failed), invalid pass, a candidate that is not a regular file, `lock-timeout` |
 | `ledger checkpoint` | exported | `empty`: nothing recorded yet | invalid pass, ledger error (as `status`) |
 | `ledger verify` | `exact` or `extended` | `mismatch` | malformed checkpoint, missing or damaged ledger |
@@ -1870,7 +1870,9 @@ pass path use `file`. A `refusal` is `{code, message}` or null.
   **ledger backups**: see [EVIDENCE.md](EVIDENCE.md). **ledger receipt** has
   `reconciled_at` (the first 64 sequences of the reference reconciliations
   that list the reference, empty when none does). **audit manifest** has
-  `pass_id`, `witness`, `adoption_count` and `rows` (list of `{caller_ref,
+  `pass_id`, `witness`, `adoption_count`, `uncovered` (how many recorded
+  debits no manifest unit names, always present), `uncovered_sequences`
+  (the first 64 of them), `uncovered_truncated`, and `rows` (list of `{caller_ref,
   result, reason, candidate_count, sequences, truncated, differences,
   reconciled_at}` in manifest order; `reason` is `targets-unrecorded` for an
   `incomplete` row and null otherwise; each entry of `differences` is
@@ -2055,15 +2057,15 @@ example that `cargo test --doc` runs.
 | `Hallpass::open(path)` | a handle on one pass file; reads nothing until a call |
 | `.state_dir(StateDir)`, `.clock(f)`, `.at(now)`, `.lock_timeout(limit)`, `.on_lock_wait(f)` | where the witness is kept (default `StateDir::from_env()`), the clock (default the system clock; called once per decision, after the locks are held and the ledger verified), and the lock wait of every call ([Lock wait](#lock-wait)) |
 | `.load() -> Result<LoadedPass, Error>` | read and validate the pass and take its digest |
-| `.permits(&PermitRequest) -> Result<PermitOutcome, Error>` | several targets of one unit against the file (`PermitRequest::new(target).to(..).digest(..).duration(..)`), with the ledger and witness verified; `PermitOutcome { now, loaded, decision: Result<labels, TargetRefusal>, warnings }`; at most `MAX_TARGETS` |
-| `.capacity(&SpendRequest) -> Result<CapacityOutcome, Error>` | how many units like the request fit (`BudgetCapacity`, `CounterCapacity`); reserves nothing |
+| `.permits(&PermitRequest) -> Result<PermitOutcome, Error>` | several targets of one unit against the file (`PermitRequest::new(target).to(..).digest(..).duration(..)`), with the ledger and witness verified; `PermitOutcome { now, loaded, refusal, refused_target, labels, warnings }` with `is_allowed()` (no refusal; nothing is counted); at most `MAX_TARGETS` |
+| `.capacity(&SpendRequest) -> Result<CapacityOutcome, Error>` | how many units like the request fit: `CapacityOutcome { pass_id, digest, now, refusal, refused_target, capacity: Option<BudgetCapacity>, warnings }` (`CounterCapacity` per counter); `is_allowed()` is true with no refusal and at least one unit; reserves nothing |
 | `.spend(&SpendRequest) -> Result<SpendOutcome, Error>` | decide and record one unit under the writer locks: digest, window, revocation, every target, the caller reference, every ceiling; a dry run decides from a read-only snapshot |
 | `.spend_batch(&[SpendRequest]) -> Result<SpendBatchOutcome, Error>` | 1 to `MAX_DEBIT_BATCH_UNITS` distinct guarded caller-reference units, each one unit of the same counter with at most one retained target, decided under one lock and committed as one all-or-none ledger line (`BatchUnitOutcome` per unit) |
-| `.status() -> Result<Status, Error>` | `Status { now, loaded, ledger: LedgerView, window, refusal, warnings }`, read-only |
+| `.status() -> Result<Status, Error>` | `Status { now, loaded, ledger: LedgerView, window, refusal, warnings }`, read-only; `is_allowed()` is true when `refusal` is `None` |
 | `.ledger() -> Result<LedgerView, Error>` | every ledger record (`LedgerEntry`, `LedgerDebit` with `DebitCharge` and `DebitReceipt`, `Adoption`, `ReferenceReconciliation`), the `Tally`, the `WitnessStatus`, `tip` (`Checkpoint`), `moved_from` and `warnings`; chain verified under a shared lock |
 | `SpendRequest::new(Charge::new(counter, n))` | one unit; `.charge(..)`, `.to(target)`, `.digest(..)`, `.duration(..)`, `.note(..)`, `.caller_ref(..)`, `.require_new_ref()`, `.record_target()`, `.dry_run()`, or set the fields `charges`, `targets`, `caller_ref`, `require_new_ref`, `record_target`, `digest`, `duration`, `note`, `dry_run` |
 | `NamedTarget::new(target).named(host)` | a literal endpoint and the host name the request carries; `From<Target>`, and `FromStr` as `ADDR:PORT/PROTO[@NAME]` |
-| `SpendOutcome { refusal, charges, seq, digest, now, pass_id, labels, refused_target, receipt, reference_evidence, warnings }` | `refusal` is `None` and `seq` is set when recorded; `charges` is one `ChargeOutcome { counter, amount, total, spent, remaining, projected_spent }` per charge, in order; `labels` one per target |
+| `SpendOutcome { refusal, charges, seq, digest, now, pass_id, labels, refused_target, receipt, reference_evidence, warnings }` | `refusal` is `None` and `seq` is set when recorded (`is_recorded()` is `seq.is_some()`; `is_allowed()` is `refusal.is_none()`, which a dry run also satisfies without recording, so send only when `is_recorded()`; `SpendBatchOutcome` has both too); `charges` is one `ChargeOutcome { counter, amount, total, spent, remaining, projected_spent }` per charge, in order; `labels` one per target |
 | `load(path)`, `LoadedPass { pass, digest, path, earlier_revocation }` | read (no links, mode checks), validate, digest |
 | `Pass { id, name, approval, destinations, ceilings }` | validated pass; `Pass::parse(text)` returns all `Problem`s |
 | `Pass::window_at(now) -> WindowState`, `Pass::check_window(now, needed)` | window state and rule |
@@ -2072,7 +2074,7 @@ example that `cargo test --doc` runs.
 | `Target` (`FromStr`), `Network`, `Protocol`, `PortSet`, `HostName`, `Approval`, `Destination` | the values of a pass and a question |
 | `Digest` (`Display`/`FromStr` as `sha256:<hex>`), `Refusal`, `RefusalCode`, `Decision`, `WindowState`, `Problem`, `TargetRefusal`, `EarlierRevocation` | decisions |
 | `Error` (with `code()`; `LedgerMissing` boxes a `MissingLedger`, `LedgerElsewhere` an `ElsewhereLedger`) | errors |
-| `StateDir` (`from_env()`, `new(path)`, `path()`, `witness_path(id)`) | the state directory that keeps the witnesses |
+| `StateDir` (`from_env()`, `from_xdg_state_home(path)`, `new(path)`, `path()`, `witness_path(id)`) | the state directory that keeps the witnesses. `new(dir)` uses `dir` as the `hallpass` directory itself; `from_xdg_state_home(path)` uses `path/hallpass`, as the command line does for `XDG_STATE_HOME` |
 | `ledger_path(path)` | `<pass>.ledger` |
 | `with_test_clock(f)` | mark every ledger line the library calls in `f` write on this thread as written under a test clock; writes refuse to mix marked and unmarked lines in one ledger (`Error::LedgerClockMix`, [Test-clock lines](#test-clock-lines)) |
 | `with_lock_wait(lock_timeout, on_lock_wait, f)`, `LockWait { path, holder_pid, shared, give_up_in }` | bound every ledger and witness lock wait of the library calls in `f` on this thread, and hear about a long wait ([Lock wait](#lock-wait)) |

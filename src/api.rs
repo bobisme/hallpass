@@ -39,7 +39,8 @@ type ClockFn = Arc<dyn Fn() -> OffsetDateTime + Send + Sync>;
 /// let request = SpendRequest::new(Charge::new("calls", 1)).to(target);
 /// let outcome = pass.spend(&request)?;
 /// match &outcome.refusal {
-///     None => println!("counted as ledger entry {:?}: send", outcome.seq),
+///     None if outcome.is_recorded() => println!("counted as ledger entry {:?}: send", outcome.seq),
+///     None => println!("allowed, but nothing was recorded: do not send"),
 ///     Some(refusal) => println!("do not send: {refusal}"),
 /// }
 /// # Ok::<(), Box<dyn std::error::Error>>(())
@@ -209,7 +210,7 @@ impl Hallpass {
     /// records nothing.
     ///
     /// Only an outcome with no refusal and a sequence number (`seq`)
-    /// allows the work. When the ledger had no witness, or the witness saw
+    /// allows the work ([`SpendOutcome::is_recorded`]). When the ledger had no witness, or the witness saw
     /// it at another path, the witness is recorded before deciding, even if
     /// the spend is then refused; [`SpendOutcome::warnings`] says so.
     ///
@@ -346,6 +347,56 @@ fn scalar_outcome(scalar: ScalarOutcome, dry_run: bool) -> SpendOutcome {
         receipt: None,
         reference_evidence: None,
         warnings: scalar.warnings,
+    }
+}
+
+impl SpendOutcome {
+    /// True when no check refused the spend: there is no refusal.
+    ///
+    /// For a real spend this means it was recorded, so [`is_recorded`]
+    /// is true too and the work may be sent. For a [`SpendRequest::dry_run`]
+    /// it means the spend would be allowed now; nothing was recorded, so
+    /// send nothing. Test [`is_recorded`] to know the work may go.
+    ///
+    /// [`is_recorded`]: SpendOutcome::is_recorded
+    #[must_use]
+    pub const fn is_allowed(&self) -> bool {
+        self.refusal.is_none()
+    }
+
+    /// True when the spend was written to the ledger (`seq` is set). Only
+    /// then is the work counted and free to send. A refusal and a dry run
+    /// are never recorded.
+    #[must_use]
+    pub const fn is_recorded(&self) -> bool {
+        self.seq.is_some()
+    }
+}
+
+impl SpendBatchOutcome {
+    /// True when no check refused the batch: there is no refusal. A batch has
+    /// no dry run, so this means every unit was recorded, as
+    /// [`SpendBatchOutcome::is_recorded`] says.
+    #[must_use]
+    pub const fn is_allowed(&self) -> bool {
+        self.refusal.is_none()
+    }
+
+    /// True when the batch was written to the ledger: `units` holds one
+    /// entry for each unit. A refusal records none.
+    #[must_use]
+    pub const fn is_recorded(&self) -> bool {
+        !self.units.is_empty()
+    }
+}
+
+impl Status {
+    /// True when there is no refusal: the window is open and nothing has
+    /// revoked the pass. This reads the pass only; it counts nothing and does
+    /// not check any target or budget.
+    #[must_use]
+    pub const fn is_allowed(&self) -> bool {
+        self.refusal.is_none()
     }
 }
 

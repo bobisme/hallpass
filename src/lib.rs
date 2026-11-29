@@ -71,9 +71,10 @@
 //!     .duration(Duration::minutes(2));
 //! for _ in 0..2 {
 //!     let outcome = pass.spend(&call)?;
-//!     assert!(outcome.refusal.is_none() && outcome.seq.is_some(), "send the call");
+//!     assert!(outcome.is_recorded(), "send the call");
 //! }
 //! let third = pass.spend(&call)?;
+//! assert!(!third.is_allowed() && !third.is_recorded());
 //! let refusal = third.refusal.expect("the ceiling is reached");
 //! assert_eq!(refusal.code.as_str(), "ceiling-reached");
 //! assert_eq!(third.charges[0].remaining, Some(0));

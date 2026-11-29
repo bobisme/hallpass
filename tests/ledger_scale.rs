@@ -465,7 +465,7 @@ fn read_rows(f: &Fixture, bench: &Bench) {
             .hallpass()
             .permits(&PermitRequest::new(to.clone()))
             .expect("permits");
-        assert!(out.decision.is_ok());
+        assert!(out.is_allowed());
     });
     let status = bench.row("lib status", n, || {
         let view = f.hallpass().status().expect("status").ledger;

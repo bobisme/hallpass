@@ -644,6 +644,20 @@ crate with `default-features = false` to leave out the command-line parser.
 The handle samples the clock (the system clock, or the one given to
 `Hallpass::clock`) after it holds the locks and has verified the ledger.
 
+Every outcome has `refusal: Option<Refusal>` and `is_allowed()`, which is
+true when there is no refusal. `SpendOutcome` and `SpendBatchOutcome` also
+have `is_recorded()`: true when the ledger line was written. Send only when
+`is_recorded()` is true. A dry run can be allowed and never recorded.
+`PermitOutcome` has `refusal`, `refused_target` and `labels` instead of a
+`Result`, and `CapacityOutcome` has `refusal`, `refused_target` and
+`capacity: Option<BudgetCapacity>`.
+
+To keep the witness where the command line keeps it, use
+`StateDir::from_env()`, or `StateDir::from_xdg_state_home(path)` for an
+`XDG_STATE_HOME` value you hold (it adds `hallpass`, as the command line
+does). `StateDir::new(dir)` uses `dir` as the `hallpass` directory itself,
+so passing it `XDG_STATE_HOME` gives a different witness.
+
 ```rust,no_run
 use std::path::Path;
 
@@ -667,7 +681,13 @@ fn may_send_one_call(
     for warning in &outcome.warnings {
         eprintln!("hallpass: {warning}");
     }
-    Ok(outcome.refusal.map(|refusal| refusal.to_string()))
+    // Send only when the spend was recorded; `is_recorded` is false for a
+    // refusal and for a dry run.
+    Ok(match outcome.refusal {
+        Some(refusal) => Some(refusal.to_string()),
+        None if outcome.is_recorded() => None,
+        None => Some("nothing was recorded".to_owned()),
+    })
 }
 
 fn main() -> Result<(), Error> {

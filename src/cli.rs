@@ -511,6 +511,11 @@ enum AuditVerb {
         pass: PassArg,
         /// Versioned JSON manifest.
         manifest: PathBuf,
+        /// Exit 2 when any ledger entry is not covered by the manifest (code
+        /// manifest-incomplete). Without it the uncovered count is reported
+        /// but does not change the exit code.
+        #[arg(long)]
+        complete: bool,
         #[command(flatten)]
         lock: LockArgs,
     },
@@ -1786,8 +1791,8 @@ fn permits(
     let now = outcome.now;
     let loaded = outcome.loaded;
     let state = loaded.pass.window_at(now);
-    let labels = outcome.decision.as_deref().unwrap_or(&[]);
-    let refused = outcome.decision.as_ref().err();
+    let labels = outcome.labels.as_slice();
+    let refused = outcome.refusal.as_ref();
     let text = refused.map_or_else(
         || {
             format!(
@@ -1799,10 +1804,10 @@ fn permits(
         },
         |r| {
             readable::prose(
-                &format!("REFUSED: {asked}: {}", sentence(&r.reason.message)),
+                &format!("REFUSED: {asked}: {}", sentence(&r.message)),
                 "",
                 "  ",
-            ) + &cli_topics::more(None, Some(r.reason.code.as_str()))
+            ) + &cli_topics::more(None, Some(r.code.as_str()))
         },
     );
     Output {
@@ -1810,7 +1815,7 @@ fn permits(
         text,
         json: json!({
             "command":"permits","result":if refused.is_some(){"refused"}else{"allowed"},"file":file.display().to_string(),"digest":loaded.digest.to_string(),"pass_id":loaded.pass.id,
-            "now":stamp(now),"test_clock":clock.test,"refusal":refused.map(|r|refusal_json(&r.reason)),"refused_target":refused.and_then(|r|r.index),"targets":targets_json(&targets,labels),"window":window_json(&loaded.pass,&state),"warnings":outcome.warnings
+            "now":stamp(now),"test_clock":clock.test,"refusal":refused.map(refusal_json),"refused_target":outcome.refused_target,"targets":targets_json(&targets,labels),"window":window_json(&loaded.pass,&state),"warnings":outcome.warnings
         }),
     }
 }
@@ -3373,9 +3378,12 @@ fn dispatch(cli: &Cli, format: Format) -> Output {
                 signatures,
                 ..
             } => cli_evidence::audit_charges(&pass.file, archive, signatures),
-            AuditVerb::Manifest { pass, manifest, .. } => {
-                cli_evidence::reconcile(&pass.file, manifest)
-            }
+            AuditVerb::Manifest {
+                pass,
+                manifest,
+                complete,
+                ..
+            } => cli_evidence::reconcile(&pass.file, manifest, *complete),
         },
         Command::Archive { verb: Some(verb) } => match verb {
             ArchiveVerb::Get {

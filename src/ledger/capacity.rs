@@ -60,10 +60,28 @@ pub struct CapacityOutcome {
     pub digest: Digest,
     /// The instant of the count.
     pub now: OffsetDateTime,
-    /// An invalid unit yields a policy refusal instead of a budget count.
-    pub decision: Result<BudgetCapacity, TargetRefusal>,
+    /// `None` when the unit passes every check except the budgets, which
+    /// [`CapacityOutcome::capacity`] counts. An invalid unit (the window, a
+    /// target, a missing counter) is a refusal and has no count.
+    pub refusal: Option<Refusal>,
+    /// The one-based position of the refused target, when one target was
+    /// refused.
+    pub refused_target: Option<usize>,
+    /// The count, present exactly when `refusal` is `None`. Zero units is
+    /// still a count; see [`BudgetCapacity::unit_refusal`].
+    pub capacity: Option<BudgetCapacity>,
     /// Things the operator should know about the ledger and its witness.
     pub warnings: Vec<String>,
+}
+
+impl CapacityOutcome {
+    /// True when there is no refusal and at least one whole unit fits every
+    /// budget now. A refusal, or a count of zero units, is false. Nothing is
+    /// reserved: a spend may still be refused if another writer spends first.
+    #[must_use]
+    pub fn is_allowed(&self) -> bool {
+        self.refusal.is_none() && self.capacity.as_ref().is_some_and(|c| c.units > 0)
+    }
 }
 
 /// Count identical units that fit the budgets, sampling the clock after verifying the snapshot.
@@ -130,11 +148,17 @@ pub fn capacity_with_clock_in(
             unit_refusal,
         })
     });
+    let (capacity, refusal, refused_target) = match decision {
+        Ok(budget) => (Some(budget), None, None),
+        Err(refused) => (None, Some(refused.reason), refused.index),
+    };
     Ok(CapacityOutcome {
         pass_id: loaded.pass.id,
         digest: loaded.digest,
         now,
-        decision,
+        refusal,
+        refused_target,
+        capacity,
         warnings: view.warnings,
     })
 }

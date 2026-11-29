@@ -701,7 +701,41 @@ pub fn audit_charges(file: &Path, directory: &Path, signatures: &SignatureArgs) 
     )
 }
 
-pub fn reconcile(file: &Path, manifest: &Path) -> Output {
+/// The always-printed line about ledger entries the manifest does not cover.
+fn uncovered_line(report: &evidence::Reconciliation) -> String {
+    if report.uncovered == 0 {
+        return "Uncovered: 0. Every ledger entry is in the manifest.".to_owned();
+    }
+    let mut runs: Vec<(u64, u64)> = Vec::new();
+    for &seq in &report.uncovered_sequences {
+        match runs.last_mut() {
+            Some((_, end)) if *end + 1 == seq => *end = seq,
+            _ => runs.push((seq, seq)),
+        }
+    }
+    let shown = runs
+        .iter()
+        .map(|&(a, b)| {
+            if a == b {
+                a.to_string()
+            } else {
+                format!("{a}-{b}")
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(", ");
+    format!(
+        "Uncovered: {} ledger entries are not in the manifest (sequences {shown}{}).",
+        report.uncovered,
+        if report.uncovered_truncated {
+            ", more omitted"
+        } else {
+            ""
+        }
+    )
+}
+
+pub fn reconcile(file: &Path, manifest: &Path, complete: bool) -> Output {
     let report = match crate::load(file)
         .and_then(|p| evidence::reconcile(&p, &StateDir::from_env(), manifest))
     {
@@ -764,18 +798,39 @@ pub fn reconcile(file: &Path, manifest: &Path) -> Output {
             );
         }
     }
+    let _ = writeln!(text, "{}", uncovered_line(&report));
+    let incomplete = complete && report.uncovered > 0;
+    if incomplete {
+        let _ = writeln!(
+            text,
+            "REFUSED: --complete asks for every ledger entry to be in the manifest, and {} {} not; add the missing units to the manifest, or run without --complete if other tools share this pass",
+            report.uncovered,
+            if report.uncovered == 1 { "is" } else { "are" }
+        );
+    }
     for warning in &report.warnings {
         let _ = writeln!(text, "Warning: {}", super::safe_message(warning));
+    }
+    let mut json = json!(report);
+    if incomplete {
+        json["result"] = json!("discrepancy");
+        json["refusal"] = json!({
+            "code": "manifest-incomplete",
+            "message": format!(
+                "{} ledger entries are not covered by the manifest; add them to the manifest, or run without --complete",
+                report.uncovered
+            ),
+        });
     }
     output(
         "audit manifest",
         file,
-        if report.result == "match" {
+        if report.result == "match" && !incomplete {
             OK
         } else {
             REFUSED
         },
-        json!(report),
+        json,
         text,
     )
 }

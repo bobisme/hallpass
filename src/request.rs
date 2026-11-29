@@ -84,10 +84,28 @@ pub struct PermitOutcome {
     pub now: OffsetDateTime,
     /// The pass the decision was made against.
     pub loaded: LoadedPass,
-    /// The labels in target order, or the refusal.
-    pub decision: Result<Vec<String>, TargetRefusal>,
+    /// `None` when every target may be touched now; otherwise the first
+    /// refusal.
+    pub refusal: Option<Refusal>,
+    /// The one-based position of the refused target, when one target was
+    /// refused; `None` when allowed or when the refusal is about the whole
+    /// request (the window, the digest, a revocation).
+    pub refused_target: Option<usize>,
+    /// The matching destination label of each target, in target order,
+    /// when every target is allowed; empty on a refusal.
+    pub labels: Vec<String>,
     /// Things the operator should know about the ledger and its witness.
     pub warnings: Vec<String>,
+}
+
+impl PermitOutcome {
+    /// True when there is no refusal: every target may be touched now, under
+    /// this reading of the pass. Nothing was counted, so this allows the
+    /// work only for this moment and only if the pass has not changed since.
+    #[must_use]
+    pub const fn is_allowed(&self) -> bool {
+        self.refusal.is_none()
+    }
 }
 
 pub fn decide_targets<'a>(
@@ -181,10 +199,16 @@ pub fn permits_with_clock_in(
         now,
         needed,
     );
+    let (labels, refusal, refused_target) = match decision {
+        Ok(labels) => (labels, None, None),
+        Err(refused) => (Vec::new(), Some(refused.reason), refused.index),
+    };
     Ok(PermitOutcome {
         now,
         loaded,
-        decision,
+        refusal,
+        refused_target,
+        labels,
         warnings: view.warnings,
     })
 }
@@ -220,9 +244,6 @@ mod tests {
             .expect("decision");
         assert!(called.get());
         assert_eq!(outcome.now, datetime!(2026-11-20 17:00 UTC));
-        assert_eq!(
-            outcome.decision.expect_err("expired").reason.code,
-            RefusalCode::Expired
-        );
+        assert_eq!(outcome.refusal.expect("expired").code, RefusalCode::Expired);
     }
 }
