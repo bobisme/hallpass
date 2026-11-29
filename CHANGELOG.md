@@ -552,8 +552,29 @@ Changes since commit d70c09f.
 - The `permits` JSON reply drops the top-level `target`, `name` and
   `label`: read `targets[]`, as for `spend`.
 
+- `--pass` is optional. Without it, the one `*.pass.toml` in the current
+  directory is used (no parent search, no environment variable); the
+  command says so on stderr and JSON has `pass_found`. None or several is a
+  usage error that lists them. `hallpass init` with no file writes
+  `engagement.pass.toml`.
+- The `debit-batch` ledger line is version 2 (per-unit `charges`); version
+  1 batch lines are no longer read. `SpendBatchOutcome` drops `counter`,
+  `total`, `spent`, `remaining` and gains `charges` and `refused_target`.
+- `PermitOutcome.decision` and `CapacityOutcome.decision` are replaced by
+  `refusal` (and `refused_target`); every outcome has `is_allowed()`, spend
+  outcomes `is_recorded()`.
+- `pass rehearse` steps use `to` (one target or an array), as `pass test`
+  cases do; `targets` is gone.
+
 ### Added
 
+- `Hallpass::spend_batch` units may charge several counters and check
+  several targets, with required counters per unit and running totals.
+- `audit manifest` always reports ledger entries the manifest does not
+  cover; `--complete` exits 2 (`manifest-incomplete`) when there are any.
+- `pass lint --strict` exits 2 on any finding of severity warning; findings
+  carry a severity.
+- `StateDir::from_xdg_state_home`.
 - `SpendRequest::new(Charge::new(..)).charge(..).to(NamedTarget::new(..).named(..))`,
   `PermitRequest`, `Status`, and a crate example run by `cargo test --doc`.
 - `pass test` accepts `ADDR:PORT/PROTO@NAME` and native TOML datetimes.
@@ -1136,3 +1157,9 @@ Changes since commit d70c09f.
 - `spend --dry-run` help now says it checks that the ledger and state
   directory are writable; unit tests cover the private file-safety checks
   that lost integration tests in bn-13bf (bn-szc7).
+- Third external evaluation (Gemini, 8.5/10): `spend_batch` could not
+  batch a pass with required counters (bn-3kji); the tldr said errors go
+  to stderr and missed `would-allow`; `pass test` and `pass rehearse` named
+  the target field differently; lint had no strict mode (bn-13ea); a
+  partial manifest passed silently; outcome types were inconsistent
+  (bn-tf5x); `--pass` had to be typed on every command (bn-3b3i).

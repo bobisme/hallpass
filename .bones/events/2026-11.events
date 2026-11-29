@@ -956,3 +956,7 @@
 1795916985235811	hallpass-dev	itc:AQ		item.assign	bn-tf5x	{"action":"assign","agent":"hallpass-dev"}	blake3:TYpHbt42PWgjAiSbl-XtonufagbwfnsrEyvBcG_mX7k
 1795916985250507	hallpass-dev	itc:AQ		item.move	bn-3b3i	{"state":"doing"}	blake3:CnD7ERjtK5Npi9TDQVENUDF176nv9zTCm3_5bxyYBMk
 1795916985254332	hallpass-dev	itc:AQ		item.assign	bn-3b3i	{"action":"assign","agent":"hallpass-dev"}	blake3:nxThyxvAncR-er-d7Ab16uKTbqxNv30T2_xWnm0Sgyk
+1795918602472914	hallpass-dev	itc:AQ		item.move	bn-3kji	{"state":"done"}	blake3:MKDH-XWuJ65Shs3ydRXhR0qYqf068SoGsWHTgsnh8YI
+1795918602500236	hallpass-dev	itc:AQ		item.move	bn-13ea	{"state":"done"}	blake3:JxbdgxnPo_xhpcyIkon215N06YQmjNWRPxkFsjCMcC8
+1795918602518741	hallpass-dev	itc:AQ		item.move	bn-tf5x	{"state":"done"}	blake3:82-wFERgPS1O0SK-WJi_cP6JkgGfKEVN3laKKcM1Ebk
+1795918602544677	hallpass-dev	itc:AQ		item.move	bn-3b3i	{"state":"done"}	blake3:ol5C2d4DeK5R5not1qm10n1XaDIP44EuV_lxVOVSEqY
