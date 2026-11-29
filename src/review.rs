@@ -1,6 +1,7 @@
 //! Read-only approval review helpers. These intentionally make no ledger or
 //! authorization changes: review output is evidence for an owner, never a
 //! permission to spend.
+use crate::request::TargetList;
 use crate::{
     Decision, Destination, HostName, LoadedPass, NamedTarget, Pass, Problem, Target, stamp,
 };
@@ -493,6 +494,9 @@ pub fn diff(old: &LoadedPass, new: &LoadedPass) -> DiffReport {
 #[derive(Clone, Debug, Serialize)]
 pub struct OverlapFinding {
     pub code: &'static str,
+    /// `warning` when the unnamed rule admits the request and the owner did
+    /// not acknowledge the overlap; `note` otherwise.
+    pub severity: &'static str,
     pub named_label: String,
     pub unnamed_label: String,
     pub address: String,
@@ -525,6 +529,8 @@ pub struct LintReport {
 pub struct EdgeHostFinding {
     /// `host-on-network-edge`.
     pub code: &'static str,
+    /// Always `warning`.
+    pub severity: &'static str,
     /// The destination that lists the address.
     pub label: String,
     pub address: String,
@@ -572,6 +578,7 @@ fn edge_host_findings(pass: &Pass) -> Vec<EdgeHostFinding> {
                 .collect();
             Some(EdgeHostFinding {
                 code: "host-on-network-edge",
+                severity: "warning",
                 label: host.label.clone(),
                 address: ip.to_string(),
                 network_label: net.label.clone(),
@@ -620,6 +627,8 @@ pub const WIDE_PORT_GRANT: u32 = 1024;
 pub struct PortGrantFinding {
     /// `wide-port-grant`.
     pub code: &'static str,
+    /// Always `note`: the owner may approve a wide grant as written.
+    pub severity: &'static str,
     pub label: String,
     pub protocol: String,
     /// The ports, sorted and merged, as `1-1024, 8080`.
@@ -652,6 +661,7 @@ fn port_grant_findings(pass: &Pass) -> Vec<PortGrantFinding> {
             };
             Some(PortGrantFinding {
                 code: "wide-port-grant",
+                severity: "note",
                 label: d.label.clone(),
                 protocol: d.protocol.to_string(),
                 message: format!(
@@ -744,8 +754,14 @@ pub fn lint(pass: &Pass, now: OffsetDateTime) -> LintReport {
                                 (false, Some(reason.code.as_str().to_owned()))
                             }
                         };
+                    let acknowledged = named.overlap_acknowledged.contains(&unnamed.label);
                     report.findings.push(OverlapFinding {
                         code: "name-restriction-overlap",
+                        severity: if effective && !acknowledged {
+                            "warning"
+                        } else {
+                            "note"
+                        },
                         named_label: named.label.clone(),
                         unnamed_label: unnamed.label.clone(),
                         address: ip.to_string(),
@@ -755,7 +771,7 @@ pub fn lint(pass: &Pass, now: OffsetDateTime) -> LintReport {
                         port_end: end,
                         effective,
                         inactive_reason,
-                        acknowledged: named.overlap_acknowledged.contains(&unnamed.label),
+                        acknowledged,
                     });
                 }
                 if b <= d {
@@ -1033,11 +1049,15 @@ pub fn duplicate_destination_warnings(pass: &Pass) -> Vec<String> {
 struct ReviewCase {
     id: String,
     expected: String,
-    target: Target,
-    name: Option<HostName>,
+    /// The targets of `to`, checked in order; the first refusal is the actual code.
+    targets: Vec<NamedTarget>,
     now: OffsetDateTime,
     duration: u32,
 }
+
+/// The keys a suite case accepts. A scenario step shares `id`, `at`, `to`,
+/// `name` and `duration` with it.
+const CASE_KEYS: &[&str] = &["id", "at", "to", "name", "duration", "expected"];
 
 /// The codes a case's `expected` may name: `allowed`, or the stable refusal
 /// code a decision gives.
@@ -1131,8 +1151,11 @@ fn parse_cases(text: &str) -> Result<Vec<ReviewCase>, String> {
     for item in arr {
         let t = item.as_table().ok_or("case must be a table")?;
         for key in t.keys() {
-            if !["id", "at", "to", "name", "duration", "expected"].contains(&key.as_str()) {
-                return Err(format!("unknown case key `{key}`"));
+            if !CASE_KEYS.contains(&key.as_str()) {
+                return Err(format!(
+                    "unknown case key `{key}`; the allowed keys are {}",
+                    CASE_KEYS.join(", ")
+                ));
             }
         }
         let id = t
@@ -1145,22 +1168,18 @@ fn parse_cases(text: &str) -> Result<Vec<ReviewCase>, String> {
         if !ids.insert(id) {
             return Err(format!("duplicate case id `{id}`"));
         }
-        let to = t
+        let to: TargetList = t
             .get("to")
-            .and_then(Value::as_str)
-            .ok_or("case.to missing")?;
-        let NamedTarget {
-            target,
-            name: to_name,
-        } = to.parse()?;
-        let name = match (t.get("name"), to_name) {
-            (None, to_name) => to_name,
-            (Some(Value::String(_)), Some(_)) => {
-                return Err("case.to already names a host with `@`, and case.name is also set; keep one of them".into());
-            }
-            (Some(Value::String(s)), None) => Some(s.parse()?),
-            (Some(_), _) => return Err("case.name must be a string".into()),
+            .ok_or("case.to missing")?
+            .clone()
+            .try_into()
+            .map_err(|_| "case.to must be one target string or an array of them")?;
+        let name = match t.get("name") {
+            None => None,
+            Some(Value::String(s)) => Some(s.as_str()),
+            Some(_) => return Err("case.name must be a string".into()),
         };
+        let targets = to.named("case", name)?;
         let now = match t.get("at") {
             None => return Err("case.at missing".into()),
             Some(Value::Datetime(dt)) => crate::pass::from_toml_datetime(dt)?,
@@ -1191,8 +1210,7 @@ fn parse_cases(text: &str) -> Result<Vec<ReviewCase>, String> {
         out.push(ReviewCase {
             id: id.to_owned(),
             expected: expected.to_owned(),
-            target,
-            name,
+            targets,
             now,
             duration,
         });
@@ -1204,15 +1222,15 @@ fn evaluate_cases(pass: &Pass, cases: &[ReviewCase]) -> Vec<serde_json::Value> {
     cases
         .iter()
         .map(|case| {
-            let actual = match pass.permits_named(
-                &case.target,
-                case.name.as_ref(),
-                case.now,
-                Duration::seconds(i64::from(case.duration)),
-            ) {
-            Decision::Allowed { .. } => "allowed".to_owned(),
-            Decision::Refused(r) => r.code.as_str().to_owned(),
-            };
+            let needed = Duration::seconds(i64::from(case.duration));
+            let actual = case
+                .targets
+                .iter()
+                .find_map(|t| match pass.permits_named(&t.target, t.name.as_ref(), case.now, needed) {
+                    Decision::Allowed { .. } => None,
+                    Decision::Refused(r) => Some(r.code.as_str().to_owned()),
+                })
+                .unwrap_or_else(|| "allowed".to_owned());
             serde_json::json!({"id":case.id,"expected":case.expected,"actual":actual,"duration":case.duration,"match":case.expected==actual})
         })
         .collect()

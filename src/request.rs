@@ -64,6 +64,65 @@ impl std::str::FromStr for NamedTarget {
     }
 }
 
+/// The `to` key of a suite case or a scenario step: one target string, or an
+/// array of them checked in order. Shared by `pass test` and `pass rehearse`.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Deserialize)]
+#[serde(untagged)]
+pub enum TargetList {
+    One(String),
+    Many(Vec<String>),
+}
+
+impl TargetList {
+    /// The targets as written, in order.
+    #[must_use]
+    pub fn texts(&self) -> Vec<&str> {
+        match self {
+            Self::One(text) => vec![text.as_str()],
+            Self::Many(texts) => texts.iter().map(String::as_str).collect(),
+        }
+    }
+
+    /// The parsed targets. `name` is the case's or step's `name` key: it
+    /// applies only to a single target, and only when no target names a host
+    /// with `@`. `owner` (`case` or `step`) names the key in each message.
+    ///
+    /// # Errors
+    ///
+    /// Returns the message for an empty list, too many targets, a bad target,
+    /// or a name that conflicts with the target.
+    pub fn named(&self, owner: &str, name: Option<&str>) -> Result<Vec<NamedTarget>, String> {
+        let texts = self.texts();
+        if texts.is_empty() {
+            return Err(format!("{owner}.to must name one target or more"));
+        }
+        if texts.len() > MAX_TARGETS {
+            return Err(format!(
+                "{owner}.to takes at most {MAX_TARGETS} targets; split the {owner}"
+            ));
+        }
+        let mut out = texts
+            .iter()
+            .map(|text| text.parse::<NamedTarget>())
+            .collect::<Result<Vec<_>, _>>()?;
+        match (name, out.as_mut_slice()) {
+            (None, _) => {}
+            (Some(_), [only]) if only.name.is_some() => {
+                return Err(format!(
+                    "{owner}.to already names a host with `@`, and {owner}.name is also set; keep one of them"
+                ));
+            }
+            (Some(text), [only]) => only.name = Some(text.parse()?),
+            (Some(_), _) => {
+                return Err(format!(
+                    "{owner}.name applies to one target; with several targets, put @NAME after each address in {owner}.to"
+                ));
+            }
+        }
+        Ok(out)
+    }
+}
+
 /// A policy refusal and, for a target-specific decision, its one-based position.
 #[derive(Clone, Debug)]
 pub struct TargetRefusal {

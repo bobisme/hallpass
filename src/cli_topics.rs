@@ -356,7 +356,7 @@ rehearsal units on purpose.
 A caller must refuse test_clock: true for live work. To simulate a run
 without any ledger write, use a scenario file instead:
   hallpass pass rehearse --pass PASS scenario.toml
-Each [[step]] has an id, at and charges; the simulation reserves nothing.
+Each [[step]] has an id, at and charges, and optional to and duration; the simulation reserves nothing.
 See also: adoption, counters.",
     },
     Topic {

@@ -230,6 +230,9 @@ enum PassVerb {
     Lint {
         #[command(flatten)]
         pass: PassArg,
+        /// Exit 2 when a finding has severity warning. Notes never fail.
+        #[arg(long)]
+        strict: bool,
     },
     /// Before a run: count identical debit units that fit the current budgets.
     #[command(
@@ -1202,7 +1205,7 @@ fn approval_text_warnings(pass: &crate::Pass) -> Vec<String> {
 /// The lint report. Its first line counts every finding it lists and every
 /// warning `emit` prints for it, so a report with only a warning does not
 /// read as clean.
-fn review_lint(file: &Path, clock: &Clock) -> Output {
+fn review_lint(file: &Path, clock: &Clock, strict: bool) -> Output {
     let loaded = match crate::load(file) {
         Ok(v) => v,
         Err(e) => return error_output("pass lint", Some(file), &e),
@@ -1266,9 +1269,24 @@ fn review_lint(file: &Path, clock: &Clock) -> Output {
         list.extend(ports.iter().map(|f| json!(f)));
         list.extend(edges.iter().map(|f| json!(f)));
     }
+    // Only findings decide --strict; the warnings list is advice about the
+    // window, the names and the approval text.
+    let failing = listed
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|f| f["severity"] == "warning")
+        .count();
+    let failed = strict && failing > 0;
+    if failed {
+        let _ = writeln!(
+            text,
+            "--strict: {failing} finding(s) at severity warning. Ask the owner about each one, or fix the destinations, then run pass lint --strict again."
+        );
+    }
     Output {
-        code: OK,
-        json: json!({"command":"pass lint","result":"ok","file":file.display().to_string(),"digest":loaded.digest.to_string(),"findings":listed,"truncated":truncated,"warnings":warnings,"window_warnings":window}),
+        code: if failed { REFUSED } else { OK },
+        json: json!({"command":"pass lint","result":if failed {"findings"} else {"ok"},"strict":strict,"failing_findings":failing,"file":file.display().to_string(),"digest":loaded.digest.to_string(),"findings":listed,"truncated":truncated,"warnings":warnings,"window_warnings":window}),
         text,
     }
 }
@@ -3410,7 +3428,7 @@ fn dispatch_pass(verb: &PassVerb, clock: &Clock) -> Output {
     match verb {
         PassVerb::Digest { pass } => digest(&pass.file),
         PassVerb::Id { owner, reference } => approval_id(owner, reference),
-        PassVerb::Lint { pass } => review_lint(&pass.file, clock),
+        PassVerb::Lint { pass, strict } => review_lint(&pass.file, clock, *strict),
         PassVerb::Capacity { unit, .. } => cli_debit::run_capacity(unit, clock),
         PassVerb::Diff(args) => cli_diff::review_diff(args),
         PassVerb::Test {

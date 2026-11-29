@@ -1036,8 +1036,12 @@ A local UTF-8 TOML scenario has `version = 1` and 1–128 ordered `[[step]]`
 tables. Each table supplies a unique pass-style identifier `id`, a quoted RFC
 3339 `at` instant and an ordered list of `charges = [{counter = "bytes", n = 40}]`.
 Instants may be equal and must be nondecreasing. Optional `duration` is an
-unsigned 32-bit count of seconds. Optional `targets` lists up to 64 literal
-endpoints in spend's `ADDR:PORT/PROTO[@NAME]` syntax. Each step has 1–64
+unsigned 32-bit count of seconds. Optional `to` is one literal endpoint in
+spend's `ADDR:PORT/PROTO[@NAME]` syntax, or an array of up to 64 of them checked
+in order: the same key as a `pass test` case. Optional `name` sets the host name
+of a single `to` target without `@`. A step with several targets writes `@NAME`
+after each address instead. An unknown key is refused, and the message lists the
+allowed keys: `id`, `at`, `to`, `name`, `duration`, `charges`. Each step has 1–64
 distinct positive charges. The scenario file limit is 256 KiB.
 
 The command reads one validated pass and compares its ledger with the witness.
@@ -1153,7 +1157,13 @@ The overall verdict is `contained` (exit 0) only when the endpoint result is `co
 
 `hallpass pass lint --pass PASS` reports named rules overlapping nameless rules for the
 same address family, protocol, and ports; each claimed effective allowance
-is replayed through `permits_named` at the supplied time. Lint reports at
+is replayed through `permits_named` at the supplied time. Each finding has a
+`severity`. A `name-restriction-overlap` that admits a request without a name,
+and that the owner has not acknowledged, is `warning`; an inactive or
+acknowledged one is `note`. `host-on-network-edge` is `warning`, and
+`wide-port-grant` is `note`. `--strict` exits 2 when any finding is `warning`;
+without it, lint exits 0 with findings. The `warnings` list is not a finding list
+and does not count toward `--strict`. Lint reports at
 most 256 findings and indicates when it truncated the list. The finding code
 is `name-restriction-overlap`. `check` and `status` also warn about each
 such pair, in text and in `warnings` and `name_restriction_overlaps`. The
@@ -1279,6 +1289,13 @@ digest-pinning workflow in the [integration guide](INTEGRATING.md#signing-and-ve
 `hallpass pass test --pass PASS SUITE` checks up to 1,024 ordered cases offline.
 Exit 0 means all cases matched, 2 means an expectation differed, and 1 means
 invalid input or an error. See the [example suite](review-suite.toml).
+
+Each `[[case]]` has `id`, `at`, `to` and `expected`, with optional `name` and
+`duration`. `to` takes the same forms as a rehearsal step's: one
+`ADDR:PORT/PROTO[@NAME]` string, or an array of up to 64, checked in order. The
+first refusal is the case's actual code, and `allowed` when every target is
+permitted. `name` applies to a single target only. A key other than these is
+refused, and the message lists the allowed keys.
 The opt-in `--strength` mode first checks the baseline, then evaluates up to 64
 in-memory mutations that only loosen the pass: remove destination name
 restrictions, extend a port range by one adjacent valid port, widen a network
@@ -1592,7 +1609,7 @@ one-line messages. Callers read the JSON, not this text.
 | `pass verify` | `verified` | `unverified` | invalid pass, unavailable verifier or input |
 | `pass diff` | field comparison completed, including any requested sample or projection; with `--containment`, overall `contained` | `--containment`: `expanded`, `widened` or `inconclusive`; `--budget-impact`: different pass IDs | invalid pass, instant or usage, unusable accounting evidence |
 | `pass coverage` | `covered` | `gaps` | invalid declaration or pass |
-| `pass lint` | the report, with or without findings | never | invalid pass |
+| `pass lint` | the report, with or without findings; with `--strict`, no finding of severity `warning` | with `--strict`, a finding of severity `warning` | invalid pass |
 | `pass test` | every case matched; with `--strength`, `complete` | a mismatch; with `--strength`, survivors, partial analysis or a failed baseline | invalid pass or suite |
 | `archive list` | the revisions are listed (also none) | never | unusable or damaged archive directory or entry |
 | `pass id` | the ID is printed | never | bad arguments, including an owner or reference that a pass could not hold (the text rules of PASS-FORMAT.md) |
@@ -1774,7 +1791,8 @@ pass path use `file`. A `refusal` is `{code, message}` or null.
   null when refused), `refused_target` (one-based, or null), `refusal`,
   `window`.
 - **spend**: every reply (`allowed`, `would-allow` or `refused`) has the
-  same keys, whatever the flags. `file`, `digest`, `pass_id`, `now`,
+  same keys, whatever the flags. A failed spend replies with `result = "error"`
+  and an `error` object instead. `file`, `digest`, `pass_id`, `now`,
   `test_clock`, `charges` (list of `{counter, n, total, spent, remaining,
   projected_spent}` in request order, one entry for a positional COUNTER;
   `total` and `remaining` null for an unknown counter, `spent` after the
@@ -1926,9 +1944,11 @@ pass path use `file`. A `refusal` is `{code, message}` or null.
   is `{target, name, at, before, after, change, bypasses_names_of}`.
 - **pass coverage**: `pass_id`, `digest`, `declared`,
   `require_target`, `findings` (each with its `code`).
-- **pass lint**: `digest`, `findings` (`name-restriction-overlap` rows, then
-  `wide-port-grant` rows `{code, label, protocol, ports, port_count,
-  message}`, then `host-on-network-edge` rows `{code, label, address,
+- **pass lint**: `digest`, `strict`, `failing_findings` (the count of findings
+  with severity `warning`), `result` (`ok`, or `findings` when `--strict` exits
+  2), `findings` (`name-restriction-overlap` rows, then
+  `wide-port-grant` rows `{code, severity, label, protocol, ports, port_count,
+  message}`, then `host-on-network-edge` rows `{code, severity, label, address,
   network_label, network, edge, allowed, message}`; see "Name overlaps and
   declared breadth"), `truncated`,
   `window_warnings` (as in "Window warnings").

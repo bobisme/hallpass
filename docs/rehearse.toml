@@ -4,7 +4,7 @@ version = 1
 id = "first"
 at = "2026-11-20T09:00:00Z"
 duration = 20
-targets = ["192.0.2.10:443/tcp@app.example.org"]
+to = "192.0.2.10:443/tcp@app.example.org"
 charges = [{ counter = "requests", n = 1 }, { counter = "bytes", n = 40 }]
 
 [[step]]

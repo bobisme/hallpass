@@ -15,8 +15,8 @@ use super::{
     verified_snapshot,
 };
 use crate::{
-    DebitCharge, DebitRequest, Error, LoadedPass, MAX_TARGETS, NamedTarget, SpendOutcome, StateDir,
-    Tally, UnitCharge,
+    DebitCharge, DebitRequest, Error, LoadedPass, NamedTarget, SpendOutcome, StateDir, Tally,
+    UnitCharge, request::TargetList,
 };
 
 /// Maximum UTF-8 scenario size, including whitespace.
@@ -38,8 +38,12 @@ struct Step {
     at: String,
     #[serde(default)]
     duration: u32,
+    /// One target or an array, as in `pass test` cases.
     #[serde(default)]
-    targets: Vec<String>,
+    to: Option<TargetList>,
+    /// The host name for a single target, as in `pass test` cases.
+    #[serde(default)]
+    name: Option<String>,
     charges: Vec<DebitCharge>,
 }
 
@@ -92,14 +96,15 @@ fn steps(path: &Path) -> Result<Vec<ValidatedStep>, Error> {
         if previous.is_some_and(|at| instant < at) {
             return Err(bad_step("instants must be nondecreasing"));
         }
-        if step.targets.len() > MAX_TARGETS {
-            return Err(bad_step(&format!("maximum is {MAX_TARGETS} targets")));
-        }
-        let targets = step
-            .targets
-            .iter()
-            .map(|s| s.parse::<NamedTarget>().map_err(|e| bad_step(&e)))
-            .collect::<Result<_, _>>()?;
+        let targets = match &step.to {
+            None if step.name.is_some() => {
+                return Err(bad_step("name needs a to target; add to, or remove name"));
+            }
+            None => Vec::new(),
+            Some(to) => to
+                .named("step", step.name.as_deref())
+                .map_err(|e| bad_step(&e))?,
+        };
         check_charges(
             step.charges.len(),
             step.charges.iter().map(|c| (c.counter.as_str(), c.amount)),
@@ -162,6 +167,17 @@ pub struct StepRefusal {
     pub code: &'static str,
     pub message: String,
     pub target: Option<usize>,
+}
+
+impl Step {
+    /// The targets as written in `to`, with the `name` key after a single one.
+    fn targets(&self) -> Vec<String> {
+        let texts = self.to.as_ref().map_or_else(Vec::new, TargetList::texts);
+        match (texts.as_slice(), &self.name) {
+            ([only], Some(name)) => vec![format!("{only}@{name}")],
+            _ => texts.into_iter().map(str::to_owned).collect(),
+        }
+    }
 }
 
 impl ValidatedStep {
@@ -254,11 +270,12 @@ pub fn rehearse(
                 status = "would-allow";
             }
         }
+        let targets = step.input.targets();
         results.push(StepResult {
             id: step.input.id,
             at: step.input.at,
             duration: step.input.duration,
-            targets: step.input.targets,
+            targets,
             charges: step.input.charges,
             status,
             refusal,

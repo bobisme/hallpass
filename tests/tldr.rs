@@ -3,6 +3,7 @@
 //! printed, every command line in it runs as written, and its VALUES match
 //! what the program does.
 
+use std::collections::BTreeSet;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
@@ -278,11 +279,7 @@ fn the_values_match_the_program() {
         assert_ne!(out.status.code(), Some(1), "{example}");
     }
 
-    // result: allowed | refused | error, and exit: 0 ok, 1 error, 2 refused
-    assert_eq!(
-        value_line(&text, "result"),
-        "allowed | refused | error       (JSON)"
-    );
+    // exit: 0 ok, 1 error, 2 refused
     assert!(value_line(&text, "exit").starts_with("0 ok \u{b7} 1 error \u{b7} 2 refused"));
     let json = |args: &[&str]| {
         let mut all = vec!["--json"];
@@ -291,6 +288,33 @@ fn the_values_match_the_program() {
         let v: Value = serde_json::from_slice(&out.stdout).expect("json");
         (out.status.code().expect("code"), v)
     };
+    // result: every value spend emits, each seen from the program. The
+    // tldr line lists exactly those, before its "(JSON" note.
+    let mut seen = BTreeSet::new();
+    let (code, v) = json(&[
+        "spend",
+        "--pass",
+        pass,
+        "calls",
+        "--dry-run",
+        "--to",
+        "192.0.2.10:5060/udp",
+    ]);
+    assert_eq!((code, v["result"].as_str()), (0, Some("would-allow")));
+    seen.insert("would-allow".to_owned());
+    let (code, v) = json(&[
+        "spend",
+        "--pass",
+        pass,
+        "calls",
+        "--to",
+        "192.0.2.11:5060/udp",
+    ]);
+    assert_eq!((code, v["result"].as_str()), (2, Some("refused")));
+    seen.insert("refused".to_owned());
+    let (code, v) = json(&["spend", "--pass", "missing.toml", "calls"]);
+    assert_eq!((code, v["result"].as_str()), (1, Some("error")));
+    seen.insert("error".to_owned());
     let (code, v) = json(&[
         "spend",
         "--pass",
@@ -301,15 +325,13 @@ fn the_values_match_the_program() {
     ]);
     assert_eq!((code, v["result"].as_str()), (0, Some("allowed")));
     assert!(v["seq"].as_u64().is_some_and(|s| s > 0), "{v}");
-    let (code, v) = json(&[
-        "spend",
-        "--pass",
-        pass,
-        "calls",
-        "--to",
-        "192.0.2.11:5060/udp",
-    ]);
-    assert_eq!((code, v["result"].as_str()), (2, Some("refused")));
-    let (code, v) = json(&["spend", "--pass", "missing.toml", "calls"]);
-    assert_eq!((code, v["result"].as_str()), (1, Some("error")));
+    seen.insert("allowed".to_owned());
+    let listed: BTreeSet<String> = value_line(&text, "result")
+        .split("(JSON")
+        .next()
+        .unwrap_or_default()
+        .split('|')
+        .map(|v| v.trim().to_owned())
+        .collect();
+    assert_eq!(listed, seen, "{text}");
 }

@@ -155,13 +155,13 @@ fn guide(name: &str) -> Guide {
         ),
         "pass rehearse" => g(
             &[
-                "hallpass pass rehearse --pass engagement.pass.toml scenario.toml",
+                "# scenario.toml, then: hallpass pass rehearse --pass engagement.pass.toml scenario.toml\nversion = 1\n[[step]]\nid = \"first\"\nat = \"2026-11-20T09:00:00Z\"\nduration = 20\nto = \"192.0.2.10:5060/udp\"\ncharges = [{ counter = \"calls\", n = 1 }]\n[[step]]\nid = \"second\"\nat = \"2026-11-20T09:01:00Z\"\nto = [\"192.0.2.10:5060/udp\", \"192.0.2.10:10000/udp\"]\ncharges = [{ counter = \"calls\", n = 1 }]",
                 "hallpass --format json pass rehearse --pass engagement.pass.toml scenario.toml",
             ],
-            "Write a version 1 TOML scenario: each [[step]] has a unique id, a quoted RFC 3339 at, and charges = [{counter = 'bytes', n = 40}].\nRead starting_spent, steps[].balances and stopped_at; exit 2 marks the first simulated refusal.\nA simulation reserves nothing.",
+            "Write a version 1 TOML scenario: each [[step]] has a unique id, a quoted RFC 3339 at and charges = [{counter = 'calls', n = 1}].\nAdd to for the targets: one ADDR:PORT/PROTO[@NAME] string or an array, checked in order, as in pass test.\nRead starting_spent, steps[].balances and stopped_at; exit 2 marks the first simulated refusal.\nA simulation reserves nothing.",
             "for each actual unit: hallpass spend --pass PASS COUNTER --to ADDR:PORT/PROTO",
             &["counters", "rehearsal"],
-            "Optional duration is in seconds and targets use ADDR:PORT/PROTO[@NAME].",
+            "Optional duration is in seconds. name sets the host name for a single to target; with several, write @NAME after each address.\nAn unknown key is refused, and the message lists the allowed keys: id, at, to, name, duration, charges.",
         ),
         "pass capacity" => g(
             &[
@@ -285,18 +285,21 @@ fn guide(name: &str) -> Guide {
             "Supply --can names when it checks the application name.\nSupply --can target-on-every-debit when it sends a checked target on every debit and repeat --can charge:COUNTER for every budget it charges.\nUse --can none for an empty profile.\nExit 0 (covered) describes declared features.",
         ),
         "pass lint" => g(
-            &["hallpass pass lint --pass engagement.pass.toml"],
-            "Read the findings: overlapping destination names and ports, and destinations that grant more than 1024 ports (wide-port-grant).\nLint is advisory and can return exit 0 with findings.",
+            &[
+                "hallpass pass lint --pass engagement.pass.toml",
+                "hallpass pass lint --strict --pass engagement.pass.toml",
+            ],
+            "Read the findings: overlapping destination names and ports, destinations that grant more than 1024 ports (wide-port-grant), and hosts on a network's edge.\nEach finding has a severity: warning or note.\nWithout --strict, lint is advisory and exits 0 with findings. With --strict it exits 2 when any finding is a warning; notes never fail.",
             "ask the owner about each finding, then hallpass check",
             &["targets"],
-            "truncated is true when overlaps were omitted. Read the warnings too.",
+            "truncated is true when overlaps were omitted. Read the warnings too. JSON: strict, failing_findings and result (findings when --strict fails).\nwarning: name-restriction-overlap that admits a request without a name, and not acknowledged by the owner; host-on-network-edge.\nnote: name-restriction-overlap that is inactive or acknowledged, and wide-port-grant.",
         ),
         "pass test" => g(
             &[
-                "hallpass pass test --pass engagement.pass.toml owner-suite.toml",
+                "# owner-suite.toml, then: hallpass pass test --pass engagement.pass.toml owner-suite.toml\nversion = 1\n[[case]]\nid = \"udp-allowed\"\nat = 2026-11-20T09:00:00Z\nto = \"192.0.2.10:5060/udp\"\nduration = 60\nexpected = \"allowed\"\n[[case]]\nid = \"other-address\"\nat = 2026-11-20T09:00:00Z\nto = [\"192.0.2.10:5060/udp\", \"192.0.2.11:5060/udp\"]\nexpected = \"address-not-listed\"",
                 "hallpass --format json pass test --pass engagement.pass.toml owner-suite.toml --strength",
             ],
-            "Write a suite: each [[case]] has id, at, to and expected, with optional name and duration.\nexpected is allowed or a refusal code, such as address-not-listed or expired.\nAll evaluations are offline; a failed case exits 2.",
+            "Write a suite: each [[case]] has id, at, to and expected, with optional name and duration.\nto is one ADDR:PORT/PROTO[@NAME] string or an array checked in order; the first refusal is the actual code.\nexpected is allowed or a refusal code, such as address-not-listed or expired.\nAll evaluations are offline; a failed case exits 2.",
             "add --strength to find restrictions the suite does not protect",
             &["targets", "windows"],
             "The refusal codes a case can expect: not-yet-valid, expired, revoked, window-too-short, embedded-ipv4, network-or-broadcast, address-not-listed, port-not-listed, name-required, name-not-listed, unknown-counter, ceiling-reached or pass-changed. Any other value is refused, with the nearest code as a suggestion.\n--strength evaluates the baseline, then bounded in-memory copies with destination names removed, an adjacent valid port added, a network widened by one bit, the other transport added, or the window moved one second wider.\nMutations that cannot be observed or would not validate, such as ceilings, are reported as skipped.\nInspect mutation_strength.mutations and first_distinguishing_case.\nSurvivors and partial analysis exit 2; survivors are review prompts.",
@@ -446,19 +449,28 @@ fn numbered(steps: &str) -> String {
         .join("\n")
 }
 
+/// Each example with its later lines indented to sit under the first, so a
+/// multi-line example (a TOML file) reads as one block.
+fn indented(examples: &[&str]) -> Vec<String> {
+    examples
+        .iter()
+        .map(|example| example.replace('\n', "\n  "))
+        .collect()
+}
+
 /// The text after the options: an example, the steps, the next step and
 /// the topics; with --verbose, every example and detail too.
 fn after_help(path: &str, info: &Guide, verbose: bool) -> String {
     let root = path == "hallpass";
     let mut out = if verbose {
-        format!("Examples\n  {}\n\n", info.examples.join("\n  "))
+        format!("Examples\n  {}\n\n", indented(info.examples).join("\n  "))
     } else if root {
         // The steps name the commands; an example would repeat one.
         String::new()
     } else {
         format!(
             "Example\n  {}\n\n",
-            info.examples.first().copied().unwrap_or_default()
+            indented(&info.examples[..info.examples.len().min(1)]).join("")
         )
     };
     if root {

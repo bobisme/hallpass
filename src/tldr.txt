@@ -53,13 +53,14 @@ THE RULE FOR CALLERS
 
   Send only after spend exits 0 with RECORDED (--json: "result":"allowed" and a "seq").
   Exit 2 is REFUSED: nothing was recorded; do not send.
-  Exit 1 is an error: read stderr (it says whether anything was recorded), then run doctor.
+  Exit 1 is an error: read stderr. With --json, stderr is empty: read the "error"
+  object on stdout ("recording" says whether anything was recorded), then run doctor.
 
 VALUES
 
   --to        ADDR:PORT/PROTO[@NAME]   192.0.2.10:443/tcp, [2001:db8::1]:53/udp@ns.example.org
   protocol    tcp | udp
-  result      allowed | refused | error       (JSON)
+  result      allowed | refused | would-allow | error   (JSON; would-allow is --dry-run)
   exit        0 ok · 1 error · 2 refused, mismatch or gap
 
 PATTERNS

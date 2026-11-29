@@ -84,7 +84,7 @@ fn count_matches_rehearsal_and_keeps_a_fresh_pass_untouched() {
     for i in 1..=5 {
         writeln!(
             scenario,
-            "\n[[step]]\nid = 'unit-{i}'\nat = '{NOW}'\nduration = 30\ntargets = ['{WEB}']\ncharges = [{{counter = 'requests', n = 1}}, {{counter = 'bytes', n = 24}}]"
+            "\n[[step]]\nid = 'unit-{i}'\nat = '{NOW}'\nduration = 30\nto = ['{WEB}']\ncharges = [{{counter = 'requests', n = 1}}, {{counter = 'bytes', n = 24}}]"
         ).expect("scenario");
     }
     let path = f.dir.path().join("scenario");
