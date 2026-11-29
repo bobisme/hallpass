@@ -28,6 +28,13 @@ const WEB: &str = "192.0.2.10:443/tcp@app.example.com";
 const EXTRA: &str = "192.0.2.99:443/tcp";
 const TRUST: &str = "--allowed-signers";
 
+/// The receipts audit with --verbose, which lists each confirmed entry.
+fn verbose_receipts() -> Vec<&'static str> {
+    let mut args = vec!["--verbose"];
+    args.extend(audited("audit receipts"));
+    args
+}
+
 /// An audit with the auditor's trusted signers file, naming the owner.
 fn audited(command: &str) -> [&str; 10] {
     [
@@ -297,7 +304,7 @@ fn the_evaluator_scenario_names_the_unapproved_revision_and_is_not_complete() {
     );
     assert!(rows[1]["approval"].is_null());
 
-    let text = env.text(&audited("audit receipts"), 2);
+    let text = env.text(&verbose_receipts(), 2);
     assert!(text.starts_with("Receipt audit incomplete."), "{text}");
     assert!(!text.contains("audit complete"), "{text}");
     let line = |prefix: &str| {
@@ -360,7 +367,7 @@ fn signing_the_revision_later_upgrades_it_and_a_signed_engagement_audits_clean()
     assert_eq!(receipts["result"], "complete", "{receipts}");
     assert_eq!(receipts["gaps"], json!({}));
     assert_eq!(receipts["revisions"]["unverified"], 0);
-    let text = env.text(&audited("audit receipts"), 0);
+    let text = env.text(&verbose_receipts(), 0);
     assert!(text.starts_with("Receipt audit complete."), "{text}");
     assert_eq!(text.matches(" confirmed\n").count(), 2, "{text}");
     assert!(

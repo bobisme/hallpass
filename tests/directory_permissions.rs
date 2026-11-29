@@ -171,7 +171,7 @@ fn a_world_writable_directory_refuses_spend_and_records_nothing() {
     assert_eq!(json["error"]["recording"], "not-recorded", "{json}");
     let message = json["error"]["message"].as_str().expect("message");
     assert!(
-        message.contains(&format!("chmod o-w {}", dir.display())),
+        message.contains(&format!("chmod go-w {}", dir.display())),
         "{message}"
     );
     assert!(message.contains("chmod +t"), "{message}");
@@ -202,7 +202,7 @@ fn a_world_writable_directory_refuses_adopt_and_reconcile_but_not_the_preview() 
     assert!(!before.is_empty(), "the spend made a ledger");
     let (code, text) = case.text(&["ledger", "adopt", "--reason", "test"]);
     assert_eq!(code, Some(1), "{text}");
-    assert!(text.contains("chmod o-w"), "{text}");
+    assert!(text.contains("chmod go-w"), "{text}");
     let list = case.dir.path().join("refs");
     fs::write(
         &list,
@@ -221,7 +221,7 @@ fn a_world_writable_directory_refuses_adopt_and_reconcile_but_not_the_preview() 
         "test",
     ]);
     assert_eq!(code, Some(1), "{text}");
-    assert!(text.contains("chmod o-w"), "{text}");
+    assert!(text.contains("chmod go-w"), "{text}");
     assert_eq!(before, snapshot(), "nothing was recorded");
 }
 

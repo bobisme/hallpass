@@ -97,10 +97,11 @@ pub fn capacity_with_clock_in(
     clock: impl FnOnce() -> OffsetDateTime,
 ) -> Result<CapacityOutcome, Error> {
     validate_unit(charges, policy)?;
-    let (loaded, mut view) =
-        crate::files::with_requested_wait(policy.lock_timeout, policy.on_lock_wait, || {
-            read_preflight_snapshot(path, state)
-        })?;
+    let (loaded, mut view) = crate::files::with_requested_wait(
+        policy.lock_timeout,
+        policy.on_lock_wait.clone(),
+        || read_preflight_snapshot(path, state),
+    )?;
     view.check_clock_kind()?;
     let now = clock();
     check_clock(now)?;

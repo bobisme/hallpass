@@ -400,7 +400,15 @@ fn with_allowed_signers_a_forged_record_fails_reverification_and_names_the_diges
     }
     let text = env.text(
         &[
-            &["audit", "receipts", "--pass", "p.toml", "--archive", "arch"][..],
+            &[
+                "--verbose",
+                "audit",
+                "receipts",
+                "--pass",
+                "p.toml",
+                "--archive",
+                "arch",
+            ][..],
             &with[..],
         ]
         .concat(),
@@ -562,7 +570,15 @@ fn a_genuinely_signed_engagement_reverifies_clean() {
     }
     let text = env.text(
         &[
-            &["audit", "receipts", "--pass", "p.toml", "--archive", "arch"][..],
+            &[
+                "--verbose",
+                "audit",
+                "receipts",
+                "--pass",
+                "p.toml",
+                "--archive",
+                "arch",
+            ][..],
             &pinned[..],
         ]
         .concat(),

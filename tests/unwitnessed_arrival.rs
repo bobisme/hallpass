@@ -22,7 +22,7 @@ const BIN: &str = env!("CARGO_BIN_EXE_hallpass");
 const NOW: &str = "2026-11-20T09:00:00Z";
 const TO: &str = "192.0.2.10:443/tcp";
 const ID: &str = "arrival-2026-11";
-const LIMIT: usize = 600;
+const LIMIT: usize = 800;
 
 const PASS: &str = r#"format = 1
 id = "arrival-2026-11"

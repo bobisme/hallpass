@@ -626,7 +626,7 @@ fn the_counted_repair_text_is_short_and_says_what_comes_next() {
     let (env, _) = Env::torn(40);
     let (code, preview) = env.run(&COUNTED[1..], "text");
     assert_eq!(code, 0, "{preview}");
-    assert!(preview.len() <= 600, "{} chars: {preview}", preview.len());
+    assert!(preview.len() <= 800, "{} chars: {preview}", preview.len());
     assert!(
         preview.contains("Spends are then refused until an adoption in place"),
         "{preview}"

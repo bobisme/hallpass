@@ -262,6 +262,7 @@ fn other_advanced_commands_print_readable_text() {
     assert!(out.contains("label \"web\""), "{out}");
 
     let (code, out) = text(&[
+        "--verbose",
         "audit",
         "receipts",
         "--pass",

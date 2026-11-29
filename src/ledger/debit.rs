@@ -524,7 +524,7 @@ pub struct DebitBatchRequest<'a> {
     /// Maximum total wait for the witness and ledger locks.
     pub lock_timeout: Option<std::time::Duration>,
     /// Called once when a lock has been busy for about two seconds.
-    pub on_lock_wait: Option<fn(&crate::files::LockWait)>,
+    pub on_lock_wait: Option<crate::files::LockNotify>,
 }
 
 impl<'a> DebitBatchRequest<'a> {
@@ -679,7 +679,7 @@ fn spend_batch_using(
         false,
         None,
         request.lock_timeout,
-        request.on_lock_wait,
+        request.on_lock_wait.clone(),
         &mut |event| {
             for matches in &mut matches {
                 matches.observe(event);
@@ -947,7 +947,7 @@ fn spend_using(
         false,
         None,
         request.policy.lock_timeout,
-        request.policy.on_lock_wait,
+        request.policy.on_lock_wait.clone(),
         &mut |event| {
             matches.observe(event);
             Ok(())
@@ -1147,7 +1147,7 @@ fn preview(
     let mut matches = request.reference_matches();
     let (loaded, mut view) = crate::files::with_requested_wait(
         request.policy.lock_timeout,
-        request.policy.on_lock_wait,
+        request.policy.on_lock_wait.clone(),
         || {
             visit_preview_snapshot(pass_path, state, &mut |event| {
                 matches.observe(event);

@@ -469,8 +469,10 @@ adoption was appended and only the witness update failed. That error has a
 null `recording`, and the adoption counts. Inspect the ledger before you run
 `adopt` again. A `usage` error, and any error of a command that never appends
 to a ledger, has `recording = "not-recorded"`. A different error from `spend`,
-`adopt` or `status`, such as `io`, has a null `recording`: hallpass cannot say
-whether the write happened.
+`adopt`, such as an `io` error on the ledger, has a null `recording`: hallpass
+cannot say whether the write happened. An error that stopped the pass from being
+read (a missing, unreadable or invalid pass) is `not-recorded`, as is any error
+of `status`.
 
 ### Test a subprocess wrapper
 

@@ -50,7 +50,7 @@ pub fn repair(
                 torn.witness_seq,
                 safe(&file.display().to_string()),
                 torn.token
-            ), "", "  ")
+            ), "", "  ") + &preview_next(file, "--drop-torn-tail", &torn.token)
         },
         |copy| {
             super::readable::prose(&format!(
@@ -101,7 +101,24 @@ fn counted_text(file: &Path, torn: &TornTail) -> String {
             )
         },
     );
-    super::readable::prose(&text, "", "  ")
+    let mut out = super::readable::prose(&text, "", "  ");
+    if torn.copy.is_none() {
+        out.push_str(&preview_next(
+            file,
+            "--drop-torn-tail --counted",
+            &torn.token,
+        ));
+    }
+    out
+}
+
+/// The `Next:` line of a repair preview: the same repair, with its token, as
+/// one command to copy. A repair that is not a preview never gets one.
+fn preview_next(file: &Path, flags: &str, token: &str) -> String {
+    format!(
+        "Next: hallpass ledger repair --pass {} {flags} --token {token}\n",
+        super::cli_short::shell_word(&safe(&file.display().to_string()))
+    )
 }
 
 fn reply(file: &Path, torn: &TornTail) -> Value {
@@ -152,7 +169,7 @@ fn restore_newline(file: &Path, state: &StateDir, preview: bool, token: Option<&
             ),
             "",
             "  ",
-        )
+        ) + &preview_next(file, "--restore-final-newline", &done.token)
     };
     Output {
         code: OK,
@@ -217,7 +234,7 @@ fn drop_blank(file: &Path, state: &StateDir, preview: bool, token: Option<&str>)
             ),
             "",
             "  ",
-        )
+        ) + &preview_next(file, "--drop-blank-tail", &done.token)
     };
     Output {
         code: OK,

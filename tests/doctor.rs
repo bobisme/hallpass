@@ -499,7 +499,7 @@ fn a_world_writable_directory_names_chmod() {
     fs::set_permissions(&dir, fs::Permissions::from_mode(0o700)).expect("chmod back");
     assert_eq!(rc, 2, "{reply}");
     assert_eq!(reply["problem"], "shared-directory", "{reply}");
-    assert_eq!(next(&reply), ["chmod", "o-w", "c"]);
+    assert_eq!(next(&reply), ["chmod", "go-w", "c"]);
     assert!(
         !codes(&reply).contains(&"shared-directory".to_owned()),
         "{reply}"

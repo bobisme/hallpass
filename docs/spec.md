@@ -999,10 +999,13 @@ of a command that never appends to a ledger (for example `ledger`, `check`,
 `recording = "not-recorded"`. The exception is an `adopt` whose adoption was
 appended before the witness update failed: its `witness-unavailable` error has a
 null `recording`, and the adoption counts. The same holds for a
-`ledger references` whose reconciliation was appended. `recording` is null
-only for an error of a command that can append (`spend`, `adopt`,
-`ledger references`, `status`) that is not a usage error and not named
-above, such as an `io` error: hallpass cannot say whether the write happened.
+`ledger references` whose reconciliation was appended. An error that stopped
+the pass from being read (a missing, unreadable or invalid pass) is
+`not-recorded` for every command, because every append reads the pass first.
+`recording` is null only for an error of a command that can append (`spend`,
+`adopt`, `ledger references`) that is not a usage error, not a pass that could
+not be read, and not named above, such as an `io` error on the ledger: hallpass
+cannot say whether the write happened.
 
 ## Budget questions
 

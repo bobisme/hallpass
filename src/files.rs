@@ -37,6 +37,26 @@ pub struct LockWait {
     pub give_up_in: Option<std::time::Duration>,
 }
 
+/// A caller's lock-wait notice, shared by every call that takes its locks.
+#[derive(Clone)]
+pub struct LockNotify(std::sync::Arc<dyn Fn(&LockWait) + Send + Sync>);
+
+impl LockNotify {
+    pub fn new(notify: impl Fn(&LockWait) + Send + Sync + 'static) -> Self {
+        Self(std::sync::Arc::new(notify))
+    }
+
+    fn tell(&self, wait: &LockWait) {
+        (self.0)(wait);
+    }
+}
+
+impl fmt::Debug for LockNotify {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("lock-wait notice")
+    }
+}
+
 /// The holder of the `flock` on `file`, from `/proc/locks`. None when it is
 /// not Linux, the table cannot be read, or no entry matches.
 fn lock_holder(file: &File) -> Option<u32> {
@@ -71,14 +91,24 @@ pub fn lock_holder_pid(path: &Path) -> Option<u32> {
 
 /// The lock wait that [`with_lock_wait`] set on this thread: what is left of
 /// its budget, and who hears about a long wait.
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 struct Scope {
     left: Option<Duration>,
-    notify: Option<fn(&LockWait)>,
+    notify: Option<LockNotify>,
 }
 
 thread_local! {
-    static SCOPE: std::cell::Cell<Option<Scope>> = const { std::cell::Cell::new(None) };
+    static SCOPE: std::cell::RefCell<Option<Scope>> = const { std::cell::RefCell::new(None) };
+}
+
+/// This thread's lock-wait scope, if one is set.
+fn scope_get() -> Option<Scope> {
+    SCOPE.with_borrow(Clone::clone)
+}
+
+/// Replace this thread's lock-wait scope, returning the one it replaced.
+fn scope_replace(scope: Option<Scope>) -> Option<Scope> {
+    SCOPE.with_borrow_mut(|current| std::mem::replace(current, scope))
 }
 
 /// Run `f` with a bound on how long it waits for ledger and witness locks.
@@ -116,15 +146,24 @@ pub fn with_lock_wait<T>(
     on_lock_wait: Option<fn(&LockWait)>,
     f: impl FnOnce() -> T,
 ) -> T {
+    scoped_wait(lock_timeout, on_lock_wait.map(LockNotify::new), f)
+}
+
+/// [`with_lock_wait`] with a notice that can be a closure.
+fn scoped_wait<T>(
+    lock_timeout: Option<Duration>,
+    notify: Option<LockNotify>,
+    f: impl FnOnce() -> T,
+) -> T {
     struct Restore(Option<Scope>);
     impl Drop for Restore {
         fn drop(&mut self) {
-            SCOPE.set(self.0);
+            scope_replace(self.0.take());
         }
     }
-    let _restore = Restore(SCOPE.replace(Some(Scope {
+    let _restore = Restore(scope_replace(Some(Scope {
         left: lock_timeout,
-        notify: on_lock_wait,
+        notify,
     })));
     f()
 }
@@ -133,15 +172,15 @@ pub fn with_lock_wait<T>(
 /// taken from the current [`with_lock_wait`] scope.
 pub fn with_requested_wait<T>(
     lock_timeout: Option<Duration>,
-    on_lock_wait: Option<fn(&LockWait)>,
+    on_lock_wait: Option<LockNotify>,
     f: impl FnOnce() -> T,
 ) -> T {
     if lock_timeout.is_none() && on_lock_wait.is_none() {
         return f();
     }
-    let scope = SCOPE.get();
-    with_lock_wait(
-        lock_timeout.or_else(|| scope.and_then(|s| s.left)),
+    let scope = scope_get();
+    scoped_wait(
+        lock_timeout.or_else(|| scope.as_ref().and_then(|s| s.left)),
         on_lock_wait.or_else(|| scope.and_then(|s| s.notify)),
         f,
     )
@@ -149,9 +188,9 @@ pub fn with_requested_wait<T>(
 
 /// Take away `waited` from what is left of the current scope's budget.
 fn charge_scope(waited: Duration) {
-    if let Some(mut scope) = SCOPE.get() {
+    if let Some(mut scope) = scope_get() {
         scope.left = scope.left.map(|left| left.saturating_sub(waited));
-        SCOPE.set(Some(scope));
+        scope_replace(Some(scope));
     }
 }
 
@@ -163,10 +202,10 @@ pub fn lock_shared(file: &File, path: &Path) -> Result<(), Error> {
 
 /// One monotonic budget for the locks a call takes: the witness and ledger
 /// writer locks of a spend, or the shared ledger lock of a read.
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Default)]
 pub struct LockBudget {
     limit: Option<(std::time::Instant, Duration)>,
-    notify: Option<fn(&LockWait)>,
+    notify: Option<LockNotify>,
     /// True when the limit is the scope's, so the time waited is taken from it.
     scoped: bool,
 }
@@ -180,16 +219,16 @@ impl LockBudget {
         }
     }
 
-    pub(crate) const fn notifying(mut self, notify: Option<fn(&LockWait)>) -> Self {
+    pub(crate) fn notifying(mut self, notify: Option<LockNotify>) -> Self {
         self.notify = notify;
         self
     }
 
     /// A request's own limit and notice; each one that is not set comes from
     /// the current [`with_lock_wait`] scope, or is none.
-    pub(crate) fn requested(limit: Option<Duration>, notify: Option<fn(&LockWait)>) -> Self {
-        let scope = SCOPE.get();
-        let mut budget = Self::new(limit.or_else(|| scope.and_then(|s| s.left)))
+    pub(crate) fn requested(limit: Option<Duration>, notify: Option<LockNotify>) -> Self {
+        let scope = scope_get();
+        let mut budget = Self::new(limit.or_else(|| scope.as_ref().and_then(|s| s.left)))
             .notifying(notify.or_else(|| scope.and_then(|s| s.notify)));
         budget.scoped = limit.is_none();
         budget
@@ -224,7 +263,7 @@ impl LockBudget {
     }
 
     fn acquire(
-        self,
+        &self,
         file: &File,
         path: &Path,
         shared: bool,
@@ -239,7 +278,7 @@ impl LockBudget {
     }
 
     fn wait(
-        self,
+        &self,
         file: &File,
         path: &Path,
         shared: bool,
@@ -265,7 +304,7 @@ impl LockBudget {
             // No budget: take the blocking lock, so the kernel queues and
             // wakes waiters instead of pollers racing. A notice, when wanted,
             // comes from a timer thread that stands down once the lock is held.
-            let Some(notify) = self.notify else {
+            let Some(notify) = self.notify.clone() else {
                 return lock().map_err(|e| io_error(&e));
             };
             return std::thread::scope(|scope| {
@@ -276,7 +315,7 @@ impl LockBudget {
                     if timer.recv_timeout(LOCK_WAIT_NOTICE_AFTER)
                         == Err(std::sync::mpsc::RecvTimeoutError::Timeout)
                     {
-                        notify(&report());
+                        notify.tell(&report());
                     }
                 });
                 let result = lock().map_err(|e| io_error(&e));
@@ -301,12 +340,12 @@ impl LockBudget {
                 Err(TryLockError::Error(e)) => return Err(io_error(&e)),
                 Err(TryLockError::WouldBlock) => {}
             }
-            if let Some(notify) = self.notify
+            if let Some(notify) = &self.notify
                 && !told
                 && began.elapsed() >= LOCK_WAIT_NOTICE_AFTER
             {
                 told = true;
-                notify(&report());
+                notify.tell(&report());
             }
             let left = limit.saturating_sub(start.elapsed());
             if left.is_zero() {

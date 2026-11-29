@@ -328,10 +328,14 @@ fn the_gate_without_a_principal_is_never_complete() {
         assert_eq!(rows[1]["verify_time"], LATER);
     }
     let text = env.text(
-        &audit_args(
-            "audit receipts",
-            &["--allowed-signers", "org_signers", "--principal", OWNER],
-        ),
+        &[
+            &["--verbose"][..],
+            &audit_args(
+                "audit receipts",
+                &["--allowed-signers", "org_signers", "--principal", OWNER],
+            )[..],
+        ]
+        .concat(),
         2,
     );
     assert!(text.contains("#1 target 1 at 2026-11-20T09:00:00Z 192.0.2.10:443/tcp name app.example.com: recorded label web confirmed"), "{text}");

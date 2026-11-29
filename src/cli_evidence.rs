@@ -446,6 +446,22 @@ pub fn audit(file: &Path, directory: &Path, signatures: &SignatureArgs) -> Outpu
     ] {
         let _ = writeln!(text, "{name} {}", group.count);
         let pinned = !report.signatures.principals.is_empty();
+        // A confirmed entry is listed only with --verbose; the summary says so.
+        if name == "corroborated" && !super::readable::verbose() {
+            if group.count > 0 {
+                let _ = writeln!(
+                    text,
+                    "  {} {}; add --verbose to list each one.",
+                    group.count,
+                    if group.count == 1 {
+                        "corroborated entry"
+                    } else {
+                        "corroborated entries"
+                    }
+                );
+            }
+            continue;
+        }
         for row in &group.details {
             let _ = writeln!(text, "  {}", endpoint_text(row, pinned));
         }

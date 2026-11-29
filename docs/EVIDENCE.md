@@ -507,7 +507,9 @@ approved it (`unsigned`), it has a signature record that was not re-verified
 (`signature-recorded`), its recorded signature failed re-verification
 (`signature-rejected`), or its signature verified only for the principal its
 record names, because no `--principal` was given. `corroborated` counts every
-kind; read each detail's `provenance`.
+kind; read each detail's `provenance`. Text output prints the count of
+corroborated endpoints and lists each one only with `--verbose`; every other
+endpoint is listed by default. JSON always has the full list.
 
 #### The time a signature is verified as of
 

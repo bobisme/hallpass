@@ -185,17 +185,12 @@ fn recording_is_not_recorded_wherever_nothing_can_have_been_recorded() {
         let (code, v) = case.json(&argv);
         assert_eq!(code, 1, "{command}: {v}");
         assert_eq!(v["error"]["code"], "io", "{command}");
-        let expected = if command == "status" {
-            Value::Null
-        } else {
-            json!("not-recorded")
-        };
-        assert_eq!(v["error"]["recording"], expected, "{command}: {v}");
+        assert_eq!(v["error"]["recording"], "not-recorded", "{command}: {v}");
     }
-    // A writer's `io` error stays null: the failure may be before or after the write.
+    // A writer cannot append to a pass it could not read, so nothing was recorded.
     let (_, v) = case.json(&["spend", "--pass", s(&missing), "requests"]);
     assert_eq!(v["error"]["code"], "io");
-    assert_eq!(v["error"]["recording"], Value::Null, "{v}");
+    assert_eq!(v["error"]["recording"], "not-recorded", "{v}");
 }
 
 #[test]
@@ -238,6 +233,7 @@ fn text_times_use_whole_seconds_in_every_command() {
     for command in [
         vec!["ledger", "receipt", "--pass", file, "--caller-ref", "ref-1"],
         vec![
+            "--verbose",
             "audit",
             "receipts",
             "--pass",

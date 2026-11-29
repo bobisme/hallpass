@@ -198,7 +198,7 @@ fn drop_tail(
     crate::files::refuse_world_writable_directory(pass_path)?;
     let id = load(pass_path)?.pass.id;
     let wait = LockBudget::requested(None, None);
-    let _witness_lock = state.lock(&id, wait)?;
+    let _witness_lock = state.lock(&id, wait.clone())?;
     let path = ledger_path(pass_path);
     let file = open_ledger(pass_path, &path, true)?;
     wait.exclusive(&file, &path, |e| Error::io(&path, e))?;

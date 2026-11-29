@@ -66,7 +66,7 @@ pub enum Error {
     },
     /// Any user can rename or delete files in the directory that holds the pass.
     #[error(
-        "{} has mode {mode:04o}: any user can write it and it lacks the sticky bit, so another user can rename or delete the pass, its ledger and its lock file there, or put an older copy of the pass back; run `chmod o-w {}` (or `chmod +t {}` if the directory must stay shared), then check that the pass is the one the owner approved. Nothing was recorded.",
+        "{} has mode {mode:04o}: any user can write it and it lacks the sticky bit, so another user can rename or delete the pass, its ledger and its lock file there, or put an older copy of the pass back; run `chmod go-w {}` (or `chmod +t {}` if the directory must stay shared), then check that the pass is the one the owner approved. Nothing was recorded.",
         path.display(),
         path.display(),
         path.display()
@@ -596,7 +596,7 @@ impl Error {
             Self::SharedDirectory { path, .. } => (
                 "the pass directory is writable by any user and lacks the sticky bit".into(),
                 Some(format!(
-                    "run `chmod o-w {}`",
+                    "run `chmod go-w {}`",
                     shell_word(&path.display().to_string())
                 )),
             ),

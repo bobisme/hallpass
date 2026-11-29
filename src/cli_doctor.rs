@@ -477,10 +477,13 @@ fn ledger_findings(
         let code = if future.as_ref() == Some(warning) {
             "pass-mtime-in-future"
         } else if shared.as_ref() == Some(warning) {
-            if directory_refused {
-                continue;
+            // Advisory, as check says: spend still records here. The warning
+            // names the same `chmod go-w` that check gives. A directory any
+            // user can write is already a block (directory_refused).
+            if !directory_refused {
+                d.find("shared-directory", warning.clone());
             }
-            "shared-directory"
+            continue;
         } else if warning.starts_with("the witness last saw this ledger at") {
             "ledger-moved"
         } else {
@@ -1070,7 +1073,7 @@ fn error_issue(file: &Path, state: &StateDir, error: &Error) -> Issue {
     let (next, step) = match error {
         Error::Insecure { path, fix, .. } => (argv(["chmod", fix, &shown(path)]), again),
         Error::SharedDirectory { path, .. } => (
-            argv(["chmod", "o-w", &shown(path)]),
+            argv(["chmod", "go-w", &shown(path)]),
             format!(
                 "Or `chmod +t {}` if the directory must stay shared. {again}",
                 shown(path)
@@ -1651,6 +1654,17 @@ fn next_lines(text: &mut String, next: Option<&[String]>, step: &str) -> bool {
     cut
 }
 
+/// The counters at their ceiling, in words: `calls reached its ceiling`, or
+/// `calls, probes reached their ceilings`.
+fn reached_phrase(counters: &[String]) -> String {
+    let verb = if counters.len() == 1 {
+        "reached its ceiling"
+    } else {
+        "reached their ceilings"
+    };
+    format!("{} {verb}", counters.join(", "))
+}
+
 /// Where the rest of a short report is: the command that shows it in
 /// full, and the codes of the other findings it leaves out.
 fn more_line(file: &Path, findings: &[Finding]) -> String {
@@ -1661,14 +1675,28 @@ fn more_line(file: &Path, findings: &[Finding]) -> String {
     let what = match findings {
         [] => String::new(),
         [one] => format!(" (also 1 finding: {})", one.code),
-        more => format!(
-            " (also {} findings: {})",
-            more.len(),
-            more.iter()
-                .map(|f| f.code.as_str())
+        more => {
+            // Each code once, with a count when it repeats.
+            let mut codes: Vec<(&str, usize)> = Vec::new();
+            for f in more {
+                match codes.iter_mut().find(|(code, _)| *code == f.code) {
+                    Some((_, n)) => *n += 1,
+                    None => codes.push((f.code.as_str(), 1)),
+                }
+            }
+            let listed = codes
+                .iter()
+                .map(|(code, n)| {
+                    if *n == 1 {
+                        (*code).to_owned()
+                    } else {
+                        format!("{code} ×{n}")
+                    }
+                })
                 .collect::<Vec<_>>()
-                .join(", ")
-        ),
+                .join(", ");
+            format!(" (also {} findings: {listed})", more.len())
+        }
     };
     format!("{how}{what}")
 }
@@ -1750,8 +1778,8 @@ fn render(file: &Path, d: Diagnosis) -> Output {
             format!("nothing blocks a spend under pass `{id}`")
         } else {
             format!(
-                "nothing blocks a spend under pass `{id}` that charges only counters below their ceiling ({} reached its ceiling)",
-                at_ceiling.join(", ")
+                "nothing blocks a spend under pass `{id}` that charges only counters below their ceiling ({})",
+                reached_phrase(&at_ceiling)
             )
         };
         let message = format!(

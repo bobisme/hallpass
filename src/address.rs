@@ -720,7 +720,12 @@ impl FromStr for Target {
         let (endpoint, proto) = s
             .rsplit_once('/')
             .ok_or_else(|| format!("`{s}` has no protocol; {usage}"))?;
-        let protocol: Protocol = proto.parse()?;
+        // The protocol is case-insensitive here (`/UDP` is `/udp`); a pass
+        // file's `protocol` stays exact, so that a typo there is not hidden.
+        let protocol: Protocol = match Protocol::from_str(&proto.to_ascii_lowercase()) {
+            Ok(protocol) => protocol,
+            Err(_) => proto.parse()?,
+        };
         let (host, port) = if let Some(rest) = endpoint.strip_prefix('[') {
             let (host, after) = rest
                 .split_once(']')

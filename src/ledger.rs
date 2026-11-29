@@ -151,7 +151,7 @@ pub struct SpendPolicy<'a> {
     /// Called once, from the waiting thread, when a lock has been busy for
     /// about two seconds. The library prints nothing itself. None uses the
     /// function of an enclosing [`crate::with_lock_wait`], if any.
-    pub on_lock_wait: Option<fn(&crate::files::LockWait)>,
+    pub on_lock_wait: Option<crate::files::LockNotify>,
     /// What is about to be touched. When set, the spend is also refused,
     /// and nothing is recorded, unless the pass permits this target now
     /// (as [`crate::Pass::permits_named`] decides, with `name` and
@@ -2565,7 +2565,7 @@ fn lock_for_writing_notifying(
     adopting: bool,
     guard: Option<&str>,
     lock_timeout: Option<std::time::Duration>,
-    on_wait: Option<fn(&crate::files::LockWait)>,
+    on_wait: Option<crate::files::LockNotify>,
     visit: &mut Visitor<'_>,
 ) -> Result<Locked, Error> {
     let flags = AdoptFlags::default();
@@ -2590,7 +2590,7 @@ fn lock_for_writing_inner(
     adopting: Option<&AdoptFlags>,
     guard: Option<&str>,
     lock_timeout: Option<std::time::Duration>,
-    on_wait: Option<fn(&crate::files::LockWait)>,
+    on_wait: Option<crate::files::LockNotify>,
     visit: &mut Visitor<'_>,
 ) -> Result<Locked, Error> {
     crate::files::refuse_world_writable_directory(pass_path)?;
@@ -2600,7 +2600,7 @@ fn lock_for_writing_inner(
     let earlier = load(pass_path)?;
     let id = earlier.pass.id.clone();
     let wait = LockBudget::requested(lock_timeout, on_wait);
-    let witness_lock = state.lock(&id, wait)?;
+    let witness_lock = state.lock(&id, wait.clone())?;
     // An adoption acts on a lost witness's copy; everything else refuses.
     let witness = state.read_with_copy(&id, adopting.is_some())?;
     if let Some(flags) = adopting {
@@ -2853,7 +2853,7 @@ pub fn spend_with_clock_in(
         false,
         None,
         request.lock_timeout,
-        request.on_lock_wait,
+        request.on_lock_wait.clone(),
         &mut |_| Ok(()),
     )?;
     let id = locked.loaded.pass.id.clone();
@@ -3104,7 +3104,7 @@ pub fn preview_spend_with_clock_in(
 ) -> Result<ScalarOutcome, Error> {
     validate_request(request)?;
     let (loaded, mut view) =
-        with_requested_wait(request.lock_timeout, request.on_lock_wait, || {
+        with_requested_wait(request.lock_timeout, request.on_lock_wait.clone(), || {
             preview_snapshot(path, state)
         })?;
     clock::check_view(&view)?;

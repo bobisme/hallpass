@@ -51,7 +51,7 @@ pub struct Hallpass {
     state: Option<StateDir>,
     clock: Option<ClockFn>,
     lock_timeout: Option<std::time::Duration>,
-    on_lock_wait: Option<fn(&LockWait)>,
+    on_lock_wait: Option<crate::files::LockNotify>,
 }
 
 impl fmt::Debug for Hallpass {
@@ -117,10 +117,11 @@ impl Hallpass {
     }
 
     /// Call `notify` once, from the waiting thread, when a lock has been
-    /// busy for about two seconds. The library prints nothing itself.
+    /// busy for about two seconds. The library prints nothing itself. A
+    /// closure may capture what it needs, as with [`Hallpass::clock`].
     #[must_use]
-    pub fn on_lock_wait(mut self, notify: fn(&LockWait)) -> Self {
-        self.on_lock_wait = Some(notify);
+    pub fn on_lock_wait(mut self, notify: impl Fn(&LockWait) + Send + Sync + 'static) -> Self {
+        self.on_lock_wait = Some(crate::files::LockNotify::new(notify));
         self
     }
 
@@ -141,7 +142,7 @@ impl Hallpass {
     }
 
     fn waiting<T>(&self, f: impl FnOnce() -> T) -> T {
-        with_requested_wait(self.lock_timeout, self.on_lock_wait, f)
+        with_requested_wait(self.lock_timeout, self.on_lock_wait.clone(), f)
     }
 
     /// Read and validate the pass, and take its digest. Show it to the
@@ -275,7 +276,7 @@ impl Hallpass {
             .collect();
         let mut batch = DebitBatchRequest::new(&debits);
         batch.lock_timeout = self.lock_timeout;
-        batch.on_lock_wait = self.on_lock_wait;
+        batch.on_lock_wait.clone_from(&self.on_lock_wait);
         crate::ledger::spend_charges_batch_with_clock_in(&self.pass, &batch, &self.state(), || {
             self.now()
         })
@@ -569,7 +570,7 @@ impl SpendRequest {
         policy.expect_digest = self.digest;
         policy.needed = self.duration;
         policy.lock_timeout = handle.lock_timeout;
-        policy.on_lock_wait = handle.on_lock_wait;
+        policy.on_lock_wait.clone_from(&handle.on_lock_wait);
         policy.target = self.targets.first().map(|t| t.target);
         policy.name = self.targets.first().and_then(|t| t.name.as_ref());
         policy.additional_targets = self.targets.get(1..).unwrap_or_default();

@@ -376,8 +376,7 @@ Receipt found for "shift-1/unit-3". 1 match. Witness matches. Adoptions 0.
       2  2026-11-20T09:00:00Z  sha256:27c3a869c61aab46b652d0b378fb969c1834c23e6d4798947ec1941ef64a3bdb  requests 1, bytes 24  to 192.0.2.10:443/tcp as "app.example.org" (label "web")  TEST CLOCK
 Receipt audit incomplete. Witness matches.
 corroborated 2
-  #1 target 1 at 2026-11-20T09:00:00Z 192.0.2.10:443/tcp name app.example.org: recorded label web matches the archived revision, which no verified signature approved
-  #2 target 1 at 2026-11-20T09:00:00Z 192.0.2.10:443/tcp name app.example.org: recorded label web matches the archived revision, which no verified signature approved
+  2 corroborated entries; add --verbose to list each one.
 mismatches 0
 Gap approval-unverified 2: decided under a revision that no verified signature approved in this archive; if the owner signed it, record the signature with pass verify --archive. Sequences [1, 2]
   sha256:87d2830137b2c9dc893dfeda671aaff3bd71e3999c07cd33fc80a63ce3f6faf0 1 line(s). Sequences [1]
@@ -551,7 +550,7 @@ conditions). The adoption keeps every line and carries nothing, and it
 records the reason in the ledger:
 
 ```sh
-hallpass ledger adopt --pass engagement.pass.toml --preview 2>/dev/null | sed 's/Token: .*/Token: TOKEN/'
+hallpass ledger adopt --pass engagement.pass.toml --preview 2>/dev/null | sed 's/Token: .*/Token: TOKEN/; s/--token v1:.*/--token TOKEN/'
 token=$(hallpass --format json ledger adopt --pass engagement.pass.toml --preview 2>/dev/null | python3 -c 'import json, sys; print(json.load(sys.stdin)["token"])')
 hallpass ledger adopt --pass engagement.pass.toml --reason "pass moved to the colleague's account" --token "$token" 2>/dev/null
 ```
@@ -562,6 +561,7 @@ ADOPTION PREVIEW: no-witness for web-2026-11 at sequence 2.
   - Carry: nothing.
   - Projected: bytes 48, requests 2.
   - Token: TOKEN
+Next: hallpass ledger adopt --pass engagement.pass.toml --reason <TEXT> --token TOKEN
 ADOPTED: engagement.pass.toml.ledger for pass web-2026-11 (the ledger had no witness).
   - Recorded as ledger entry 3 with the reason "pass moved to the colleague's account".
   - Carried from the witness: nothing.

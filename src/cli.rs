@@ -859,6 +859,7 @@ const READ_ONLY_COMMANDS: &[&str] = &[
     "version",
     "init",
     "check",
+    "status",
     "pass rehearse",
     "pass capacity",
     "permits",
@@ -883,10 +884,12 @@ const READ_ONLY_COMMANDS: &[&str] = &[
 /// What a failed command left in the ledger, as `error.recording`: `recorded`
 /// or `uncertain` where the error says so, and `not-recorded` where hallpass
 /// knows nothing was appended: a usage error (arguments are checked before any
-/// write), a lock timeout, and any error of a command that never appends. It
-/// is null for another error of a command that can append, such as an `io`
-/// error from `spend`, because the write may or may not have happened.
-fn recording(command: &str, error: &Error) -> Option<&'static str> {
+/// write), a lock timeout, any error of a command that never appends, and any
+/// error that stopped the pass from being read (a missing, unreadable or
+/// invalid pass, which every append reads before it takes a lock). It is null
+/// for another error of a command that can append, such as an `io` error on
+/// the ledger from `spend`, because the write may or may not have happened.
+fn recording(command: &str, file: Option<&Path>, error: &Error) -> Option<&'static str> {
     match error {
         Error::WitnessNotUpdated { .. } => Some("recorded"),
         Error::AppendUncertain { .. } => Some("uncertain"),
@@ -906,7 +909,26 @@ fn recording(command: &str, error: &Error) -> Option<&'static str> {
         _ if READ_ONLY_COMMANDS.contains(&command) || command == "ledger repair" => {
             Some("not-recorded")
         }
+        _ if pass_unread(file, error) => Some("not-recorded"),
         _ => None,
+    }
+}
+
+/// True when `error` says the pass itself could not be read or used, so the
+/// command stopped before it took a lock or appended anything.
+fn pass_unread(file: Option<&Path>, error: &Error) -> bool {
+    let Some(file) = file else {
+        return false;
+    };
+    match error {
+        Error::Io { path, .. }
+        | Error::Symlink { path }
+        | Error::NotRegular { path }
+        | Error::TooLarge { path, .. }
+        | Error::Insecure { path, .. }
+        | Error::UntrustedOwner { path, .. }
+        | Error::Invalid { path, .. } => path == file,
+        _ => false,
     }
 }
 
@@ -1088,7 +1110,7 @@ fn error_output_with(
             "file": file.map(|f| f.display().to_string()),
             "error": {
                 "code": error.code(),
-                "recording": recording(command, error),
+                "recording": recording(command, file, error),
                 "seq": match error { Error::WitnessNotUpdated{seq,..}=>Some(seq), _=>None },
                 "ledger": match error { Error::WitnessNotUpdated{path,..}|Error::AppendUncertain{path,..}|Error::AppendRolledBack{path,..}=>Some(path), _=>None },
                 "message": message,
@@ -1645,13 +1667,13 @@ fn rehearse(file: &Path, scenario: &Path) -> Output {
         Ok(report) => report,
         Err(error) => return error_output("pass rehearse", Some(file), &error),
     };
-    let (code, result) = if report.stopped_at.is_some() {
-        (REFUSED, "simulation-refused")
+    let (code, result, outcome) = if report.stopped_at.is_some() {
+        (REFUSED, "simulation-refused", "stopped at a refused step")
     } else {
-        (OK, "simulated")
+        (OK, "simulated", "every step fits")
     };
     let mut text = format!(
-        "Simulation {result} for {} ({})\n",
+        "Simulation: {outcome} for {} ({})\n",
         report.pass_id, report.digest
     );
     for step in &report.steps {
@@ -2624,11 +2646,21 @@ fn ledger(file: &Path, counter: Option<&str>, tail: Option<usize>, since: Option
     }
 }
 
+/// The `Next:` line of an adoption preview: the same adoption, with its
+/// token, as one command. `flags` are the options that shape the preview
+/// (the token depends on them); without a reason, `<TEXT>` stands for the
+/// reason that the operator writes, as in the usage line.
+fn adopt_next(flags: &str, reason: Option<&str>, token: &str) -> String {
+    let reason = reason.map_or_else(|| "<TEXT>".to_owned(), cli_short::shell_word);
+    format!("hallpass ledger adopt {flags} --reason {reason} --token {token}")
+}
+
 fn preview_adopt(
     file: &Path,
     carry_noted: bool,
     rehearsal: crate::RehearsalTotals,
     checkpoint: Option<&Path>,
+    (flags, reason): (&str, Option<&str>),
 ) -> Output {
     let state = StateDir::from_env();
     let preview = match checkpoint {
@@ -2666,8 +2698,8 @@ fn preview_adopt(
                 ),
                 "",
                 "  ",
-            ),
-            json: json!({"command":"ledger adopt", "result":"preview", "case":p.case.as_str(), "pass_id":p.pass_id, "seq":p.seq, "present":p.present, "carried":p.carried, "totals":p.totals, "from_note":p.from_note, "previous":p.previous.as_ref().map(witnessed_json), "rehearsal":rehearsal_json(p.rehearsal.as_ref(), p.previous.as_ref()), "checkpoint":p.checkpoint, "token":p.token, "warnings": inconclusive_references(p.makes_references_inconclusive(), "after this adoption,").into_iter().chain(carried_from_witness(&p)).chain(arrival_warning(&p)).chain(p.checkpoint.as_ref().map(|cp| checkpoint_warning(cp, p.checkpoint_gap.as_ref()))).chain(p.checkpoint_gap.as_ref().filter(|g| !g.exact()).map(placement_warning)).chain(crate::shared_directory_warning(file)).collect::<Vec<_>>()}),
+            ) + &format!("Next: {}\n", adopt_next(flags, reason, &p.token)),
+            json: json!({"command":"ledger adopt", "result":"preview", "case":p.case.as_str(), "pass_id":p.pass_id, "seq":p.seq, "present":p.present, "carried":p.carried, "totals":p.totals, "from_note":p.from_note, "previous":p.previous.as_ref().map(witnessed_json), "rehearsal":rehearsal_json(p.rehearsal.as_ref(), p.previous.as_ref()), "checkpoint":p.checkpoint, "token":p.token, "next": adopt_next(flags, reason, &p.token), "warnings": inconclusive_references(p.makes_references_inconclusive(), "after this adoption,").into_iter().chain(carried_from_witness(&p)).chain(arrival_warning(&p)).chain(p.checkpoint.as_ref().map(|cp| checkpoint_warning(cp, p.checkpoint_gap.as_ref()))).chain(p.checkpoint_gap.as_ref().filter(|g| !g.exact()).map(placement_warning)).chain(crate::shared_directory_warning(file)).collect::<Vec<_>>()}),
         },
         Err(e) => error_output("ledger adopt", Some(file), &e),
     }
@@ -3541,6 +3573,32 @@ fn dispatch_pass(verb: &PassVerb, clock: &Clock) -> Output {
     }
 }
 
+/// The options that shape an adoption preview, as the words of its `Next:`
+/// command (the token depends on them).
+fn adopt_preview_flags(
+    file: &Path,
+    carry_noted: bool,
+    drop_rehearsal: Option<&Path>,
+    carry_rehearsal: bool,
+    checkpoint: Option<&Path>,
+) -> String {
+    let word = |p: &Path| cli_short::shell_word(&p.display().to_string());
+    let mut flags = format!("--pass {}", word(file));
+    if carry_noted {
+        flags.push_str(" --carry-noted-totals");
+    }
+    if let Some(proof) = drop_rehearsal {
+        let _ = write!(flags, " --drop-rehearsal {}", word(proof));
+    }
+    if carry_rehearsal {
+        flags.push_str(" --carry-rehearsal");
+    }
+    if let Some(cp) = checkpoint {
+        let _ = write!(flags, " --checkpoint {}", word(cp));
+    }
+    flags
+}
+
 fn dispatch_ledger(verb: &LedgerVerb, clock: &Clock) -> Output {
     match verb {
         LedgerVerb::Show {
@@ -3590,7 +3648,20 @@ fn dispatch_ledger(verb: &LedgerVerb, clock: &Clock) -> Output {
                 |proof| crate::RehearsalTotals::Drop(proof.clone()),
             );
             if *preview {
-                preview_adopt(file, *carry_noted_totals, rehearsal, checkpoint.as_deref())
+                let flags = adopt_preview_flags(
+                    file,
+                    *carry_noted_totals,
+                    drop_rehearsal.as_deref(),
+                    *carry_rehearsal,
+                    checkpoint.as_deref(),
+                );
+                preview_adopt(
+                    file,
+                    *carry_noted_totals,
+                    rehearsal,
+                    checkpoint.as_deref(),
+                    (&flags, reason.as_deref()),
+                )
             } else {
                 adopt(
                     file,
