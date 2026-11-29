@@ -50,7 +50,7 @@ impl<'a> From<&'a ChargeOutcome> for ChargeReply<'a> {
 /// every key, so the reply shape does not depend on the flags. It is
 /// never written to the ledger.
 #[derive(Serialize)]
-struct ReceiptReply<'a> {
+pub struct ReceiptReply<'a> {
     caller_ref: Option<&'a str>,
     targets: Vec<RecordedTargetReply<'a>>,
 }
@@ -251,6 +251,11 @@ pub struct DebitUnit {
 }
 
 impl DebitUnit {
+    /// `--duration` as the library takes it.
+    pub fn duration(&self) -> Duration {
+        Duration::seconds(i64::from(self.duration))
+    }
+
     pub fn policy_inputs(&self) -> Result<(Option<Digest>, Vec<NamedTarget>), Error> {
         let digest = self
             .digest

@@ -37,6 +37,7 @@ QUICK REFERENCE
       hallpass spend calls --to 192.0.2.10:5060/udp \
           --caller-ref run-1/unit-1 --require-new-ref    # safe to retry
       hallpass spend calls --dry-run    # reserves nothing
+      hallpass spend --batch units.jsonl   # many units, all or none; one JSON object per line, or - for stdin
 
   See what is approved and spent
 

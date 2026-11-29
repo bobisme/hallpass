@@ -243,6 +243,13 @@ what a real disk gives. All the numbers, with the setup, are in
   `--charge COUNTER=N` for the group, immediately before the first send of
   the group. Size the groups so that the whole engagement stays below about
   100,000 lines.
+- **Batch with a receipt for each unit:** `hallpass spend --batch -` (or
+  `--batch FILE`) reads one JSON unit per line (`charges`, `caller_ref`, and
+  optional `to` and `note`) and records all of them or none, with one sync.
+  On this disk 100 single spends took about 0.9 to 1.6 s and one 100-unit
+  batch about 20 to 30 ms (release build). Send unit `i` only when the exit
+  is 0 and `units[i].seq` is set. On exit 1, look up each `caller_ref` with
+  `ledger receipt` before retrying. `hallpass help spend` has an example.
 - **The trade-off:** a spend reserves the budget before the work, and
   hallpass never returns it. A group that stops early still counts its unsent
   part, so batching can count more than was sent, never less. Keep groups

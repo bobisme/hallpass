@@ -5,6 +5,8 @@
 //! Every command accepts `--format json` and then prints one JSON object on
 //! standard output.
 
+#[path = "cli_batch.rs"]
+mod cli_batch;
 #[path = "cli_debit.rs"]
 mod cli_debit;
 #[path = "cli_discover.rs"]
@@ -137,7 +139,8 @@ enum Command {
     /// destination now, and count it": the destination, the window and the
     /// ceiling are decided together, and a refusal records nothing.
     #[command(
-        override_usage = "hallpass spend [OPTIONS] [--pass <PASS>] <COUNTER> [--n N]\n       hallpass spend [OPTIONS] [--pass <PASS>] --charge COUNTER=N [--charge COUNTER=N ...]"
+        mut_arg("counter", |arg| arg.required_unless_present("batch")),
+        override_usage = "hallpass spend [OPTIONS] [--pass <PASS>] <COUNTER> [--n N]\n       hallpass spend [OPTIONS] [--pass <PASS>] --charge COUNTER=N [--charge COUNTER=N ...]\n       hallpass spend [OPTIONS] [--pass <PASS>] --batch <FILE|->"
     )]
     Spend {
         #[command(flatten)]
@@ -157,6 +160,14 @@ enum Command {
         /// A note recorded with the entry.
         #[arg(long)]
         note: Option<String>,
+        /// Spend many units at once, all or none: read one JSON object per line from FILE, or from standard input with `-`. Each line needs `charges` and `caller_ref`; `to` and `note` are optional. See `hallpass help spend`.
+        #[arg(
+            long,
+            value_name = "FILE|-",
+            allow_hyphen_values = true,
+            conflicts_with_all = ["counter", "amount", "charges", "to", "name", "caller_ref", "require_new_ref", "dry_run", "note"]
+        )]
+        batch: Option<String>,
     },
     /// Diagnose a pass, its ledger and its witness, and name the one next step. Reads only.
     ///
@@ -1907,6 +1918,7 @@ fn permits(
 }
 
 struct SpendArgs<'a> {
+    batch: Option<&'a str>,
     unit: &'a cli_debit::DebitUnit,
     lock_timeout_ms: Option<u64>,
     caller_ref: Option<&'a str>,
@@ -1942,6 +1954,9 @@ fn announce_lock_wait(wait: &crate::LockWait) {
 
 fn spend(args: &SpendArgs<'_>, clock: &Clock) -> Output {
     let file = &args.unit.file;
+    if let Some(source) = args.batch {
+        return cli_batch::run(source, args.unit, args.lock_timeout_ms, clock);
+    }
     let mut request = match args.unit.request() {
         Ok(request) => request,
         Err(e) => return error_output("spend", Some(file), &e),
@@ -3424,8 +3439,10 @@ fn dispatch(cli: &Cli, format: Format) -> Output {
             require_new_ref,
             dry_run,
             note,
+            batch,
         } => spend(
             &SpendArgs {
+                batch: batch.as_deref(),
                 unit,
                 lock_timeout_ms: *lock_timeout_ms,
                 caller_ref: caller_ref.as_deref(),

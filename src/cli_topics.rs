@@ -401,6 +401,9 @@ verification gap, 1 a usage, file or accounting error.
   3. Error with error.recording recorded or uncertain, or no reply at all:
      do not retry; reconcile with ledger receipt and your run record.
   4. Show warnings to the operator. Run doctor when anything is wrong.
+  5. spend --batch - reads one unit per line and answers once: send unit i
+     only when the exit is 0 and units[i].seq is set. On exit 1, look up
+     each caller_ref with ledger receipt before retrying.
 Every index in a reply (refused_target, and refused_unit in a batch) is
 zero-based: targets[refused_target] is the target that was refused. Text
 replies count from 1. A reply that read the pass found by itself has

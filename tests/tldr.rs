@@ -197,9 +197,19 @@ fn every_command_in_the_quick_reference_runs_as_it_says() {
     // init writes a template into a fresh directory; the rest use the README pass.
     let fresh = tempfile::tempdir().expect("dir");
     let dir = tempfile::tempdir().expect("dir");
-    private(&dir.path().join("engagement.pass.toml"), &readme_pass());
+    // One more call than the README's pass has, for the batch line below.
+    private(
+        &dir.path().join("engagement.pass.toml"),
+        &readme_pass().replace("calls = 6", "calls = 7"),
+    );
     private(&dir.path().join("new.toml"), &readme_pass());
     private(&dir.path().join("old.toml"), &readme_pass());
+    // The batch line of the quick reference reads this file.
+    std::fs::write(
+        dir.path().join("units.jsonl"),
+        "{\"charges\":[{\"counter\":\"calls\",\"n\":1}],\"to\":\"192.0.2.10:5060/udp\",\"caller_ref\":\"batch-1/unit-1\"}\n",
+    )
+    .expect("units");
 
     let mut recorded_refs = Vec::new();
     for command in &commands {
