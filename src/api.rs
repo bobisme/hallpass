@@ -243,16 +243,21 @@ impl Hallpass {
         crate::ledger::spend_charges_with_clock_in(&self.pass, &debit, &state, clock)
     }
 
-    /// Decide and record several referenced one-unit debits all or none,
-    /// as one ledger line.
+    /// Decide and record several referenced spends all or none, as one
+    /// ledger line.
     ///
-    /// Every unit charges 1 from the same counter, has its own
-    /// `caller_ref` with `require_new_ref`, at most one target, and
-    /// `record_target` exactly when it has one; there are 1 to
-    /// [`crate::MAX_DEBIT_BATCH_UNITS`] units and none is a dry run. All
-    /// references, targets and the shared ceiling are checked under one
-    /// lock, in order. A refusal names the first refused unit and records
-    /// none; success gives every unit its own sequence and receipt.
+    /// A unit is any [`SpendRequest`] that [`Hallpass::spend`] accepts
+    /// (any charges of any amounts, any number of targets, a digest, a
+    /// duration and a note), except a dry run. A pass's required counters
+    /// are checked for each unit. Every unit has its own `caller_ref` with
+    /// `require_new_ref`, which keeps a retry safe; `record_target` is
+    /// optional. There are 1 to [`crate::MAX_DEBIT_BATCH_UNITS`] units.
+    /// All references, targets, required counters and ceilings are checked
+    /// under one lock, in unit order, and each unit sees the charges of the
+    /// units before it. A refusal names the first refused unit
+    /// (`refused_unit`, and `refused_target` for a target), records none
+    /// and leaves every balance as it was; success gives every unit its
+    /// own sequence and receipt.
     ///
     /// # Errors
     ///

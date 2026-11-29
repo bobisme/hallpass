@@ -287,22 +287,27 @@ unit once while adding each charge to its counter.
 
 The Rust library can reserve a compound call with
 `Hallpass::spend_batch`, which takes 1 to 1024
-`SpendRequest` units. Every unit has exactly one charge of amount 1,
-all units charge the same counter, each supplies a distinct caller reference
-with `require_new_ref = true`, and each has either no target or one checked
-and retained target. The handle's lock-wait options apply to the batch. Invalid input is
-rejected before a ledger is created.
+`SpendRequest` units. A unit is any request a single `spend` accepts except a
+dry run: one or more charges of any amounts, no target or several, and the
+pass's required counters are checked for each unit. Each unit supplies its own
+distinct caller reference with `require_new_ref = true`, which keeps a retry
+safe; `record_target` is optional. The handle's lock-wait options apply to the
+batch. Invalid input is rejected before a ledger is created.
 
 Hallpass takes the witness and ledger locks once, verifies every reference,
 applies every unit's digest, window and target policy, and advances a
-prospective tally in request order. The first refusal names its one-based
-unit and records none of them. Thus an aggregate ceiling shortage cannot
-leave a paid prefix. Its refusal text keeps actual and prospective accounting
-separate: it reports the durable spend before the batch, the full-batch
-projection, the first unit that would exceed the ceiling, and that zero units
-committed.
+prospective tally in request order, so each unit sees the charges of the
+units before it. The first refusal names its one-based unit (and the one-based
+target, for a target refusal) and records none of them. Thus an aggregate
+ceiling shortage cannot leave a paid prefix. Its refusal text keeps actual and
+prospective accounting separate: it reports the unit and the counter that
+would exceed the ceiling, the durable spend before the batch, what the earlier
+units charged, and that zero units committed.
 
-Success appends and syncs one `debit-batch` JSON line. Its units are ordinary
+Success appends and syncs one `debit-batch` JSON line, `version` 2. Each of
+its `units` holds its own `charges` list (`counter` and `n`, as in a `debit`
+line), an optional `note` and a `receipt` with the caller reference and any
+recorded targets. Its units are ordinary
 logical debits with contiguous, distinct sequences and receipts; `ledger`,
 `receipt`, audits and reference guards expose them like scalar versioned
 debits. The line hash is the checkpoint for the last sequence, and the

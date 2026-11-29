@@ -706,11 +706,13 @@ fn main() -> Result<(), Error> {
 
 Use `Hallpass::spend_batch` when one external operation will submit several
 distinct requests only if all of them can be reserved. Build one
-`SpendRequest` per request with exactly one charge of amount 1
-(`Charge::new(counter, 1)`), a distinct `.caller_ref(..)` with
-`.require_new_ref()`, and an optional `.to(target)` with `.record_target()`.
-Pass their slice to `spend_batch`. The batch accepts at most
-`MAX_DEBIT_BATCH_UNITS` (1024) units and one common counter. The handle's
+`SpendRequest` per request, exactly as you would for `spend`: one or more
+charges of any amounts (`.charge(..)` adds more), any targets (`.to(..)`),
+every counter the pass requires, and a distinct `.caller_ref(..)` with
+`.require_new_ref()` (a batch refuses a unit without one, because that is what
+makes a retry safe). `.record_target()` is optional. A dry run is not allowed.
+Pass the slice to `spend_batch`. The batch accepts at most
+`MAX_DEBIT_BATCH_UNITS` (1024) units. The handle's
 `lock_timeout` and `on_lock_wait` govern the one lock acquisition.
 
 The handle calls its clock after both locks are held, so each line is
@@ -721,9 +723,11 @@ committed while you waited, and the ledger then warns that the decision
 clock precedes its latest time.
 
 A refusal has `units.is_empty()`, leaves the actual `spent` unchanged and
-names `refused_unit`; do not send any member. Success has one
-`BatchUnitOutcome` per request, in order, with a distinct
-sequence and the exact receipt retained in the ledger. Persist the intended
+names `refused_unit` (and `refused_target` for a target); do not send any
+member. The outcome's `charges` list each counter the batch charges, with the
+recorded `spent`. Success has one `BatchUnitOutcome` per request, in order,
+with a distinct sequence, its charges and the exact receipt retained in the
+ledger. Persist the intended
 references before calling and persist those outcomes before sending. After
 any error, send nothing and reconcile every reference with
 `evidence::lookup_receipt`; a synced batch with a failed witness update is
@@ -731,12 +735,12 @@ visible there as all of its ordinary receipts. A partial append is one
 incomplete final line, never a valid subset of the batch, and the ledger
 fails closed until recovered.
 
-A `ceiling-reached` message for a batch reports four different values: the
-actual spend before the call, the number of units requested by the complete
-atomic batch, the total that accepting all of them would project, and the
-first one-based unit that would cross the ceiling. It explicitly says zero
-batch units committed. Do not treat the prospective units as already spent;
-the outcome's `spent` remains the actual durable balance.
+A `ceiling-reached` message for a batch names the first unit and counter that
+would cross the ceiling, the actual spend before the call, and what the units
+before it charged. It explicitly says zero batch units committed. Each unit
+is checked against the running totals of the units before it. Do not treat
+the prospective units as already spent; the outcome's `spent` remains the
+actual durable balance.
 
 `Pass::permits` and `Pass::permits_named` are pure: they answer for a
 `Pass` already in memory and read nothing. Use them for further addresses of
