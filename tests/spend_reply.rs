@@ -52,7 +52,7 @@ requests = 500
 "#;
 
 /// The keys of every spend reply, as docs/spec.md lists them.
-const REPLY_KEYS: [&str; 17] = [
+const REPLY_KEYS: [&str; 18] = [
     "advice",
     "charges",
     "command",
@@ -60,6 +60,7 @@ const REPLY_KEYS: [&str; 17] = [
     "file",
     "note",
     "now",
+    "pass_found",
     "pass_id",
     "receipt",
     "reference_evidence",

@@ -7,6 +7,8 @@
 
 #[path = "cli_debit.rs"]
 mod cli_debit;
+#[path = "cli_discover.rs"]
+mod cli_discover;
 #[path = "cli_doctor.rs"]
 mod cli_doctor;
 #[path = "cli_evidence.rs"]
@@ -94,7 +96,8 @@ enum Command {
     Version,
     /// Write a commented template with nothing approved (never overwrites).
     Init {
-        /// The new pass file.
+        /// The new pass file (default: engagement.pass.toml).
+        #[arg(default_value = cli_discover::DEFAULT_PASS_NAME)]
         file: PathBuf,
     },
     /// Validate a pass and list every problem.
@@ -134,7 +137,7 @@ enum Command {
     /// destination now, and count it": the destination, the window and the
     /// ceiling are decided together, and a refusal records nothing.
     #[command(
-        override_usage = "hallpass spend [OPTIONS] --pass <PASS> <COUNTER> [--n N]\n       hallpass spend [OPTIONS] --pass <PASS> --charge COUNTER=N [--charge COUNTER=N ...]"
+        override_usage = "hallpass spend [OPTIONS] [--pass <PASS>] <COUNTER> [--n N]\n       hallpass spend [OPTIONS] [--pass <PASS>] --charge COUNTER=N [--charge COUNTER=N ...]"
     )]
     Spend {
         #[command(flatten)]
@@ -205,9 +208,9 @@ enum Command {
 /// `--pass PASS`: the pass file a command works on.
 #[derive(clap::Args)]
 struct PassArg {
-    /// The pass file.
-    #[arg(long = "pass", value_name = "PASS")]
-    file: PathBuf,
+    /// The pass file. Omit it to use the one *.pass.toml in the current directory.
+    #[arg(long = "pass", value_name = "PASS", value_parser = cli_discover::PassPath::parse, default_value = cli_discover::OMITTED, hide_default_value = true)]
+    file: cli_discover::PassPath,
 }
 
 #[derive(Subcommand)]
@@ -236,7 +239,7 @@ enum PassVerb {
     },
     /// Before a run: count identical debit units that fit the current budgets.
     #[command(
-        override_usage = "hallpass pass capacity [OPTIONS] --pass <PASS> <COUNTER> [--n N]\n       hallpass pass capacity [OPTIONS] --pass <PASS> --charge COUNTER=N [--charge COUNTER=N ...]"
+        override_usage = "hallpass pass capacity [OPTIONS] [--pass <PASS>] <COUNTER> [--n N]\n       hallpass pass capacity [OPTIONS] [--pass <PASS>] --charge COUNTER=N [--charge COUNTER=N ...]"
     )]
     Capacity {
         #[command(flatten)]
@@ -553,9 +556,9 @@ enum ArchiveVerb {
 #[allow(clippy::struct_excessive_bools)]
 #[derive(clap::Args)]
 struct DiffArgs {
-    /// Proposed replacement pass.
-    #[arg(long = "pass", value_name = "PASS")]
-    new: PathBuf,
+    /// Proposed replacement pass. Omit it to use the one *.pass.toml in the current directory.
+    #[arg(long = "pass", value_name = "PASS", value_parser = cli_discover::PassPath::parse, default_value = cli_discover::OMITTED, hide_default_value = true)]
+    new: cli_discover::PassPath,
     /// Previously reviewed pass to compare it with.
     #[arg(long = "against", value_name = "OLD")]
     old: PathBuf,
@@ -642,6 +645,64 @@ impl Command {
         }
     }
 
+    /// Fill in an omitted `--pass` from the current directory, and say where
+    /// the pass came from.
+    fn resolve_pass(&mut self) -> Result<PassOrigin, Error> {
+        let slot: &mut cli_discover::PassPath = match self {
+            Self::Check { pass }
+            | Self::Status { pass, .. }
+            | Self::Permits { pass, .. }
+            | Self::Doctor { pass, .. }
+            | Self::Pass {
+                verb:
+                    Some(
+                        PassVerb::Digest { pass }
+                        | PassVerb::Lint { pass, .. }
+                        | PassVerb::Test { pass, .. }
+                        | PassVerb::Rehearse { pass, .. }
+                        | PassVerb::Coverage { pass, .. }
+                        | PassVerb::Verify { pass, .. }
+                        | PassVerb::Archive { pass, .. },
+                    ),
+            }
+            | Self::Ledger {
+                verb:
+                    Some(
+                        LedgerVerb::Show { pass, .. }
+                        | LedgerVerb::Receipt { pass, .. }
+                        | LedgerVerb::Repair { pass, .. }
+                        | LedgerVerb::Adopt { pass, .. }
+                        | LedgerVerb::Backups { pass, .. }
+                        | LedgerVerb::Checkpoint { pass, .. }
+                        | LedgerVerb::Verify { pass, .. }
+                        | LedgerVerb::References { pass, .. },
+                    ),
+            }
+            | Self::Audit {
+                verb:
+                    Some(
+                        AuditVerb::Receipts { pass, .. }
+                        | AuditVerb::Charges { pass, .. }
+                        | AuditVerb::Manifest { pass, .. },
+                    ),
+            } => &mut pass.file,
+            Self::Spend { unit, .. }
+            | Self::Pass {
+                verb: Some(PassVerb::Capacity { unit, .. }),
+            } => &mut unit.file,
+            Self::Pass {
+                verb: Some(PassVerb::Diff(args)),
+            } => &mut args.new,
+            _ => return Ok(PassOrigin::NoPass),
+        };
+        slot.resolve()?;
+        Ok(if slot.was_found() {
+            PassOrigin::Found(slot.to_path_buf())
+        } else {
+            PassOrigin::Given
+        })
+    }
+
     /// The `--lock-timeout-ms` of a command that takes the ledger lock.
     const fn lock_timeout_ms(&self) -> Option<u64> {
         let lock = match self {
@@ -691,6 +752,16 @@ impl Command {
         };
         lock.lock_timeout_ms
     }
+}
+
+/// Where a command's pass file came from.
+enum PassOrigin {
+    /// The command takes no pass.
+    NoPass,
+    /// `--pass` was given.
+    Given,
+    /// `--pass` was omitted and this file was found in the current directory.
+    Found(PathBuf),
 }
 
 /// What a command produced: an exit code, a JSON object, and text.
@@ -4078,6 +4149,31 @@ fn add_warning(output: &mut Output, warning: &str) {
     }
 }
 
+/// Find an omitted `--pass`, run the command, and say whether the pass was
+/// found: `pass_found` in the reply, and a note on standard error in text.
+fn run_with_pass(cli: &mut Cli, format: Format) -> Output {
+    let origin = match cli.command.resolve_pass() {
+        Ok(origin) => origin,
+        Err(Error::Usage(message)) => return parse_error(Some(cli.command.name()), &message),
+        Err(e) => return error_output(cli.command.name(), None, &e),
+    };
+    let mut output = run(cli, format);
+    match origin {
+        PassOrigin::NoPass => {}
+        PassOrigin::Given => output.json["pass_found"] = json!(false),
+        PassOrigin::Found(file) => {
+            output.json["pass_found"] = json!(true);
+            if format != Format::Json {
+                stderr_line(&readable::paths(&format!(
+                    "hallpass: using {} (found in this directory)",
+                    safe_message(&file.display().to_string())
+                )));
+            }
+        }
+    }
+    output
+}
+
 /// Run the command line: parse the arguments, run the command, print the
 /// reply and return the exit code.
 pub fn main() -> ExitCode {
@@ -4117,7 +4213,7 @@ pub fn main() -> ExitCode {
         .try_get_matches_from_mut(input.args)
         .and_then(|matches| Cli::from_arg_matches(&matches));
     match cli {
-        Ok(cli) => {
+        Ok(mut cli) => {
             readable::set_verbose(cli.verbose);
             let format = cli.format.unwrap_or_else(|| {
                 if std::io::stdout().is_terminal() {
@@ -4126,7 +4222,7 @@ pub fn main() -> ExitCode {
                     Format::Text
                 }
             });
-            let mut output = run(&cli, format);
+            let mut output = run_with_pass(&mut cli, format);
             for warning in &input.env_warning {
                 add_warning(&mut output, warning);
             }

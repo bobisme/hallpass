@@ -1,8 +1,11 @@
 QUICK REFERENCE
 
+  Run commands in the pass's directory: with no --pass, the one *.pass.toml
+  there is used, and each command says so. None or several: give --pass FILE.
+
   Write a pass (the owner's written approval, as TOML, mode 0600)
 
-      hallpass init engagement.pass.toml        # template; approves nothing
+      hallpass init                             # writes engagement.pass.toml; approves nothing
       # fill it in, e.g.:
       #   format = 1
       #   id = "example-2026-11"
@@ -21,29 +24,29 @@ QUICK REFERENCE
       #   ports = [5060, "10000-10100"]
       #   [ceilings]
       #   calls = 6                     # counter name = total allowed
-      hallpass check --pass engagement.pass.toml    # lists every problem
+      hallpass check    # lists every problem
 
   Ask before touching a destination (records nothing)
 
-      hallpass permits --pass engagement.pass.toml --to 192.0.2.10:5060/udp
+      hallpass permits --to 192.0.2.10:5060/udp
 
   Spend before each unit of work
 
-      hallpass spend --pass engagement.pass.toml calls --to 192.0.2.10:5060/udp
-      hallpass spend --pass engagement.pass.toml calls --n 3 --to 192.0.2.10:5060/udp
-      hallpass spend --pass engagement.pass.toml calls --to 192.0.2.10:5060/udp \
+      hallpass spend calls --to 192.0.2.10:5060/udp
+      hallpass spend calls --n 3 --to 192.0.2.10:5060/udp
+      hallpass spend calls --to 192.0.2.10:5060/udp \
           --caller-ref run-1/unit-1 --require-new-ref    # safe to retry
-      hallpass spend --pass engagement.pass.toml calls --dry-run    # reserves nothing
+      hallpass spend calls --dry-run    # reserves nothing
 
   See what is approved and spent
 
-      hallpass status --pass engagement.pass.toml
-      hallpass ledger show --pass engagement.pass.toml
-      hallpass ledger receipt --pass engagement.pass.toml --caller-ref run-1/unit-1
+      hallpass status
+      hallpass ledger show
+      hallpass ledger receipt --caller-ref run-1/unit-1
 
   Something is wrong
 
-      hallpass doctor --pass engagement.pass.toml   # names the one next command
+      hallpass doctor   # names the one next command
 
   Review a new revision of the pass
 
@@ -66,12 +69,12 @@ VALUES
 PATTERNS
 
   A caller's unit of work
-      1. hallpass --json spend --pass P COUNTER --to TARGET --caller-ref RUN/UNIT --require-new-ref
+      1. hallpass --json spend COUNTER --to TARGET --caller-ref RUN/UNIT --require-new-ref
       2. exit 0 and result "allowed": send; anything else: do not send
-      3. lost the reply? hallpass ledger receipt --pass P --caller-ref RUN/UNIT
+      3. lost the reply? hallpass ledger receipt --caller-ref RUN/UNIT
 
   Recovery
-      hallpass doctor --pass P → run the Next: command it prints → doctor again until HEALTHY
+      hallpass doctor → run the Next: command it prints → doctor again until HEALTHY
 
   Concepts (only when a message points you there)
       hallpass help topics

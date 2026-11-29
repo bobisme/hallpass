@@ -21,12 +21,16 @@ A pass is one TOML file, written from the owner's written approval. It holds
 an id, the approval (owner, reference, operator, window, revoked), one
 [[destination]] per literal address or network, and [ceilings].
 
-  1. Write a commented template (mode 0600):
-     hallpass init engagement.pass.toml
+  1. Write a commented template (mode 0600) as engagement.pass.toml:
+     hallpass init
   2. Copy in the approval. Every key in the template says what it takes.
   3. Fix each problem, with its field and what to do, until none is left:
-     hallpass check --pass engagement.pass.toml
-  4. See what it grants: hallpass status --pass engagement.pass.toml
+     hallpass check
+  4. See what it grants: hallpass status
+
+Finding the pass: leave out --pass FILE and the one *.pass.toml in the
+current directory is used (no parent search), and the command says so. With
+none, or several, it stops and asks for --pass FILE.
 
 Rules: times are RFC 3339 with an offset (Z or +01:00). An address is a
 literal IP; a hostname grants nothing. A network wider than /24 (IPv4) or
@@ -106,7 +110,7 @@ revoked-earlier. --digest does not help.
 To approve again, the owner signs a new revision with a declared change,
 such as a new approval.reference or window. Then replace the pass with it:
   hallpass check --pass new.toml && mv new.toml engagement.pass.toml
-  hallpass status --pass engagement.pass.toml
+  hallpass status
 The note covers only the revisions this state directory has read; another
 machine or a cleaned state directory does not have it.
 See also: windows, signatures.",

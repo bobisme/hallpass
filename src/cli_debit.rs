@@ -1,10 +1,7 @@
 //! Shared spend unit syntax, the spend reply and rendering for the
 //! read-only capacity query.
 
-use std::{
-    fmt::Write as _,
-    path::{Path, PathBuf},
-};
+use std::{fmt::Write as _, path::Path};
 
 use crate::{
     Charge, ChargeOutcome, DebitReceipt, Digest, Error, NamedTarget, ReferenceEvidence, Refusal,
@@ -221,9 +218,9 @@ fn parse_amount(text: &str) -> Result<u64, String> {
 
 #[derive(Args)]
 pub struct DebitUnit {
-    /// Validated TOML pass supplying the window, scope and ceilings.
-    #[arg(long = "pass", value_name = "PASS")]
-    pub file: PathBuf,
+    /// Validated TOML pass supplying the window, scope and ceilings. Omit it to use the one *.pass.toml in the current directory.
+    #[arg(long = "pass", value_name = "PASS", value_parser = super::cli_discover::PassPath::parse, default_value = super::cli_discover::OMITTED, hide_default_value = true)]
+    pub file: super::cli_discover::PassPath,
     /// The counter name, one of the pass's ceilings.
     #[arg(required_unless_present = "charges", conflicts_with = "charges")]
     pub counter: Option<String>,

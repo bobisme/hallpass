@@ -28,10 +28,14 @@ Linux and other Unix systems only (it relies on Unix file modes and
 ## Two-minute example
 
 ```sh
-hallpass init engagement.pass.toml          # commented template, mode 0600, approves nothing
-$EDITOR engagement.pass.toml                # copy in the owner's written approval
-hallpass check --pass engagement.pass.toml  # lists every problem, with what to do
+hallpass init                  # writes engagement.pass.toml: commented template, mode 0600, approves nothing
+$EDITOR engagement.pass.toml    # copy in the owner's written approval
+hallpass check                  # lists every problem, with what to do
 ```
+
+Run commands in the directory that holds the pass. With no `--pass`, hallpass
+uses the one `*.pass.toml` there and says so on standard error. With none, or
+several, give `--pass FILE`.
 
 A historical example using a documentation address. For a live engagement,
 enter the window from the owner's written approval.
@@ -63,7 +67,8 @@ At 09:00 UTC on November 20, 2026, this pass gave these results (`…`
 marks text left out; a test runs them):
 
 ```text
-$ hallpass status --pass engagement.pass.toml
+$ hallpass status
+hallpass: using engagement.pass.toml (found in this directory)
 Pass example-2026-11 "Example voice edge" (engagement.pass.toml)
 Approved by: Pat Owner, Example Corp (reference: email of 2026-11-18)
 Operator: Sam Tester
@@ -76,19 +81,23 @@ Digest: sha256:b28f258fae01359f444e7c4922e65cffffc727189a53e0dfdb42f1f71afb4905
 Declared breadth: IPv4 1, IPv6 0.
 Ledger: none yet (nothing spent)
 
-$ hallpass permits --pass engagement.pass.toml --to 192.0.2.10:5060/udp
+$ hallpass permits --to 192.0.2.10:5060/udp
+hallpass: using engagement.pass.toml (found in this directory)
 ALLOWED: 192.0.2.10:5060/udp by destination sip-edge of pass example-2026-11 (window: …)
 
-$ hallpass permits --pass engagement.pass.toml --to 192.0.2.11:5060/udp; echo $?
+$ hallpass permits --to 192.0.2.11:5060/udp; echo $?
+hallpass: using engagement.pass.toml (found in this directory)
 REFUSED: 192.0.2.11:5060/udp: 192.0.2.11 is not in any destination of this pass; do not touch it.
   - If the owner approved it, they must add it to the pass in writing.
 More: `hallpass help targets`.
 2
 
-$ hallpass spend --pass engagement.pass.toml calls --to 192.0.2.10:5060/udp --note "first call"
+$ hallpass spend calls --to 192.0.2.10:5060/udp --note "first call"
+hallpass: using engagement.pass.toml (found in this directory)
 RECORDED: 1 calls for 192.0.2.10:5060/udp by destination sip-edge (1 of 6 spent, 5 left; ledger entry 1)
 
-$ hallpass ledger show --pass engagement.pass.toml
+$ hallpass ledger show
+hallpass: using engagement.pass.toml (found in this directory)
 Ledger of pass example-2026-11 (engagement.pass.toml.ledger)
     seq  time                  counter                 n  digest               details
       1  2026-11-20T09:00:00Z  calls                   1  sha256:b28f258fae01  note: first call
@@ -98,7 +107,7 @@ Ledger: logical entries after the header: 1; chain verified, the witness matches
 Current pass digest: sha256:b28f258fae01359f444e7c4922e65cffffc727189a53e0dfdb42f1f71afb4905
 ```
 
-If anything goes wrong, run `hallpass doctor --pass engagement.pass.toml`.
+If anything goes wrong, run `hallpass doctor`.
 It changes nothing and names the one command to run next, with the real
 paths.
 

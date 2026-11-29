@@ -147,7 +147,7 @@ fn help_takes_a_noun_and_its_verb() {
         .iter()
         .find(|a| a["long"] == "pass")
         .expect("--pass");
-    assert_eq!(pass["required"], true, "{pass}");
+    assert_eq!(pass["required"], false, "{pass}");
     assert_eq!(pass["positional"], false, "{pass}");
     let (code, error) = json(dir.path(), &["ledger", "nope"]);
     assert_eq!(code, 1, "{error}");
@@ -194,13 +194,15 @@ fn the_pass_is_named_with_pass_and_a_plain_one_gets_a_hint() {
         out.contains("give the pass file with `--pass p.toml`"),
         "{out}"
     );
+    // Every plain word is a backup candidate here, and no *.pass.toml is
+    // in the directory to find.
     let (code, out) = text(
         dir.path(),
         &["ledger", "backups", "p.toml", "p.toml.ledger"],
     );
     assert_eq!(code, 1, "{out}");
     assert!(
-        out.contains("give the pass file with `--pass p.toml`"),
+        out.contains("no *.pass.toml file in this directory"),
         "{out}"
     );
     // No environment variable names a default pass.

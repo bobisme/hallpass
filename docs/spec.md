@@ -1584,7 +1584,7 @@ one-line messages. Callers read the JSON, not this text.
 | `help` | the command directory, one command's page, or a concept topic | never | unknown topic |
 | `tldr` | the quick reference | never | bad arguments |
 | `version` | the version | never | bad arguments |
-| `init` | template written (mode 0600; it does not validate until filled in) | never | file exists, write failed |
+| `init` | template written to FILE, or `engagement.pass.toml` with no FILE (mode 0600; it does not validate until filled in) | never | file exists, write failed |
 | `check` | the pass validates (warnings can still be present) | never | any problem |
 | `status` | the window is valid | not-yet-valid, expired or revoked | invalid pass, ledger error (also missing or changed per the witness) |
 | `doctor` | `healthy`: nothing blocks a spend and nothing needs doing | `needs-action` or `blocked`, with the one next command | a pass path that cannot be read or is not a regular file, an unusable archive directory, a `--checkpoint` file that `ledger verify` would refuse |
@@ -1741,7 +1741,23 @@ output carries the exact text.
 Every object has `command`, a command-specific `result`, `warnings` (strings)
 and `advice` (objects with `level`, `type` and `message`, and `argv` for a
 suggested help command). Both arrays can be empty. Commands that report a
-pass path use `file`. A `refusal` is `{code, message}` or null.
+pass path use `file`. A command that takes `--pass` also has `pass_found`:
+true when `--pass` was omitted and the pass was the one `*.pass.toml` in the
+current directory, false when it was given. A `refusal` is `{code, message}` or null.
+
+`--pass` is optional on every command that takes it (`pass diff` still needs
+`--against`). When it is omitted, hallpass looks in the current directory only,
+with no parent search and no environment variable, for names ending in
+`.pass.toml` that are regular files or links (a directory with such a name is
+ignored). Exactly one is the pass, and it is opened by the same rules as a
+given `--pass`, so a link is refused. None, or several, is a usage error that
+exits 1 and records nothing; the error lists up to 10 names found and says to
+give `--pass FILE`. Hallpass never guesses. Text output says
+`hallpass: using NAME (found in this directory)` on standard error, so
+standard output stays the command's data. The pass is named as a relative
+`--pass` typed there would be: `file` is the file name, and the `Next:` commands
+that a reply generates keep an explicit `--pass NAME`, so a copied command runs
+in the same directory.
 
 - **help** includes `topic` (null for root), `kind` (`command`),
   `description`, `commands` (list of `{name, description}`), `topics` (at

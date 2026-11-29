@@ -70,7 +70,10 @@ fn parse_errors_have_the_usage_error_shape() {
         assert_eq!(value["result"], "error");
         assert_eq!(value["error"]["code"], "usage");
         assert_eq!(value["error"]["recording"], "not-recorded");
-        assert_eq!(keys(&value), keys(&reference), "{args:?}");
+        // `pass_found` belongs to a command that ran, not to a parse failure.
+        let mut expected = keys(&reference);
+        expected.remove("pass_found");
+        assert_eq!(keys(&value), expected, "{args:?}");
         assert_eq!(keys(&value["error"]), keys(&reference["error"]), "{args:?}");
     }
 }

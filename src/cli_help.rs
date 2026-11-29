@@ -56,8 +56,8 @@ fn guide(name: &str) -> Guide {
             &[
                 "hallpass init engagement.pass.toml",
                 "hallpass --format json help spend",
-                "hallpass --format json check --pass engagement.pass.toml",
-                "hallpass --format json status --pass engagement.pass.toml",
+                "hallpass --format json check",
+                "hallpass --format json status",
             ],
             "Write a template, then copy in the owner's written approval: hallpass init FILE\nFix each problem it lists, until none is left: hallpass check --pass FILE\nSee what the pass grants, and its digest: hallpass status --pass FILE\nBefore each unit of work: hallpass spend --pass FILE COUNTER --to ADDR:PORT/PROTO\nWhen anything is wrong, for the one next step: hallpass doctor --pass FILE",
             "hallpass help COMMAND, or hallpass help TOPIC",
@@ -66,33 +66,30 @@ fn guide(name: &str) -> Guide {
         ),
         "pass" => g(
             &[
-                "hallpass pass digest --pass engagement.pass.toml",
+                "hallpass pass digest",
                 "hallpass pass diff --pass proposed.pass.toml --against reviewed.pass.toml",
             ],
-            "Use these verbs on the approval itself, before and after the owner signs it.\nEach verb takes the pass with --pass PASS.",
+            "Use these verbs on the approval itself, before and after the owner signs it.\nEach verb takes --pass PASS, or finds the one *.pass.toml in this directory.",
             "one verb's arguments and example, such as hallpass pass diff --help",
             &["pass-file", "signatures", "containment"],
             "",
         ),
         "ledger" => g(
-            &[
-                "hallpass ledger show --pass engagement.pass.toml",
-                "hallpass ledger adopt --pass engagement.pass.toml --preview",
-            ],
+            &["hallpass ledger show", "hallpass ledger adopt --preview"],
             "Use these verbs on the spend record beside a pass: to read it, and to recover it.\nWhen something is wrong, run hallpass doctor --pass PASS first: it names the one verb to run, with the real paths.",
             "one verb's arguments and example, such as hallpass ledger adopt --help",
             &["witness", "adoption", "references"],
-            "Each verb takes the pass with --pass PASS.",
+            "Each verb takes --pass PASS, or finds the one *.pass.toml in this directory.",
         ),
         "audit" => g(
             &[
-                "hallpass audit receipts --pass engagement.pass.toml --archive approval-archive --allowed-signers trusted_signers --principal owner@example.org",
-                "hallpass audit manifest --pass engagement.pass.toml manifest.json",
+                "hallpass audit receipts --archive approval-archive --allowed-signers trusted_signers --principal owner@example.org",
+                "hallpass audit manifest manifest.json",
             ],
             "Use these verbs after a run, to check what the ledger recorded against the archived passes and your own records.\nThe audits are accounting evidence, not proof of external work.",
             "one verb's arguments and example, such as hallpass audit receipts --help",
             &["archive", "signatures"],
-            "Each verb takes the pass with --pass PASS; the archive verbs also take --archive DIR.",
+            "Each verb takes --pass PASS, or finds the one *.pass.toml in this directory; the archive verbs also take --archive DIR.",
         ),
         "archive" => g(
             &[
@@ -142,21 +139,21 @@ fn guide(name: &str) -> Guide {
         "init" => g(
             &["hallpass init engagement.pass.toml"],
             "Choose a new file; init never overwrites one.\nFill in the owner's written approval: every key in the template says what it takes.\nSet the approved totals under [ceilings].",
-            "hallpass check --pass engagement.pass.toml",
+            "hallpass check",
             &["pass-file"],
             "If each debit must include a destination or specific counters, uncomment require_target_v1 or required_counters_v1 in the template.\nThe template has no destination, so it permits nothing until it is filled in.",
         ),
         "check" => g(
-            &["hallpass check --pass engagement.pass.toml"],
+            &["hallpass check"],
             "Correct each problem's field from the owner's approval, then run check again.\nRead the warnings: they do not make the pass invalid, but may point at a typo.",
-            "hallpass status --pass engagement.pass.toml",
+            "hallpass status",
             &["pass-file", "windows"],
             "A window-too-long, window-ended or window-starts-far-ahead warning means the window may be a typo (check judges it by the clock, or the test clock in a debug build).\nA name-restriction-overlap warning means another destination allows the same addresses without names, so run pass lint for details.\nThe pass stays valid and check exits 0.\nAfter validation, use status to inspect the live window, balances and witness.",
         ),
         "pass rehearse" => g(
             &[
-                "# scenario.toml, then: hallpass pass rehearse --pass engagement.pass.toml scenario.toml\nversion = 1\n[[step]]\nid = \"first\"\nat = \"2026-11-20T09:00:00Z\"\nduration = 20\nto = \"192.0.2.10:5060/udp\"\ncharges = [{ counter = \"calls\", n = 1 }]\n[[step]]\nid = \"second\"\nat = \"2026-11-20T09:01:00Z\"\nto = [\"192.0.2.10:5060/udp\", \"192.0.2.10:10000/udp\"]\ncharges = [{ counter = \"calls\", n = 1 }]",
-                "hallpass --format json pass rehearse --pass engagement.pass.toml scenario.toml",
+                "# scenario.toml, then: hallpass pass rehearse scenario.toml\nversion = 1\n[[step]]\nid = \"first\"\nat = \"2026-11-20T09:00:00Z\"\nduration = 20\nto = \"192.0.2.10:5060/udp\"\ncharges = [{ counter = \"calls\", n = 1 }]\n[[step]]\nid = \"second\"\nat = \"2026-11-20T09:01:00Z\"\nto = [\"192.0.2.10:5060/udp\", \"192.0.2.10:10000/udp\"]\ncharges = [{ counter = \"calls\", n = 1 }]",
+                "hallpass --format json pass rehearse scenario.toml",
             ],
             "Write a version 1 TOML scenario: each [[step]] has a unique id, a quoted RFC 3339 at and charges = [{counter = 'calls', n = 1}].\nAdd to for the targets: one ADDR:PORT/PROTO[@NAME] string or an array, checked in order, as in pass test.\nRead starting_spent, steps[].balances and stopped_at; exit 2 marks the first simulated refusal.\nA simulation reserves nothing.",
             "for each actual unit: hallpass spend --pass PASS COUNTER --to ADDR:PORT/PROTO",
@@ -165,8 +162,8 @@ fn guide(name: &str) -> Guide {
         ),
         "pass capacity" => g(
             &[
-                "hallpass pass capacity --pass engagement.pass.toml --charge calls=1 --to 192.0.2.10:5060/udp",
-                "hallpass --format json pass capacity --pass engagement.pass.toml --charge requests=1 --charge bytes=24 --to 192.0.2.10:443/tcp@app.example.org",
+                "hallpass pass capacity --charge calls=1 --to 192.0.2.10:5060/udp",
+                "hallpass --format json pass capacity --charge requests=1 --charge bytes=24 --to 192.0.2.10:443/tcp@app.example.org",
             ],
             "Supply the same costs, ordered targets, duration and digest as one spend.\nOn exit 0 read units, limiting_counters and counters[].remaining_after.",
             "for each live unit: hallpass spend --pass PASS COUNTER --to ADDR:PORT/PROTO",
@@ -174,16 +171,16 @@ fn guide(name: &str) -> Guide {
             "A valid unit can have units=0 with a budget unit_refusal.\nExit 2 reports invalid policy with no usable count.\nThe result is a budget snapshot. Each live unit still needs a successful spend.",
         ),
         "status" => g(
-            &["hallpass status --pass engagement.pass.toml"],
+            &["hallpass status"],
             "Review the owner, literal destinations, window, ceilings and warnings.\nSave the digest it prints: give it to permits --digest and spend --digest.",
-            "hallpass spend --pass engagement.pass.toml COUNTER --to ADDR:PORT/PROTO --digest DIGEST",
+            "hallpass spend COUNTER --to ADDR:PORT/PROTO --digest DIGEST",
             &["windows", "digest", "witness"],
             "A valid window alone grants no target or debit.",
         ),
         "doctor" => g(
             &[
-                "hallpass doctor --pass engagement.pass.toml",
-                "hallpass --format json doctor --pass engagement.pass.toml --archive approvals",
+                "hallpass doctor",
+                "hallpass --format json doctor --archive approvals",
             ],
             "Run this first when anything goes wrong, and before recovering.\nRead the verdict (healthy, needs-action or blocked) and the one Next command.\nRun Next, then doctor again, until the verdict is healthy.",
             "the command doctor names, with the real paths",
@@ -192,8 +189,8 @@ fn guide(name: &str) -> Guide {
         ),
         "permits" => g(
             &[
-                "hallpass permits --pass engagement.pass.toml --to 192.0.2.10:5060/udp",
-                "hallpass --format json permits --pass engagement.pass.toml --to 192.0.2.10:5060/udp --duration 30",
+                "hallpass permits --to 192.0.2.10:5060/udp",
+                "hallpass --format json permits --to 192.0.2.10:5060/udp --duration 30",
                 "hallpass --format json permits --pass web.pass.toml --to '[2001:db8::10]:443/tcp@app.example.org' --digest \"$digest\"",
             ],
             "Ask about every literal endpoint the work sends to; repeat --to for each endpoint of one unit.\nGive the digest from the reviewed pass with --digest.\nRead result and refusal.code. permits records nothing.",
@@ -203,29 +200,29 @@ fn guide(name: &str) -> Guide {
         ),
         "spend" => g(
             &[
-                "hallpass spend --pass engagement.pass.toml calls --to 192.0.2.10:5060/udp",
-                "hallpass --format json spend --pass engagement.pass.toml calls --to 192.0.2.10:5060/udp --dry-run",
-                "hallpass --format json spend --pass engagement.pass.toml --charge calls=1 --charge bytes=100 --to 192.0.2.10:5060/udp --duration 30 --digest \"$digest\"",
-                "hallpass --format json spend --pass engagement.pass.toml --charge requests=1 --charge bytes=24 --to 192.0.2.10:443/tcp@app.example.org --dry-run",
-                "hallpass --format json spend --pass engagement.pass.toml calls --to 192.0.2.10:5060/udp --caller-ref batch-42 --require-new-ref --digest \"$digest\"",
+                "hallpass spend calls --to 192.0.2.10:5060/udp",
+                "hallpass --format json spend calls --to 192.0.2.10:5060/udp --dry-run",
+                "hallpass --format json spend --charge calls=1 --charge bytes=100 --to 192.0.2.10:5060/udp --duration 30 --digest \"$digest\"",
+                "hallpass --format json spend --charge requests=1 --charge bytes=24 --to 192.0.2.10:443/tcp@app.example.org --dry-run",
+                "hallpass --format json spend calls --to 192.0.2.10:5060/udp --caller-ref batch-42 --require-new-ref --digest \"$digest\"",
             ],
             "Spend at the first send of each unit: give COUNTER (with --n) or repeat --charge COUNTER=N, and --to for each endpoint.\nPin the reviewed pass with --digest; preview with --dry-run, which reserves nothing.\nRequire exit 0 and RECORDED (in JSON, result=allowed and a positive seq). A refusal records nothing: do not send.",
-            "hallpass ledger show --pass engagement.pass.toml",
+            "hallpass ledger show",
             &["counters", "targets", "references"],
             "Read require_target from check or status. When true, supply --to for every debit: a targetless request returns refusal.code=target-required.\nWhen false, a debit without --to checks no destination and has a warning that says so.\nRetain a checked target only with --record-target; audit receipts can replay only retained targets.\nUse --caller-ref with --require-new-ref to deny duplicates under the writer locks.\nIn JSON, require exit 0, command=spend, result=allowed, a positive seq, test_clock=false and a reply matching the request.\nOn duplicate-reference, reconcile reference_evidence.sequences (and reconciled_at, the reference reconciliations that list it) with your run record and receipt.\nAfter an adoption that may have lost lines, reference-inconclusive lasts until ledger references records the references from your run records.\nAfter a lost reply, uncertain error or reference-inconclusive refusal, reconcile with the ledger and your run record before retrying.",
         ),
         "pass digest" => g(
-            &["hallpass pass digest --pass engagement.pass.toml"],
+            &["hallpass pass digest"],
             "Read the digest of the reviewed bytes and give that exact value to permits --digest or spend --digest.\nA changed pass requires fresh review.",
-            "hallpass spend --pass engagement.pass.toml COUNTER --digest DIGEST",
+            "hallpass spend COUNTER --digest DIGEST",
             &["digest"],
             "",
         ),
         "ledger show" => g(
             &[
-                "hallpass ledger show --pass engagement.pass.toml",
-                "hallpass --format json ledger show --pass engagement.pass.toml --counter calls",
-                "hallpass --format json ledger show --pass engagement.pass.toml --tail 20",
+                "hallpass ledger show",
+                "hallpass --format json ledger show --counter calls",
+                "hallpass --format json ledger show --tail 20",
             ],
             "Read the verified entries, totals and witness status.\n--tail N shows the last N entries and --since SEQ the entries from SEQ; totals stay for the whole ledger.",
             "after a lost reply: hallpass ledger receipt --pass PASS --caller-ref REF",
@@ -234,7 +231,7 @@ fn guide(name: &str) -> Guide {
         ),
         "pass archive" => g(
             &[
-                "hallpass pass archive --pass engagement.pass.toml --archive approval-archive",
+                "hallpass pass archive --archive approval-archive",
                 "mkdir -m 700 approval-archive",
             ],
             "Create a private directory once (mkdir -m 700 approval-archive).\nArchive each reviewed revision there and save its digest.",
@@ -248,18 +245,18 @@ fn guide(name: &str) -> Guide {
                 "hallpass --format json archive get --archive approval-archive \"$digest\"",
             ],
             "Give the full digest from pass archive or a ledger entry.\nTo keep the bytes as a file, use --output FILE: a new file with mode 0600.",
-            "hallpass pass diff --pass engagement.pass.toml --against reviewed.toml",
+            "hallpass pass diff --against reviewed.toml",
             &["archive"],
             "Read bytes for the exact pass text.\n--output refuses an existing file or a link.\nRedirecting --format text output makes a file with your umask's mode, which pass diff and pass archive refuse when group or others can write it.",
         ),
         "pass verify" => g(
             &[
-                "hallpass pass verify --pass engagement.pass.toml --signature engagement.pass.toml.sig --allowed-signers trusted_signers --principal owner@example.org --archive approval-archive",
-                "hallpass --format json pass verify --pass engagement.pass.toml --signature engagement.pass.toml.sig --allowed-signers trusted_signers --principal owner@example.org",
-                "hallpass --format json pass verify --pass engagement.pass.toml --signature engagement.pass.toml.sig --allowed-signers trusted_signers --principal owner@example.org --at 2026-11-20T09:00:00Z",
+                "hallpass pass verify --signature engagement.pass.toml.sig --allowed-signers trusted_signers --principal owner@example.org --archive approval-archive",
+                "hallpass --format json pass verify --signature engagement.pass.toml.sig --allowed-signers trusted_signers --principal owner@example.org",
+                "hallpass --format json pass verify --signature engagement.pass.toml.sig --allowed-signers trusted_signers --principal owner@example.org --at 2026-11-20T09:00:00Z",
             ],
             "The owner signs the exact pass bytes: ssh-keygen -Y sign -n hallpass-approval-v1 -f KEY PASS writes PASS.sig.\nGive your own trusted signers file and the owner's principal, chosen independently.\nWith --archive, the verified bytes and the signature record are kept.\nOn exit 0 and result=verified, pin the returned digest.",
-            "hallpass spend --pass engagement.pass.toml COUNTER --digest DIGEST",
+            "hallpass spend COUNTER --digest DIGEST",
             &["signatures", "archive"],
             "A signature made with another namespace is refused as wrong-namespace.\nThe signer key's valid-after and valid-before window in the trusted signers file is checked as of now; --at TIME checks as of the time the approval was first used.\nA key outside its window is unverified with reason key-not-valid-at-time.\nWith --archive, the verified bytes, the signature and a record of the principal and trust file digest are kept after success, and provenance is signature-recorded.\nAn earlier, different record for the same bytes is kept, with a warning; when it names another principal, provenance is signature-not-stored and the exit status is 2, because this signature was not stored.\nThe reply names the signing key's fingerprint as key.\nprincipal_match says how the trust file matched the principal: named, certificate, or pattern for a line whose principals use *, ? or ! (a warning unless --allow-pattern-principals).\n--signer-key FINGERPRINT requires that key, else the reason is signer-key-mismatch.\nKeep the trust file and expected principal separately: the audits verify the signatures again only with --allowed-signers and --principal.\nThose live operations check current policy.",
         ),
@@ -276,19 +273,14 @@ fn guide(name: &str) -> Guide {
             "When the digests differ and same_declared_fields is true, text_changes says what differs (comments, layout or value-spelling).\ncomment_changes lists each comment only one file has; comments are signed and digested like every other byte.\nFor replayable decision changes, supply --examples with an explicit offset timestamp.\nInspect examples.rows (newly allowed first) and truncated; refusal-code-only changes are counted, and listed with --refusal-changes.\nRows with bypasses_names_of come first: NEW allows them, without a name or with an unlisted one, through a nameless destination it adds or changes, although the named destination restricts that address and port to names.\nFor a containment verdict, use --containment --at: the verdict holds at every instant, and --at only chooses where counterexamples are replayed.\nThe verdict covers the whole pass; containment.endpoint_result is the endpoint proof alone.\ncontainment.loosenings lists each later window end, earlier window start, higher or newly spendable ceiling, ceiling replaced under a new name (counter-substitution), dropped required counter or require_target, un-revoke, and changed approver, operator or approval reference.\nOnly contained exits 0 in this mode.\nThe endpoint proof compares the destination rules without a window; the window and revocation are loosenings of their own.\nA revoked NEW admits nothing at any instant and is contained (new-admits-nothing).\nCounterexamples are replayed at --at when NEW's window holds it, otherwise at its start (containment.replayed_at), with OLD under NEW's window.\nwidened means something other than the endpoints loosens.\nAn expansion lists up to eight counterexamples, each in a widened class no earlier one is in: a NEW destination and port range no single OLD destination covers, an IPv4 network or broadcast address of OLD with each NEW destination and port range that opens it there, or a bypassed names list (unnamed and with an unlisted name, listed first).\nmore_counterexamples is true when the list is not empty and a widened class has no counterexample in it (a class may hold no new allowance), the eight are not enough, or a work limit leaves the classes unknown.\nmore_counterexamples false with a non-empty list means every widened class has one. An empty sample cannot establish policy equivalence.\n--budget-impact compares both ceilings against the live ledger: the one beside NEW, else the one beside OLD, else the intact live ledger the witness names (ledger_source live).\nIf that ledger has no pass file beside it, give the live pass as OLD.\nInspect budget_impact.ledger, ledger_source, over_proposed and counter_substitution, even on exit 0.\nA different approval ID makes the projection inapplicable (exit 2).",
         ),
         "pass coverage" => g(
-            &[
-                "hallpass pass coverage --pass engagement.pass.toml --can endpoints --can live-window --can charge:calls",
-            ],
+            &["hallpass pass coverage --can endpoints --can live-window --can charge:calls"],
             "Declare each feature your consumer implements with --can.\nExit 0 (covered) or exit 2 with findings (gaps).",
             "for each live request: hallpass spend --pass PASS COUNTER --to ADDR:PORT/PROTO",
             &["targets", "counters"],
             "Supply --can names when it checks the application name.\nSupply --can target-on-every-debit when it sends a checked target on every debit and repeat --can charge:COUNTER for every budget it charges.\nUse --can none for an empty profile.\nExit 0 (covered) describes declared features.",
         ),
         "pass lint" => g(
-            &[
-                "hallpass pass lint --pass engagement.pass.toml",
-                "hallpass pass lint --strict --pass engagement.pass.toml",
-            ],
+            &["hallpass pass lint", "hallpass pass lint --strict"],
             "Read the findings: overlapping destination names and ports, destinations that grant more than 1024 ports (wide-port-grant), and hosts on a network's edge.\nEach finding has a severity: warning or note.\nWithout --strict, lint is advisory and exits 0 with findings. With --strict it exits 2 when any finding is a warning; notes never fail.",
             "ask the owner about each finding, then hallpass check",
             &["targets"],
@@ -296,8 +288,8 @@ fn guide(name: &str) -> Guide {
         ),
         "pass test" => g(
             &[
-                "# owner-suite.toml, then: hallpass pass test --pass engagement.pass.toml owner-suite.toml\nversion = 1\n[[case]]\nid = \"udp-allowed\"\nat = 2026-11-20T09:00:00Z\nto = \"192.0.2.10:5060/udp\"\nduration = 60\nexpected = \"allowed\"\n[[case]]\nid = \"other-address\"\nat = 2026-11-20T09:00:00Z\nto = [\"192.0.2.10:5060/udp\", \"192.0.2.11:5060/udp\"]\nexpected = \"address-not-listed\"",
-                "hallpass --format json pass test --pass engagement.pass.toml owner-suite.toml --strength",
+                "# owner-suite.toml, then: hallpass pass test owner-suite.toml\nversion = 1\n[[case]]\nid = \"udp-allowed\"\nat = 2026-11-20T09:00:00Z\nto = \"192.0.2.10:5060/udp\"\nduration = 60\nexpected = \"allowed\"\n[[case]]\nid = \"other-address\"\nat = 2026-11-20T09:00:00Z\nto = [\"192.0.2.10:5060/udp\", \"192.0.2.11:5060/udp\"]\nexpected = \"address-not-listed\"",
+                "hallpass --format json pass test owner-suite.toml --strength",
             ],
             "Write a suite: each [[case]] has id, at, to and expected, with optional name and duration.\nto is one ADDR:PORT/PROTO[@NAME] string or an array checked in order; the first refusal is the actual code.\nexpected is allowed or a refusal code, such as address-not-listed or expired.\nAll evaluations are offline; a failed case exits 2.",
             "add --strength to find restrictions the suite does not protect",
@@ -322,7 +314,7 @@ fn guide(name: &str) -> Guide {
 fn history_guide(name: &str) -> Guide {
     match name {
         "ledger receipt" => g(
-            &["hallpass ledger receipt --pass engagement.pass.toml --caller-ref run-42"],
+            &["hallpass ledger receipt --caller-ref run-42"],
             "After a lost spend reply, give the exact reference from your durable run record.\nfound exits 0: compare the sequences, digests, charges and retained targets.\nabsent or ambiguous exits 2: reconcile with your run record before retrying.",
             "record the ledger sequence in your run record",
             &["references"],
@@ -330,8 +322,8 @@ fn history_guide(name: &str) -> Guide {
         ),
         "audit receipts" => g(
             &[
-                "hallpass audit receipts --pass engagement.pass.toml --archive approval-archive --allowed-signers trusted_signers --principal owner@example.org",
-                "hallpass --format json audit receipts --pass engagement.pass.toml --archive approval-archive --allowed-signers trusted_signers --principal owner@example.org --principal owner@example.net",
+                "hallpass audit receipts --archive approval-archive --allowed-signers trusted_signers --principal owner@example.org",
+                "hallpass --format json audit receipts --archive approval-archive --allowed-signers trusted_signers --principal owner@example.org --principal owner@example.net",
             ],
             "Before the run, archive each revision with pass verify --archive and spend with --record-target.\nGive your own trusted signers file (whose keys count) and the owner's principal (who must have approved).\nRead mismatches, gaps, revisions and signatures: complete exits 0; incomplete or mismatch exits 2.",
             "with the same arguments: hallpass audit charges",
@@ -340,8 +332,8 @@ fn history_guide(name: &str) -> Guide {
         ),
         "audit charges" => g(
             &[
-                "hallpass audit charges --pass engagement.pass.toml --archive approval-archive --allowed-signers trusted_signers --principal owner@example.org",
-                "hallpass --format json audit charges --pass engagement.pass.toml --archive approval-archive --allowed-signers trusted_signers --principal owner@example.org",
+                "hallpass audit charges --archive approval-archive --allowed-signers trusted_signers --principal owner@example.org",
+                "hallpass --format json audit charges --archive approval-archive --allowed-signers trusted_signers --principal owner@example.org",
             ],
             "Replay each recorded charge against its archived revision and earlier totals.\nGive your own trusted signers file and the owner's principal, as for audit receipts.\nRead mismatches, gaps and revisions: complete exits 0.",
             "to compare with your own run records: hallpass audit manifest",
@@ -350,9 +342,9 @@ fn history_guide(name: &str) -> Guide {
         ),
         "audit manifest" => g(
             &[
-                "hallpass audit manifest --pass engagement.pass.toml manifest.json",
-                "hallpass --format json audit manifest --pass engagement.pass.toml manifest.json",
-                "hallpass audit manifest --pass engagement.pass.toml --complete manifest.json",
+                "hallpass audit manifest manifest.json",
+                "hallpass --format json audit manifest manifest.json",
+                "hallpass audit manifest --complete manifest.json",
             ],
             "Write a manifest of the units you expected: {\"version\": 1, \"pass_id\": ID, \"units\": [{\"caller_ref\": REF, \"digest\": DIGEST, \"charges\": [{\"counter\": \"requests\", \"n\": 1}]}]}.\nAdd \"targets\": [{\"target\": \"192.0.2.10:443/tcp\", \"name\": \"app.example.com\"}] to a unit to require recorded targets.\nRead rows[].differences; a complete match exits 0, a discrepancy exits 2.\nThe report always says how many ledger entries the manifest does not cover (uncovered); add --complete to exit 2 when there are any.",
             "reconcile each row that differs with your run record, and each uncovered entry",
@@ -361,8 +353,8 @@ fn history_guide(name: &str) -> Guide {
         ),
         "ledger backups" => g(
             &[
-                "hallpass ledger backups --pass engagement.pass.toml backup-a.ledger backup-b.ledger",
-                "hallpass --format json ledger backups --pass engagement.pass.toml --ancestry backup-a.ledger backup-b.ledger",
+                "hallpass ledger backups backup-a.ledger backup-b.ledger",
+                "hallpass --format json ledger backups --ancestry backup-a.ledger backup-b.ledger",
             ],
             "Give up to 32 candidate ledger files and the pass whose witness to compare with.\nRead each verified tip, relation and tip_group, then the assessment.\nWith --ancestry, successive backups are told apart from competing branches.",
             "put the chosen copy back beside the pass, then hallpass doctor",
@@ -370,9 +362,7 @@ fn history_guide(name: &str) -> Guide {
             "By default distinct extensions are ambiguous.\nWith --ancestry, verified prefix links and maximal groups distinguish successive backups from competing branches.\nCandidates that extend, equal or lie behind the witness are compared (read-only; the assessment does not change), so empty prefix_links does not mean the backups are unrelated.\nRecheck the chosen file after restoration.\nPer-file input failures exit 1, preserving other rows.",
         ),
         "ledger checkpoint" => g(
-            &[
-                "hallpass ledger checkpoint --pass engagement.pass.toml --output checkpoint-2026-11-20.json",
-            ],
+            &["hallpass ledger checkpoint --output checkpoint-2026-11-20.json"],
             "After a ledger exists, export a checkpoint and keep it apart from this machine.\n--output creates a new 0600 file and never overwrites one.",
             "after any restore: hallpass ledger verify --pass PASS --checkpoint FILE",
             &["checkpoint"],
@@ -380,8 +370,8 @@ fn history_guide(name: &str) -> Guide {
         ),
         "ledger verify" => g(
             &[
-                "hallpass ledger verify --pass engagement.pass.toml --checkpoint checkpoint.json",
-                "hallpass --format json ledger verify --pass engagement.pass.toml --checkpoint checkpoint.json --ledger backup.ledger",
+                "hallpass ledger verify --checkpoint checkpoint.json",
+                "hallpass --format json ledger verify --checkpoint checkpoint.json --ledger backup.ledger",
             ],
             "Give the pass and a checkpoint you kept apart; --ledger FILE checks another copy, such as a backup.\nexact or extended exits 0; mismatch exits 2: do not spend.",
             "on mismatch: hallpass doctor --pass PASS --checkpoint FILE",
@@ -390,30 +380,30 @@ fn history_guide(name: &str) -> Guide {
         ),
         "ledger adopt" => g(
             &[
-                "hallpass ledger adopt --pass engagement.pass.toml --preview",
-                "hallpass ledger adopt --pass engagement.pass.toml --reason 'restored from backup' --token \"$token\"",
+                "hallpass ledger adopt --preview",
+                "hallpass ledger adopt --reason 'restored from backup' --token \"$token\"",
             ],
             "Run hallpass doctor first: adopt only when it names this step.\nPreview: read case, present, carry, totals and warnings.\nRecord it with the preview's token and a reason; a stale token needs a new preview.",
-            "hallpass status --pass engagement.pass.toml",
+            "hallpass status",
             &["adoption", "witness", "rehearsal"],
             "An adoption that carries totals leaves later --require-new-ref spends reference-inconclusive until ledger references records the references that may be in the lost lines.\nAn appended adoption still counts after a witness update failure.\nA ledger intact where the witness last saw it is not adopted (ledger-elsewhere): replace that pass file's content instead.\nWhen the witness shows a rehearsal (every entry it counts was recorded under a test clock), an adoption on the real clock is refused until you choose:\n--drop-rehearsal FILE carries nothing once FILE, the rehearsal ledger moved aside, proves the rehearsal; --carry-rehearsal carries the rehearsal units.\nAfter the ledger and the state directory were both restored from an older copy, --checkpoint CHECKPOINT carries, per counter, what a retained checkpoint records beyond the ledger, when it shows the ledger is behind it.\nIt never lowers a count, and its totals are only as trustworthy as the place you kept it.",
         ),
         "ledger repair" => g(
             &[
-                "hallpass ledger repair --pass engagement.pass.toml --drop-torn-tail --preview",
-                "hallpass --format json ledger repair --pass engagement.pass.toml --drop-torn-tail --token \"$token\"",
-                "hallpass --format json ledger repair --pass engagement.pass.toml --restore-final-newline --preview",
-                "hallpass --format json ledger repair --pass engagement.pass.toml --drop-blank-tail --preview",
+                "hallpass ledger repair --drop-torn-tail --preview",
+                "hallpass --format json ledger repair --drop-torn-tail --token \"$token\"",
+                "hallpass --format json ledger repair --restore-final-newline --preview",
+                "hallpass --format json ledger repair --drop-blank-tail --preview",
             ],
             "Use this when a command fails ledger-corrupt because the last line is cut short, holds only NUL bytes, or has blank lines after it.\nPreview: review seq, witness_seq and removed_bytes.\nRun it again with the preview's token; the removed bytes are kept in the file named by copy.",
-            "hallpass doctor --pass engagement.pass.toml",
+            "hallpass doctor",
             &["repair", "witness"],
             "The preview checks that every complete line verifies, that the witness recorded one of them, and that the cut-short bytes start the next line hallpass would write.\nIf the cut-short last line is whole and the witness recorded it, --drop-torn-tail refuses; --restore-final-newline (same preview and --token flow) adds the missing line end and drops nothing.\nIf the witness counted a cut-short line that is not whole, --drop-torn-tail refuses as torn-line-counted. With no backup, --drop-torn-tail --counted (same flow) removes it, and an adoption in place (hallpass ledger adopt --pass PASS --preview) then keeps the complete lines as receipts and carries the counted line from the witness.\nIf empty lines were added after the last line (for example by `echo >> ledger`) and the witness recorded that last line, --drop-blank-tail (same flow) removes them.\nAny other damage is refused: restore the ledger from a backup instead.",
         ),
         "ledger references" => g(
             &[
-                "hallpass ledger references --pass engagement.pass.toml --adoption 1 --references lost-references.json --reason 'every reference in the run journals of shift 17'",
-                "hallpass --format json ledger show --pass engagement.pass.toml",
+                "hallpass ledger references --adoption 1 --references lost-references.json --reason 'every reference in the run journals of shift 17'",
+                "hallpass --format json ledger show",
             ],
             "Use this after an adoption that may have lost lines, when guarded spends are refused as reference-inconclusive.\nRead unreconciled_adoption from ledger show.\nList every caller reference your run records used on this pass in {\"version\": 1, \"pass_id\": ID, \"references\": [...]}, and give a reason.",
             "spend again with --require-new-ref",
@@ -647,7 +637,7 @@ fn arguments(command: &clap::Command) -> Vec<Value> {
             "required": arg.is_required_set(),
             "value_names": names.iter().map(clap::builder::Str::as_str).collect::<Vec<_>>(),
             "values": values.iter().filter(|v| !v.is_hide_set()).map(clap::builder::PossibleValue::get_name).collect::<Vec<_>>(),
-            "defaults": arg.get_default_values().iter().map(|v| v.to_string_lossy()).collect::<Vec<_>>(),
+            "defaults": arg.get_default_values().iter().filter(|v| *v != super::cli_discover::OMITTED).map(|v| v.to_string_lossy()).collect::<Vec<_>>(),
             "conflicts_with": conflicts.iter().map(|a| a.get_id().as_str()).collect::<Vec<_>>(),
             "repeatable": matches!(arg.get_action(), ArgAction::Append | ArgAction::Count),
             "help": arg.get_long_help().or_else(|| arg.get_help()).map(ToString::to_string),
