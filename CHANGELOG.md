@@ -566,8 +566,30 @@ Changes since commit d70c09f.
 - `pass rehearse` steps use `to` (one target or an array), as `pass test`
   cases do; `targets` is gone.
 
+- Every index in the Rust API and JSON is 0-based (`refused_unit`,
+  `refused_target`, `TargetRefusal.index`, rehearse `refusal.target`), so
+  `units[i]` works; text still counts from 1.
+- JSON `pass_found` is renamed `pass_discovered`.
+- `--record-target`, `SpendRequest::record_target` and the conformance
+  `record_targets` field are removed: a spend with `--to` always records its
+  checked targets, and a single-charge `spend --to` writes a debit line.
+- `Hallpass::on_lock_wait` takes any `Fn(&LockWait) + Send + Sync + 'static`.
+- Errors that never read the pass (missing, unreadable, invalid) say
+  `recording: "not-recorded"` instead of null.
+- The shared-directory advice is `chmod go-w` in check and doctor alike.
+- `audit receipts` text summarises corroborated entries; `--verbose` lists
+  each one. `pass rehearse` text reads `Simulation: ...`.
+
 ### Added
 
+- `hallpass spend --batch FILE|-`: one JSON unit per line (`charges`,
+  `caller_ref`, optional `to` and `note`), recorded all or none, one reply
+  with each unit's seq, charges, targets and receipt. Up to 1024 units;
+  repeated keys and bad lines are refused with the line number. About 50x
+  faster than one process per spend.
+- `ledger adopt --preview` and `ledger repair --preview` print the
+  copy-pasteable `Next:` command with its `--token`.
+- `--to` accepts the protocol in any case (`/UDP`); pass files stay strict.
 - `Hallpass::spend_batch` units may charge several counters and check
   several targets, with required counters per unit and running totals.
 - `audit manifest` always reports ledger entries the manifest does not
@@ -1163,3 +1185,9 @@ Changes since commit d70c09f.
   the target field differently; lint had no strict mode (bn-13ea); a
   partial manifest passed silently; outcome types were inconsistent
   (bn-tf5x); `--pass` had to be typed on every command (bn-3b3i).
+- Fourth external evaluation (Gemini, 8.8/10, "9/10 integer"): 1-based
+  Rust indices, a backwards `pass_found`, and opt-in target recording
+  (bn-3dlj); no CLI batching (bn-sm8y); null `recording`, fn-only lock hook,
+  check and doctor chmod advice disagreeing, doctor duplicates, adopt
+  preview without its token command, "Simulation simulated", uppercase
+  protocol refused, noisy receipts (bn-2896).
