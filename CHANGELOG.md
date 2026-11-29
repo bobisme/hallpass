@@ -549,6 +549,9 @@ Changes since commit d70c09f.
   Subcommand `-h` shows usage and options only. Global options sit under
   their own heading on every page.
 
+- The `permits` JSON reply drops the top-level `target`, `name` and
+  `label`: read `targets[]`, as for `spend`.
+
 ### Added
 
 - `SpendRequest::new(Charge::new(..)).charge(..).to(NamedTarget::new(..).named(..))`,
@@ -1130,3 +1133,6 @@ Changes since commit d70c09f.
   `@NAME`; `pass capacity` needed write access; the exists error named
   `retrieve --output`; "1 later entries" (bn-27fd); `-h` printed 104 lines
   and global options were mixed into each command's (bn-2kj1).
+- `spend --dry-run` help now says it checks that the ledger and state
+  directory are writable; unit tests cover the private file-safety checks
+  that lost integration tests in bn-13bf (bn-szc7).
