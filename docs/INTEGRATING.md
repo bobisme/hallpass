@@ -168,7 +168,7 @@ another call, so ask without counting:
 ```console
 $ hallpass --format json permits --to 192.0.2.10:10000/udp --duration 120 --lock-timeout-ms 5000 --pass engagement.pass.toml
 exit 0
-{"result": "allowed", "label": "sip-edge", "refusal": null}
+{"result": "allowed", "targets": [{"target": "192.0.2.10:10000/udp", "name": null, "label": "sip-edge"}], "refusal": null}
 ```
 
 An address the owner did not list is refused, and the count does not move:

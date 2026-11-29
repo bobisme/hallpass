@@ -392,7 +392,7 @@ verification gap, 1 a usage, file or accounting error.
 
   1. For a debit, require exit 0, result allowed, a positive seq and
      test_clock false. Read each cost in charges[] and each target in
-     targets[], even when there is one.
+     targets[], even when there is one. permits has targets[] too.
   2. Refused: read refusal.code; nothing was recorded. Do not send.
   3. Error with error.recording recorded or uncertain, or no reply at all:
      do not retry; reconcile with ledger receipt and your run record.

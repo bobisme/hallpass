@@ -151,7 +151,7 @@ enum Command {
         /// Keep the checked target in the ledger, for `audit receipts`. It keeps the literal target, request name and matched destination label: the endpoint evidence that `audit receipts` replays.
         #[arg(long, requires = "to")]
         record_target: bool,
-        /// Assess what would fit without recording anything or reserving budget.
+        /// Assess what would fit without recording anything or reserving budget, and check that the ledger and state directory are writable.
         #[arg(long)]
         dry_run: bool,
         /// A note recorded with the entry.
@@ -1774,7 +1774,6 @@ fn permits(
         Ok(value) => value,
         Err(e) => return error_output("permits", Some(file), &e),
     };
-    let first = &targets[0];
     let asked = targets
         .iter()
         .map(|t| {
@@ -1811,7 +1810,7 @@ fn permits(
         text,
         json: json!({
             "command":"permits","result":if refused.is_some(){"refused"}else{"allowed"},"file":file.display().to_string(),"digest":loaded.digest.to_string(),"pass_id":loaded.pass.id,
-            "now":stamp(now),"test_clock":clock.test,"target":first.target.to_string(),"name":first.name.as_ref().map(crate::HostName::as_str),"label":labels.first(),"refusal":refused.map(|r|refusal_json(&r.reason)),"refused_target":refused.and_then(|r|r.index),"targets":targets_json(&targets,labels),"window":window_json(&loaded.pass,&state),"warnings":outcome.warnings
+            "now":stamp(now),"test_clock":clock.test,"refusal":refused.map(|r|refusal_json(&r.reason)),"refused_target":refused.and_then(|r|r.index),"targets":targets_json(&targets,labels),"window":window_json(&loaded.pass,&state),"warnings":outcome.warnings
         }),
     }
 }

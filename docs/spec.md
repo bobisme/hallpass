@@ -1763,10 +1763,11 @@ pass path use `file`. A `refusal` is `{code, message}` or null.
   `not-checked`; `moved_from` the path the witness last saw, or null),
   `window_warnings` (as in `check`), `name_restriction_overlaps` (as in `check`, but `warnings` leaves out the
   messages of acknowledged pairs), `refusal`.
-- **permits**: `digest`, `pass_id`, `now`, `test_clock`, `target`
-  (normalized, the first target), `name` (normalized, or null), `label` (or
-  null), `targets` (list of `{target, name, label}` in request order),
-  `refused_target` (one-based, or null), `refusal`, `window`.
+- **permits**: `digest`, `pass_id`, `now`, `test_clock`, `targets` (list of
+  `{target, name, label}` in request order, as `spend` has it: `target` and
+  `name` normalized, `label` the destination that permits the target, or
+  null when refused), `refused_target` (one-based, or null), `refusal`,
+  `window`.
 - **spend**: every reply (`allowed`, `would-allow` or `refused`) has the
   same keys, whatever the flags. `file`, `digest`, `pass_id`, `now`,
   `test_clock`, `charges` (list of `{counter, n, total, spent, remaining,

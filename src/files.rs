@@ -1559,3 +1559,168 @@ mod future_settle {
         assert_eq!(future_mtime_warning(&path), None);
     }
 }
+
+#[cfg(test)]
+mod trusted_open {
+    use super::*;
+    use std::os::unix::fs::{PermissionsExt as _, symlink};
+
+    /// A directory of this test's own, private (mode 0700). Its mode is set
+    /// so that the umask cannot change it.
+    fn private_dir() -> tempfile::TempDir {
+        let dir = tempfile::tempdir().expect("directory");
+        fs::set_permissions(dir.path(), fs::Permissions::from_mode(0o700)).expect("mode");
+        dir
+    }
+
+    /// A file with exactly `mode`, whatever the umask.
+    fn file_with_mode(dir: &Path, name: &str, mode: u32) -> PathBuf {
+        let path = dir.join(name);
+        fs::write(&path, "key\n").expect("write");
+        fs::set_permissions(&path, fs::Permissions::from_mode(mode)).expect("mode");
+        path
+    }
+
+    #[test]
+    fn open_input_reads_a_regular_file() {
+        let dir = private_dir();
+        let path = file_with_mode(dir.path(), "in.txt", 0o644);
+        let mut text = String::new();
+        open_input(&path)
+            .expect("a regular file opens")
+            .read_to_string(&mut text)
+            .expect("read");
+        assert_eq!(text, "key\n");
+    }
+
+    #[test]
+    fn open_input_refuses_a_symbolic_link() {
+        let dir = private_dir();
+        let target = file_with_mode(dir.path(), "real.txt", 0o600);
+        let link = dir.path().join("link.txt");
+        symlink(&target, &link).expect("link");
+        assert!(matches!(open_input(&link), Err(Error::Symlink { .. })));
+    }
+
+    #[test]
+    fn open_input_refuses_a_directory() {
+        let dir = private_dir();
+        assert!(matches!(
+            open_input(dir.path()),
+            Err(Error::NotRegular { .. })
+        ));
+    }
+
+    #[test]
+    fn open_input_reports_a_missing_file_as_an_io_error() {
+        let dir = private_dir();
+        assert!(matches!(
+            open_input(&dir.path().join("absent.txt")),
+            Err(Error::Io { .. })
+        ));
+    }
+
+    #[test]
+    fn trusted_signers_accept_a_private_file() {
+        let dir = private_dir();
+        let path = file_with_mode(dir.path(), "signers", 0o600);
+        assert!(open_trusted_signers(&path).is_ok());
+    }
+
+    #[test]
+    fn trusted_signers_accept_a_file_that_only_group_can_read() {
+        let dir = private_dir();
+        let path = file_with_mode(dir.path(), "signers", 0o640);
+        assert!(open_trusted_signers(&path).is_ok());
+    }
+
+    #[test]
+    fn trusted_signers_refuse_a_group_writable_file() {
+        let dir = private_dir();
+        let path = file_with_mode(dir.path(), "signers", 0o620);
+        match open_trusted_signers(&path) {
+            Err(Error::Insecure {
+                path: refused,
+                mode,
+                who,
+                fix,
+                ..
+            }) => {
+                assert_eq!(refused, path);
+                assert_eq!((mode, fix), (0o620, "600"));
+                assert!(who.starts_with("other users can add a key"), "{who}");
+            }
+            other => panic!("expected Insecure, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn trusted_signers_refuse_a_world_writable_file() {
+        let dir = private_dir();
+        let path = file_with_mode(dir.path(), "signers", 0o602);
+        assert!(matches!(
+            open_trusted_signers(&path),
+            Err(Error::Insecure { mode: 0o602, .. })
+        ));
+    }
+
+    #[test]
+    fn trusted_signers_follow_a_link_to_a_private_file() {
+        let dir = private_dir();
+        let target = file_with_mode(dir.path(), "signers", 0o600);
+        let link = dir.path().join("link");
+        symlink(&target, &link).expect("link");
+        assert!(open_trusted_signers(&link).is_ok());
+    }
+
+    #[test]
+    fn trusted_signers_report_a_dangling_link_as_an_io_error() {
+        let dir = private_dir();
+        let link = dir.path().join("link");
+        symlink(dir.path().join("absent"), &link).expect("link");
+        assert!(matches!(open_trusted_signers(&link), Err(Error::Io { .. })));
+    }
+
+    #[test]
+    fn trusted_signers_refuse_a_link_into_a_group_writable_directory() {
+        let dir = private_dir();
+        let shared = dir.path().join("shared");
+        fs::create_dir(&shared).expect("directory");
+        fs::set_permissions(&shared, fs::Permissions::from_mode(0o775)).expect("mode");
+        let target = file_with_mode(&shared, "signers", 0o600);
+        let link = dir.path().join("link");
+        symlink(&target, &link).expect("link");
+        match open_trusted_signers(&link) {
+            Err(Error::Insecure { path, mode, .. }) => {
+                assert!(path.ends_with("shared"), "{}", path.display());
+                assert_eq!(mode, 0o775);
+            }
+            other => panic!("expected Insecure, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn trusted_signers_accept_a_link_into_a_sticky_shared_directory() {
+        let dir = private_dir();
+        let shared = dir.path().join("shared");
+        fs::create_dir(&shared).expect("directory");
+        fs::set_permissions(&shared, fs::Permissions::from_mode(0o1777)).expect("mode");
+        let target = file_with_mode(&shared, "signers", 0o600);
+        let link = dir.path().join("link");
+        symlink(&target, &link).expect("link");
+        assert!(open_trusted_signers(&link).is_ok());
+    }
+
+    #[test]
+    fn owner_rule_refuses_a_file_another_user_owns() {
+        let effective = rustix::process::geteuid().as_raw();
+        let path = Path::new("signers");
+        assert!(matches!(
+            check_owner_mode(path, (effective + 1, effective, 0o600), "who", "advice"),
+            Err(Error::UntrustedOwner { owner, .. }) if owner == effective + 1
+        ));
+        // Root may own it, and so may the effective user.
+        assert!(check_owner_mode(path, (0, effective, 0o600), "who", "advice").is_ok());
+        assert!(check_owner_mode(path, (effective, effective, 0o600), "who", "advice").is_ok());
+    }
+}

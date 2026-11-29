@@ -437,9 +437,9 @@ fn permits_allowed() {
     let (rc, out) = permits(&file, "192.0.2.10:10042/udp", NOW);
     assert_eq!(rc, 0, "{out}");
     assert_eq!(out["result"], "allowed");
-    assert_eq!(out["label"], "sip-edge");
+    assert_eq!(out["targets"][0]["label"], "sip-edge");
     let (rc, out) = permits(&file, "[2001:db8::1]:443/tcp", NOW);
-    assert_eq!((rc, out["label"].as_str()), (0, Some("web")));
+    assert_eq!((rc, out["targets"][0]["label"].as_str()), (0, Some("web")));
     let text = run(
         &[
             "permits",
@@ -1775,8 +1775,8 @@ fn permits_with_names() {
 
     let (rc, out) = permits_as(&file, to, "App.Example.com.");
     assert_eq!(rc, 0, "{out}");
-    assert_eq!(out["label"], "shared-web");
-    assert_eq!(out["name"], "app.example.com");
+    assert_eq!(out["targets"][0]["label"], "shared-web");
+    assert_eq!(out["targets"][0]["name"], "app.example.com");
 
     let (rc, out) = permits_as(&file, to, "other.example.org");
     assert_eq!(
@@ -1796,7 +1796,7 @@ fn permits_with_names() {
         (rc, out["refusal"]["code"].as_str()),
         (2, Some("name-required"))
     );
-    assert_eq!(out["name"], Value::Null);
+    assert_eq!(out["targets"][0]["name"], Value::Null);
 
     // A name never grants: an approved name on an unlisted address.
     let (rc, out) = permits_as(&file, "198.51.100.9:443/tcp", "app.example.com");
@@ -1807,7 +1807,10 @@ fn permits_with_names() {
 
     // A destination without names takes any name.
     let (rc, out) = permits_as(&file, "192.0.2.10:5060/udp", "whatever.example.org");
-    assert_eq!((rc, out["label"].as_str()), (0, Some("sip-edge")));
+    assert_eq!(
+        (rc, out["targets"][0]["label"].as_str()),
+        (0, Some("sip-edge"))
+    );
 
     let text = run(
         &[
