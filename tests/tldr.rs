@@ -134,6 +134,60 @@ fn help_ends_with_the_quick_reference_and_stays_short() {
 }
 
 #[test]
+fn short_help_is_a_summary_and_long_help_has_the_guide() {
+    let dir = tempfile::tempdir().expect("dir");
+    let short = stdout(&run(dir.path(), &["-h"]));
+    assert!(short.contains("Usage: hallpass"), "{short}");
+    assert!(short.contains("  spend "), "{short}");
+    assert!(
+        short.ends_with("Quick reference: hallpass tldr. Everything: hallpass --help.\n"),
+        "{short}"
+    );
+    assert!(!short.contains("QUICK REFERENCE"), "{short}");
+    assert!(short.lines().count() < 32, "{short}");
+    // `help` is the same page as `--help`.
+    let long = stdout(&run(dir.path(), &["--help"]));
+    assert_eq!(
+        stdout(&run(dir.path(), &["help"])).trim_end(),
+        long.trim_end()
+    );
+
+    let spend = stdout(&run(dir.path(), &["spend", "-h"]));
+    assert!(spend.contains("Options:\n"), "{spend}");
+    for part in ["\nExample\n", "\nSteps\n", "\nNext:", "\nMore:"] {
+        assert!(!spend.contains(part), "{part:?} in -h:\n{spend}");
+    }
+    let spend_long = stdout(&run(dir.path(), &["spend", "--help"]));
+    for part in ["\nExample\n", "\nSteps\n", "\nNext:", "\nMore:"] {
+        assert!(spend_long.contains(part), "{part:?} missing:\n{spend_long}");
+    }
+}
+
+#[test]
+fn global_options_have_their_own_heading_after_the_command_options() {
+    let dir = tempfile::tempdir().expect("dir");
+    for args in [
+        &["-h"][..],
+        &["--help"],
+        &["spend", "-h"],
+        &["spend", "--help"],
+        &["ledger", "adopt", "-h"],
+        &["help", "pass", "diff"],
+    ] {
+        let page = stdout(&run(dir.path(), args));
+        let heading = page.find("\nGlobal options:\n").expect(&page);
+        let own = page.find("\nOptions:\n").expect(&page);
+        assert!(own < heading, "{args:?}:\n{page}");
+        let (before, after) = page.split_at(heading);
+        assert!(!before.contains("--format"), "{args:?}:\n{page}");
+        for flag in ["--format", "--json", "--verbose"] {
+            assert!(after.contains(flag), "{args:?} {flag}:\n{page}");
+        }
+        assert!(!before.contains("--verbose"), "{args:?}:\n{page}");
+    }
+}
+
+#[test]
 fn every_command_in_the_quick_reference_runs_as_it_says() {
     let text = tldr_text();
     let commands = commands(&text);

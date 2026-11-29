@@ -9,6 +9,12 @@ use super::{Cli, Error, Format, OK, Output, cli_topics, error_output};
 /// The quick reference: `hallpass tldr`, and the end of `hallpass --help`.
 pub const TLDR: &str = include_str!("tldr.txt");
 
+/// The last line of `hallpass -h`.
+const SUMMARY_POINTER: &str = "Quick reference: hallpass tldr. Everything: hallpass --help.";
+
+/// Where the global options sit in every page: after the command's own.
+const GLOBAL_OPTIONS: &str = "Global options";
+
 const EXITS: &str = "Exit codes\n  0  success\n  1  usage, file or accounting error (stderr says what was recorded)\n  2  refusal, verification mismatch, coverage gap or inconclusive evidence";
 
 struct Guide {
@@ -521,9 +527,16 @@ fn short_arg(arg: clap::Arg) -> clap::Arg {
     }
 }
 
-fn guided(command: clap::Command, path: &str, verbose: bool) -> clap::Command {
+fn guided(command: clap::Command, path: &str, verbose: bool, summary: bool) -> clap::Command {
     let info = guide(path);
-    let mut command = command.after_help(after_help(path, &info, verbose));
+    // `-h` is the summary: usage and options. `--help` and `hallpass help`
+    // add the guide. (Clap's own long form spaces every option out, so the
+    // two pages are two definitions.)
+    let mut command = if summary {
+        command.after_help((path == "hallpass").then_some(SUMMARY_POINTER))
+    } else {
+        command.after_help(after_help(path, &info, verbose))
+    };
     if !verbose {
         command = command.long_about(None::<&str>).mut_args(short_arg);
     }
@@ -534,21 +547,39 @@ fn guided(command: clap::Command, path: &str, verbose: bool) -> clap::Command {
     };
     command.mut_subcommands(|sub| {
         let name = format!("{prefix}{}", sub.get_name());
-        guided(sub, &name, verbose)
+        guided(sub, &name, verbose, summary)
     })
 }
 
 /// The command tree with its help: short, or in full with --verbose.
-pub fn definition() -> clap::Command {
-    definition_with(super::readable::verbose())
+pub fn definition_with(verbose: bool) -> clap::Command {
+    build(verbose, false)
 }
 
-pub fn definition_with(verbose: bool) -> clap::Command {
+/// The command tree for these arguments: with a `-h` and no `--help`, the
+/// summary pages; otherwise the pages with the guide.
+pub fn definition_for(args: &[std::ffi::OsString]) -> clap::Command {
+    let words = || args.iter().take_while(|arg| *arg != "--");
+    let short = words().any(|arg| arg == "-h") && !words().any(|arg| arg == "--help");
+    build(super::readable::verbose(), short)
+}
+
+fn build(verbose: bool, summary: bool) -> clap::Command {
     let mut root = Cli::command()
         // The hot path first, then the nouns; help and version last.
         .mut_subcommand("help", |c| c.display_order(1000))
         .mut_subcommand("tldr", |c| c.display_order(999))
         .mut_subcommand("version", |c| c.display_order(1001));
+    root = root
+        .mut_arg("format", |a| {
+            a.help_heading(GLOBAL_OPTIONS).display_order(10_000)
+        })
+        .mut_arg("json", |a| {
+            a.help_heading(GLOBAL_OPTIONS).display_order(10_001)
+        })
+        .mut_arg("verbose", |a| {
+            a.help_heading(GLOBAL_OPTIONS).display_order(10_002)
+        });
     if !verbose {
         root = root
             .mut_arg("format", |a| {
@@ -557,7 +588,7 @@ pub fn definition_with(verbose: bool) -> clap::Command {
             })
             .mut_arg("verbose", |a| a.help("Print messages and help in full"));
     }
-    guided(root, "hallpass", verbose)
+    guided(root, "hallpass", verbose, summary)
 }
 
 /// The command at `path`, such as `spend` or `ledger adopt`, under `root`.

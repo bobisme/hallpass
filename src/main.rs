@@ -4112,7 +4112,7 @@ fn main() -> ExitCode {
             .take_while(|arg| *arg != "--")
             .any(|arg| arg == "--verbose"),
     );
-    let mut definition = cli_help::definition();
+    let mut definition = cli_help::definition_for(&input.args);
     let topic = input
         .topic
         .as_deref()

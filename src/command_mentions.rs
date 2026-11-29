@@ -237,7 +237,7 @@ fn problem(argv: &[String], runnable: bool) -> Option<String> {
         return Cli::try_parse_from(argv).err().map(|e| e.to_string());
     }
     // A bare mention names a command, and a noun names one of its verbs.
-    let root = cli_help::definition();
+    let root = cli_help::definition_with(false);
     let mut command = &root;
     let mut skip_value = false;
     let words = argv.iter().skip(1).filter(|w| {
