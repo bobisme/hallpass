@@ -13,8 +13,12 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 use hallpass::{
-    ArchivedSignature, Digest, Provenance, SpendRequest, StateDir, archive_pass_bytes,
-    archive_provenance, archive_verified_signature, evidence, spend_in, time::macros::datetime,
+    Charge, Digest, Hallpass, SpendRequest, StateDir,
+    evidence::{
+        self, ArchivedSignature, Provenance, archive_pass_bytes, archive_provenance,
+        archive_verified_signature,
+    },
+    time::macros::datetime,
 };
 use serde_json::{Value, json};
 
@@ -778,8 +782,11 @@ fn revision_lists_stop_at_the_detail_limit_but_count_everything() {
     let limit = evidence::DETAIL_LIMIT;
     for i in 0..=limit {
         env.write("p.toml", &format!("{}# revision {i}\n", pass()));
-        let outcome =
-            spend_in(&file, &SpendRequest::new("requests", 1), now, &state).expect("spend");
+        let outcome = Hallpass::open(&file)
+            .state_dir(state.clone())
+            .at(now)
+            .spend(&SpendRequest::new(Charge::new("requests", 1)))
+            .expect("spend");
         assert!(outcome.refusal.is_none());
     }
     let loaded = hallpass::load(&file).expect("pass");

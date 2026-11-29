@@ -70,7 +70,7 @@ impl StateDir {
     /// writes a note, and refuses to create the directory, take the witness
     /// lock or write a witness.
     #[must_use]
-    pub const fn read_only(mut self) -> Self {
+    pub(crate) const fn read_only(mut self) -> Self {
         self.read_only = true;
         self
     }
@@ -394,7 +394,7 @@ impl StateDir {
     /// path), or `None` when there is no witness or it cannot be read.
     /// It reads only.
     #[must_use]
-    pub fn last_seen_ledger(&self, pass_id: &str) -> Option<PathBuf> {
+    pub(crate) fn last_seen_ledger(&self, pass_id: &str) -> Option<PathBuf> {
         self.read(pass_id)
             .ok()
             .flatten()
@@ -406,7 +406,7 @@ impl StateDir {
     /// under a test clock. False when there is none or it cannot be read.
     /// It reads only.
     #[must_use]
-    pub fn witness_shows_rehearsal(&self, pass_id: &str) -> bool {
+    pub(crate) fn witness_shows_rehearsal(&self, pass_id: &str) -> bool {
         self.read(pass_id)
             .ok()
             .flatten()
@@ -831,7 +831,7 @@ impl StateDir {
     /// directory, never creates the directory, ignores every failure, and
     /// never refuses anything.
     #[must_use]
-    pub fn observe_pass_file(&self, loaded: &crate::LoadedPass) -> Option<String> {
+    pub(crate) fn observe_pass_file(&self, loaded: &crate::LoadedPass) -> Option<String> {
         let pass_id = &loaded.pass.id;
         let seen = PassFileNote {
             hallpass_pass_file: 1,

@@ -11,17 +11,22 @@ use super::{
     decide_ceiling, declared_ceiling, read_preflight_snapshot, warn_clock_rollback,
     warn_left_counters,
 };
-use crate::{Charge, Digest, Error, Refusal, SpendRequest, StateDir, TargetRefusal};
+use crate::{Digest, Error, Refusal, SpendPolicy, StateDir, TargetRefusal, UnitCharge};
 
 /// One budget's capacity at the snapshot, in request order.
 #[derive(Debug, Serialize)]
 #[non_exhaustive]
 pub struct CounterCapacity {
+    /// The counter.
     pub counter: String,
+    /// What one unit charges it.
     #[serde(rename = "n")]
     pub cost: u64,
+    /// Its ceiling in the pass.
     pub total: u64,
+    /// What the ledger has recorded on it.
     pub spent: u64,
+    /// What is left of the ceiling.
     pub remaining: u64,
     /// Units this counter can pay for on its own.
     pub units: u64,
@@ -33,8 +38,11 @@ pub struct CounterCapacity {
 #[derive(Debug)]
 #[non_exhaustive]
 pub struct BudgetCapacity {
+    /// How many whole units fit every counter.
     pub units: u64,
+    /// The counters that allow no more than `units`.
     pub limiting_counters: Vec<String>,
+    /// Each counter of the unit, in request order.
     pub counters: Vec<CounterCapacity>,
     /// Matched destinations in request order.
     pub labels: Vec<String>,
@@ -46,43 +54,27 @@ pub struct BudgetCapacity {
 #[derive(Debug)]
 #[non_exhaustive]
 pub struct CapacityOutcome {
+    /// The pass id.
     pub pass_id: String,
+    /// The digest of the pass the count was made against.
     pub digest: Digest,
+    /// The instant of the count.
     pub now: OffsetDateTime,
     /// An invalid unit yields a policy refusal instead of a budget count.
     pub decision: Result<BudgetCapacity, TargetRefusal>,
+    /// Things the operator should know about the ledger and its witness.
     pub warnings: Vec<String>,
 }
 
-/// Count identical units that fit the budgets at an explicit instant.
-///
-/// The scalar counter and amount in `policy` are ignored. Supply the entire
-/// unit through `charges` and the policy's targets, duration and expected digest.
-/// The count is a budget calculation and reserves nothing.
+/// Count identical units that fit the budgets, sampling the clock after verifying the snapshot.
 ///
 /// # Errors
 ///
-/// Invalid input or an unavailable or inconsistent preview snapshot.
-pub fn capacity_in(
-    path: &Path,
-    charges: &[Charge<'_>],
-    policy: &SpendRequest<'_>,
-    now: OffsetDateTime,
-    state: &StateDir,
-) -> Result<CapacityOutcome, Error> {
-    check_clock(now)?;
-    capacity_with_clock_in(path, charges, policy, state, || now)
-}
-
-/// As [`capacity_in`], sampling the clock after verifying the snapshot.
-///
-/// # Errors
-///
-/// As [`capacity_in`].
+/// Invalid input or an unavailable or inconsistent snapshot.
 pub fn capacity_with_clock_in(
     path: &Path,
-    charges: &[Charge<'_>],
-    policy: &SpendRequest<'_>,
+    charges: &[UnitCharge<'_>],
+    policy: &SpendPolicy<'_>,
     state: &StateDir,
     clock: impl FnOnce() -> OffsetDateTime,
 ) -> Result<CapacityOutcome, Error> {

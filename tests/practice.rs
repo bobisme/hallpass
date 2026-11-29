@@ -53,10 +53,10 @@ fn practice_runs_are_isolated_and_restart_keeps_budget() {
     assert_eq!(spend(&a, &home)["result"], "allowed");
     let b = dir.path().join("b.pass.toml");
     fs::write(&b, PASS.replace("practice-a", "practice-b")).expect("separate approval");
-    assert_eq!(spend(&b, &home)["remaining"], 1);
-    assert_eq!(spend(&a, &home)["remaining"], 0);
+    assert_eq!(spend(&b, &home)["charges"][0]["remaining"], 1);
+    assert_eq!(spend(&a, &home)["charges"][0]["remaining"], 0);
     assert_eq!(spend(&a, &home)["refusal"]["code"], "ceiling-reached");
-    assert_eq!(spend(&b, &home)["remaining"], 0);
+    assert_eq!(spend(&b, &home)["charges"][0]["remaining"], 0);
     let copy = dir.path().join("copy.pass.toml");
     fs::copy(&a, &copy).expect("copy");
     let output = Command::new(BIN)

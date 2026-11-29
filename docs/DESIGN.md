@@ -15,9 +15,9 @@ six commands. hallpass closes that gap with the ledger.
 
 - **Library first, CLI second.** Rust tools call the library; other tools
   call `hallpass ... --format json`. The CLI is a thin layer over the same
-  library calls. The CLI uses `permits_with_clock_in` to verify the ledger
-  and witness before sampling the decision instant. Library clients can use
-  the same entry point.
+  library calls: every decision goes through the `Hallpass` handle, which
+  verifies the ledger and witness before sampling the decision instant.
+  Library clients use the same entry point.
 - **Pure decisions and live decisions.** `Pass::window_at`,
   `Pass::check_window` and `Pass::permits` evaluate caller-supplied data and
   time. Ledger-aware APIs handle local files and accept an explicit state
@@ -150,7 +150,7 @@ Until `spend` took a target, a caller asked `permits` and then `spend`: two
 commands, two readings of the pass file, and only the caller's discipline
 tied the count to the destination. A pass edited between the two could
 count a call for a destination that had just been removed. `spend --to`
-(`SpendRequest::target`) decides the destination inside the spend: after
+(`SpendRequest::to`) decides the destination inside the spend: after
 the locks are taken and the pass is read again, in the order digest,
 window, destination, counter, ceiling, and a refusal records nothing. It
 reuses `permits_named` unchanged, so the two can never disagree. `spend`

@@ -16,6 +16,8 @@ use std::path::PathBuf;
 use std::process::Command;
 use std::time::{Duration, SystemTime};
 
+mod unicode_lists;
+
 use hallpass::{Pass, Problem, review, time::macros::datetime};
 use serde_json::Value;
 
@@ -179,14 +181,13 @@ fn tabs_and_line_ends_are_still_fine() {
 
 #[test]
 fn every_character_text_output_escapes_is_refused_in_a_comment_and_no_other() {
-    // The set is the one `display_safe` escapes, which tests/text_safety.rs
-    // pins to lists taken from Unicode 16.0; a pass file allows only the tab
+    // The set is the one text output escapes, the lists taken from Unicode
+    // 16.0 in `tests/unicode_lists`; a pass file allows only the tab
     // and the line feed of it (and the backslash, escaped so that escapes
     // cannot be forged).
     let mut allowed = String::new();
     for c in (0..=0x10_ffff_u32).filter_map(char::from_u32) {
-        let shown = hallpass::display_safe(&c.to_string()).into_owned();
-        if shown == c.to_string() || matches!(c, '\t' | '\n' | '\\') {
+        if !unicode_lists::must_escape(c) || matches!(c, '\t' | '\n' | '\\') {
             if c != '\n' {
                 allowed.push(c);
                 if allowed.len() % 4096 < 4 {

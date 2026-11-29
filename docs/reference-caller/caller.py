@@ -406,7 +406,7 @@ def run(a):
     pinned = pins[-1]
     expected = {
         "file": a.pass_file, "pass_id": pinned["pass_id"], "digest": pinned["digest"],
-        "mode": "charges", "charges": a.charge, "targets": a.to,
+        "charges": a.charge, "targets": a.to,
         "record_targets": True, "caller_ref": a.ref, "note": None,
     }
     # The early check above is only a quick refusal. This one is the real one: it

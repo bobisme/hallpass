@@ -4,7 +4,7 @@
 #![cfg(feature = "cli")]
 
 use hallpass::{
-    SpendRequest, StateDir, spend_in,
+    Charge, Hallpass, SpendRequest, StateDir,
     time::{OffsetDateTime, format_description::well_known::Rfc3339},
 };
 use serde_json::{Value, json};
@@ -237,7 +237,11 @@ fn a_new_counter_only_new_requires_does_spend_past_the_old_ceiling() {
     let live = dir.join("live");
     write(dir, "live", &pass("requests = 3", &[]));
     let spend = |counter, amount| {
-        spend_in(&live, &SpendRequest::new(counter, amount), now, &state).expect("spend")
+        Hallpass::open(&live)
+            .state_dir(state.clone())
+            .at(now)
+            .spend(&SpendRequest::new(Charge::new(counter, amount)))
+            .expect("spend")
     };
     assert!(spend("requests", 3).refusal.is_none());
     assert!(spend("requests", 1).refusal.is_some());

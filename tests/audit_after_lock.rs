@@ -14,9 +14,10 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
+use hallpass::evidence::archive_verified_signature;
 use hallpass::evidence::{self, AsOf, Recheck, Reverify, SignatureToCheck};
 use hallpass::time::{OffsetDateTime, macros::datetime};
-use hallpass::{Digest, Error, SpendRequest, StateDir, archive_verified_signature, spend_in};
+use hallpass::{Charge, Digest, Error, Hallpass, SpendRequest, StateDir};
 
 const OWNER: &str = "owner@example.org";
 
@@ -50,8 +51,8 @@ impl Fixture {
         let mut digests = Vec::new();
         for (text, lines) in [(pass(), 2), (format!("{}# extra\n", pass()), 1)] {
             fixture.write("p.toml", &text);
-            let digest =
-                hallpass::archive_pass(&fixture.path("p.toml"), &archive).expect("archive");
+            let digest = hallpass::evidence::archive_pass(&fixture.path("p.toml"), &archive)
+                .expect("archive");
             archive_verified_signature(
                 &archive,
                 digest,
@@ -92,9 +93,13 @@ impl Fixture {
     }
 
     fn spend(&self, lock_timeout: Option<Duration>) -> Result<(), Error> {
-        let mut request = SpendRequest::new("requests", 1);
-        request.lock_timeout = lock_timeout;
-        let outcome = spend_in(&self.path("p.toml"), &request, now(), &self.state())?;
+        let mut pass = Hallpass::open(self.path("p.toml"))
+            .state_dir(self.state())
+            .at(now());
+        if let Some(limit) = lock_timeout {
+            pass = pass.lock_timeout(limit);
+        }
+        let outcome = pass.spend(&SpendRequest::new(Charge::new("requests", 1)))?;
         assert!(outcome.refusal.is_none(), "{outcome:?}");
         Ok(())
     }
@@ -171,11 +176,10 @@ fn the_ledger_lock_is_free_while_the_verifier_runs() {
         assert_eq!(audit["revisions"]["details"][1]["lines"], later, "{audit}");
         assert_eq!(audit["revisions"]["unverified"], 0, "{audit}");
     }
-    let view = hallpass::read_ledger(
-        &hallpass::load(&fixture.path("p.toml")).expect("pass"),
-        &fixture.state(),
-    )
-    .expect("ledger");
+    let view = Hallpass::open(fixture.path("p.toml"))
+        .state_dir(fixture.state())
+        .ledger()
+        .expect("ledger");
     assert_eq!(view.entries.len(), 3 + 2 + 2);
 }
 

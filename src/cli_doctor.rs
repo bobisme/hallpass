@@ -17,13 +17,14 @@
 use std::fmt::Write as _;
 use std::path::Path;
 
-use hallpass::LastResort;
-use hallpass::time::Duration;
-use hallpass::{Error, LedgerView, LoadedPass, RehearsalTotals::Drop, StateDir, WitnessStatus};
+use crate::LastResort;
+use crate::time::Duration;
+use crate::{Error, LedgerView, LoadedPass, RehearsalTotals::Drop, StateDir, WitnessStatus};
 use serde_json::{Value, json};
 
 use super::{Clock, OK, Output, REFUSED, cli_short, error_output, readable, safe_message};
 
+#[path = "cli_doctor/checkpoint.rs"]
 mod checkpoint;
 
 /// The command name, as in the replies.
@@ -125,7 +126,7 @@ pub fn doctor(
 }
 
 /// Block when the pass file is the old approval put back after a revocation.
-fn revoked_earlier(d: &mut Diagnosis, state: &StateDir, loaded: &mut hallpass::LoadedPass) {
+fn revoked_earlier(d: &mut Diagnosis, state: &StateDir, loaded: &mut crate::LoadedPass) {
     state.observe_revision(loaded);
     if let Some(earlier) = &loaded.earlier_revocation {
         d.block(Issue {
@@ -147,7 +148,7 @@ fn diagnose(
     state: &StateDir,
 ) -> Result<Diagnosis, Error> {
     let mut d = Diagnosis::default();
-    let mut loaded = match hallpass::load(file) {
+    let mut loaded = match crate::load(file) {
         Ok(loaded) => loaded,
         Err(e @ (Error::Io { .. } | Error::NotRegular { .. })) => return Err(e),
         Err(e) => {
@@ -157,12 +158,12 @@ fn diagnose(
     };
     d.pass_id = Some(loaded.pass.id.clone());
     let archived = archive
-        .map(|dir| hallpass::archive_provenance(dir, loaded.digest).map(|p| (dir, p)))
+        .map(|dir| crate::archive_provenance(dir, loaded.digest).map(|p| (dir, p)))
         .transpose()?;
     let checkpoint = checkpoint
-        .map(|path| hallpass::read_checkpoint(path).map(|cp| (path, cp)))
+        .map(|path| crate::read_checkpoint(path).map(|cp| (path, cp)))
         .transpose()?;
-    let directory_refused = hallpass::refuse_world_writable_directory(file).err();
+    let directory_refused = crate::refuse_world_writable_directory(file).err();
     if let Some(e) = &directory_refused {
         d.block(error_issue(file, state, e));
     }
@@ -179,7 +180,7 @@ fn diagnose(
             "the ledger is held by another process, so doctor did not read it; run doctor again once the lock is free",
         );
     } else {
-        match hallpass::read_summary(&loaded, state) {
+        match crate::read_summary(&loaded, state) {
             Ok(view) => {
                 ledger_findings(
                     &mut d,
@@ -204,7 +205,7 @@ fn diagnose(
         d.find("pass-edited-in-place", warning);
     }
     if let Err(refusal) = loaded.pass.check_window(now, Duration::ZERO) {
-        let step = if refusal.code == hallpass::RefusalCode::NotYetValid {
+        let step = if refusal.code == crate::RefusalCode::NotYetValid {
             "Wait for the window to open; nothing needs changing.".to_owned()
         } else {
             format!(
@@ -220,11 +221,11 @@ fn diagnose(
             step,
         });
     }
-    for warning in hallpass::review::window_warnings(&loaded.pass, Some(now)) {
+    for warning in crate::review::window_warnings(&loaded.pass, Some(now)) {
         d.find(warning.code, warning.message);
     }
     match archived {
-        Some((dir, hallpass::Provenance::Missing)) => d.act(Issue {
+        Some((dir, crate::Provenance::Missing)) => d.act(Issue {
             code: "not-archived".to_owned(),
             headline: Some("the archive does not hold this revision of the pass".to_owned()),
             lines: vec![format!(
@@ -235,7 +236,7 @@ fn diagnose(
             next: argv(["hallpass", "pass", "archive", "--pass", &shown(file), "--archive", &shown(dir)]),
             step: "This keeps the exact pass bytes in the archive. For a signed approval, use `hallpass pass verify --archive` instead, which also keeps the signature.".to_owned(),
         }),
-        Some((_, hallpass::Provenance::Unsigned)) => d.find(
+        Some((_, crate::Provenance::Unsigned)) => d.find(
             "archived-unsigned",
             "the archive holds this revision without a signature record; `hallpass pass verify --archive` records one",
         ),
@@ -273,7 +274,7 @@ fn space_issue(d: &mut Diagnosis, file: &Path, loaded: &LoadedPass, state: &Stat
     if d.space_blocked {
         return;
     }
-    let ledger = hallpass::ledger_path(file);
+    let ledger = crate::ledger_path(file);
     let witness = state.witness_path(&loaded.pass.id).ok();
     let mut spots = vec![("the ledger", ledger)];
     if let Some(w) = witness {
@@ -281,7 +282,7 @@ fn space_issue(d: &mut Diagnosis, file: &Path, loaded: &LoadedPass, state: &Stat
     }
     let no_inodes: Vec<_> = spots
         .iter()
-        .filter(|(_, path)| hallpass::no_free_inodes(path))
+        .filter(|(_, path)| crate::no_free_inodes(path))
         .map(|(what, path)| format!("{what} ({})", shown(path)))
         .collect();
     if !no_inodes.is_empty() {
@@ -371,7 +372,7 @@ fn held_locks(file: &Path, loaded: &LoadedPass, state: &StateDir) -> Vec<HeldLoc
             lock.try_lock()
         };
         if matches!(attempt, Err(std::fs::TryLockError::WouldBlock)) {
-            let holder = hallpass::lock_holder_pid(&path);
+            let holder = crate::lock_holder_pid(&path);
             held.push(HeldLock {
                 path,
                 ledger,
@@ -383,7 +384,7 @@ fn held_locks(file: &Path, loaded: &LoadedPass, state: &StateDir) -> Vec<HeldLoc
         probe(dir.join(format!("{}.lock", loaded.pass.id)), false, false);
     }
     // A read takes the ledger shared, so only a writer blocks it.
-    probe(hallpass::ledger_path(file), true, true);
+    probe(crate::ledger_path(file), true, true);
     held
 }
 
@@ -431,7 +432,7 @@ fn held_issue(file: &Path, held: &[HeldLock]) -> Issue {
 /// The issue for a lock another process holds past the wait: nothing was
 /// read, so nothing else is said about the ledger.
 fn lock_issue(file: &Path, path: &Path) -> Issue {
-    let holder = hallpass::lock_holder_pid(path);
+    let holder = crate::lock_holder_pid(path);
     let who = holder.map_or_else(
         || "another process holds it".to_owned(),
         |pid| format!("process {pid} holds it"),
@@ -467,11 +468,11 @@ fn ledger_findings(
     loaded: &LoadedPass,
     view: &LedgerView,
     state: &StateDir,
-    now: hallpass::time::OffsetDateTime,
+    now: crate::time::OffsetDateTime,
     directory_refused: bool,
 ) {
-    let shared = hallpass::shared_directory_warning(file);
-    let future = hallpass::future_mtime_warning(file);
+    let shared = crate::shared_directory_warning(file);
+    let future = crate::future_mtime_warning(file);
     for warning in &view.warnings {
         let code = if future.as_ref() == Some(warning) {
             "pass-mtime-in-future"
@@ -581,7 +582,7 @@ fn ceiling_findings(d: &mut Diagnosis, file: &Path, loaded: &LoadedPass, view: &
     };
     if !reached.is_empty() && reached.len() == loaded.pass.ceilings.len() {
         d.block(Issue {
-            code: hallpass::RefusalCode::CeilingReached.as_str().to_owned(),
+            code: crate::RefusalCode::CeilingReached.as_str().to_owned(),
             headline: Some("every ceiling of the pass is reached, so every spend is refused".to_owned()),
             lines: std::iter::once(
                 "every ceiling of the pass is reached, so every spend is refused:".to_owned(),
@@ -596,7 +597,7 @@ fn ceiling_findings(d: &mut Diagnosis, file: &Path, loaded: &LoadedPass, view: &
         });
     } else if let Some(first) = required_reached.first() {
         d.block(Issue {
-            code: hallpass::RefusalCode::CeilingReached.as_str().to_owned(),
+            code: crate::RefusalCode::CeilingReached.as_str().to_owned(),
             headline: Some(format!(
                 "required counter {first} is at its ceiling, so every spend is refused"
             )),
@@ -658,8 +659,8 @@ fn no_witness_issue(
         next: adopt_preview(file, state),
         step: format!(
             "Only if this ledger is the whole history, run `hallpass ledger adopt --pass {pass} --reason \"...\" --token TOKEN` with the preview's token. {} {} Otherwise restore the complete ledger from a backup.",
-            hallpass::COPY_IN_USE,
-            hallpass::MOVED_ON_PURPOSE
+            crate::COPY_IN_USE,
+            crate::MOVED_ON_PURPOSE
         ),
     }
 }
@@ -677,13 +678,13 @@ fn adopt_preview(file: &Path, state: &StateDir) -> Option<Vec<String>> {
         pass,
         "--preview".to_owned(),
     ];
-    if hallpass::preview_adopt_with(file, state, false).is_err() {
-        if hallpass::preview_adopt_with(file, state, true).is_ok() {
+    if crate::preview_adopt_with(file, state, false).is_err() {
+        if crate::preview_adopt_with(file, state, true).is_ok() {
             words.push("--carry-noted-totals".to_owned());
-        } else if let Some(proof) = rehearsal_asides(&hallpass::ledger_path(file))
+        } else if let Some(proof) = rehearsal_asides(&crate::ledger_path(file))
             .into_iter()
             .find(|aside| {
-                hallpass::preview_adopt_rehearsal(file, state, false, Drop(aside.into())).is_ok()
+                crate::preview_adopt_rehearsal(file, state, false, Drop(aside.into())).is_ok()
             })
         {
             words.extend(["--drop-rehearsal".to_owned(), proof]);
@@ -705,7 +706,7 @@ fn rehearsal_asides(ledger: &Path) -> Vec<String> {
 /// otherwise a new pass id.
 fn rehearsal_step(file: &Path, state: &StateDir, ledger: &Path) -> Step {
     let pass = shown(file);
-    if !hallpass::load(file).is_ok_and(|l| state.witness_shows_rehearsal(&l.pass.id)) {
+    if !crate::load(file).is_ok_and(|l| state.witness_shows_rehearsal(&l.pass.id)) {
         return (
             None,
             "The witness does not show that every entry it counts was a rehearsal, so an adoption cannot leave them out: for live work, use a pass with a new id, with no ledger yet.".to_owned(),
@@ -746,7 +747,7 @@ fn write_error(path: &Path, dir: bool) -> Option<std::io::Error> {
     if dir {
         let entered = accessat(CWD, path, Access::EXEC_OK, AtFlags::EACCESS)
             .map_err(std::io::Error::from)
-            .and_then(|()| hallpass::probe_directory(path));
+            .and_then(|()| crate::probe_directory(path));
         return entered.err();
     }
     accessat(CWD, path, Access::WRITE_OK, AtFlags::EACCESS)
@@ -759,8 +760,8 @@ fn write_error(path: &Path, dir: bool) -> Option<std::io::Error> {
 const UNWRITABLE: &str = "this user cannot write what a spend writes, so every spend fails";
 
 /// The headline for a write refused for `cause`.
-const fn unwritable_headline(cause: hallpass::WriteCause) -> &'static str {
-    use hallpass::WriteCause as C;
+const fn unwritable_headline(cause: crate::WriteCause) -> &'static str {
+    use crate::WriteCause as C;
     match cause {
         C::Permission => UNWRITABLE,
         C::ReadOnly => "a file system a spend writes to is mounted read-only, so every spend fails",
@@ -787,7 +788,7 @@ struct Unwritable<'a> {
 /// The problem for a path a spend cannot write, by the cause of `error`,
 /// and whether the cause is a lack of room.
 fn unwritable_issue(u: Unwritable<'_>, error: &std::io::Error, again: &str) -> (Issue, bool) {
-    use hallpass::WriteCause as C;
+    use crate::WriteCause as C;
     let Unwritable {
         code,
         what,
@@ -912,7 +913,7 @@ fn write_access(
                 existing,
                 "u+w",
                 &error,
-                hallpass::MOVE_STATE,
+                crate::MOVE_STATE,
             );
             if refused && existing != dir && !owned(existing) {
                 issue.step = format!(
@@ -930,7 +931,7 @@ fn write_access(
                 &lock,
                 "600",
                 &error,
-                hallpass::MOVE_STATE,
+                crate::MOVE_STATE,
             ));
         }
     }
@@ -942,7 +943,7 @@ fn write_access(
                 &view.path,
                 "600",
                 &error,
-                hallpass::MOVE_LEDGER,
+                crate::MOVE_LEDGER,
             ));
         }
     } else {
@@ -961,7 +962,7 @@ fn write_access(
                 parent,
                 "u+w",
                 &error,
-                hallpass::MOVE_LEDGER,
+                crate::MOVE_LEDGER,
             ));
         }
     }
@@ -1079,7 +1080,7 @@ fn error_issue(file: &Path, state: &StateDir, error: &Error) -> Issue {
             argv(["hallpass", "check", "--pass", &pass]),
             "It lists every problem with what to do.".to_owned(),
         ),
-        Error::LedgerCorrupt { path, detail, .. } if detail == hallpass::CRLF_LINE => {
+        Error::LedgerCorrupt { path, detail, .. } if detail == crate::CRLF_LINE => {
             crlf_step(file, path)
         }
         Error::LedgerCorrupt {
@@ -1088,7 +1089,7 @@ fn error_issue(file: &Path, state: &StateDir, error: &Error) -> Issue {
             complete,
             ..
         } => {
-            let which = hallpass::last_resort_for(error, file, state);
+            let which = crate::last_resort_for(error, file, state);
             corrupt_step(file, state, path, *last && !*complete, which, &mut lines)
         }
         Error::LedgerMissing(missing) => missing_step(file, state, missing, &mut lines),
@@ -1220,13 +1221,13 @@ fn corrupt_step(
     lines: &mut Vec<String>,
 ) -> Step {
     let pass = shown(file);
-    if hallpass::preview_drop_blank_tail(file, state).is_ok() {
+    if crate::preview_drop_blank_tail(file, state).is_ok() {
         return (
             argv(["hallpass", "ledger", "repair", "--pass", &pass, "--drop-blank-tail", "--preview"]),
             "Everything after the last line is empty lines or white space, and that last line is the one the witness recorded. The preview prints the token for the repair, which removes the blank tail and changes nothing else.".to_owned(),
         );
     }
-    if cut_short && hallpass::preview_restore_final_newline(file, state).is_ok() {
+    if cut_short && crate::preview_restore_final_newline(file, state).is_ok() {
         return (
             argv([
                 "hallpass",
@@ -1241,7 +1242,7 @@ fn corrupt_step(
         );
     }
     if cut_short {
-        match hallpass::preview_drop_torn_tail(file, state) {
+        match crate::preview_drop_torn_tail(file, state) {
             Ok(torn) => {
                 let what = if torn.nul_only {
                     "The ledger ends with NUL bytes after its last whole line (a file that grew but lost its data). The preview checks that the witness proves that tail was never counted, and prints the token for the repair, which keeps the removed bytes in a copy."
@@ -1297,7 +1298,7 @@ fn corrupt_step(
 /// The file where the witness last saw the ledger, when that is another
 /// file that is still there: a ledger for this pass id that may be intact.
 fn other_ledger(file: &Path, state: &StateDir, ledger: &Path) -> Option<std::path::PathBuf> {
-    hallpass::load(file).ok().and_then(|loaded| {
+    crate::load(file).ok().and_then(|loaded| {
         state
             .last_seen_ledger(&loaded.pass.id)
             .filter(|seen| seen.is_absolute() && seen.is_file())
@@ -1311,11 +1312,11 @@ fn other_ledger(file: &Path, state: &StateDir, ledger: &Path) -> Option<std::pat
 /// first command as advice ([`last_resort`]).
 fn last_resort_text(file: &Path, state: &StateDir, which: LastResort, ledger: &Path) -> String {
     let entries = match which {
-        LastResort::AdoptInPlace => hallpass::preview_adopt_with(file, state, false)
-            .or_else(|_| hallpass::preview_adopt_with(file, state, true))
+        LastResort::AdoptInPlace => crate::preview_adopt_with(file, state, false)
+            .or_else(|_| crate::preview_adopt_with(file, state, true))
             .ok()
             .map(|preview| preview.seq),
-        LastResort::DropCountedTail => hallpass::preview_drop_counted_torn_tail(file, state)
+        LastResort::DropCountedTail => crate::preview_drop_counted_torn_tail(file, state)
             .ok()
             .map(|torn| torn.seq),
         _ => None,
@@ -1356,7 +1357,7 @@ fn last_resort_argv(
 
 /// The advice `ledger backups` gives when its comparison leaves the
 /// operator with no copy to restore: the first command of the last resort
-/// ([`hallpass::last_resort_for`]) in `argv`. For a changed ledger, which verifies
+/// ([`crate::last_resort_for`]) in `argv`. For a changed ledger, which verifies
 /// as a chain, that is the adoption preview in place, which keeps its
 /// entries as receipts; for a damaged one, the `mv -n` of the ledger beside
 /// the pass aside, after which doctor names the adoption preview. Given
@@ -1372,22 +1373,22 @@ fn last_resort_argv(
 ///   last saw it.
 ///
 /// `None` otherwise.
-pub fn last_resort(file: &Path, report: &hallpass::evidence::BackupReport) -> Option<Value> {
+pub fn last_resort(file: &Path, report: &crate::evidence::BackupReport) -> Option<Value> {
     if report.assessment != "no-match" || report.anchor.is_none() {
         return None;
     }
     let state = StateDir::from_env().read_only();
-    let loaded = hallpass::load(file).ok()?;
-    let ledger = hallpass::ledger_path(file);
-    let error = hallpass::read_summary(&loaded, &state).err()?;
+    let loaded = crate::load(file).ok()?;
+    let ledger = crate::ledger_path(file);
+    let error = crate::read_summary(&loaded, &state).err()?;
     match &error {
         Error::LedgerChanged { .. } => {}
         &Error::LedgerCorrupt { last, complete, .. } => {
-            if hallpass::preview_drop_blank_tail(file, &state).is_ok()
+            if crate::preview_drop_blank_tail(file, &state).is_ok()
                 || (last
                     && !complete
-                    && (hallpass::preview_restore_final_newline(file, &state).is_ok()
-                        || hallpass::preview_drop_torn_tail(file, &state).is_ok()))
+                    && (crate::preview_restore_final_newline(file, &state).is_ok()
+                        || crate::preview_drop_torn_tail(file, &state).is_ok()))
             {
                 return None;
             }
@@ -1401,7 +1402,7 @@ pub fn last_resort(file: &Path, report: &hallpass::evidence::BackupReport) -> Op
     if unread || other_ledger(file, &state, &ledger).is_some() {
         return None;
     }
-    let which = hallpass::last_resort_for(&error, file, &state)?;
+    let which = crate::last_resort_for(&error, file, &state)?;
     let first = last_resort_argv(file, &state, which, &ledger)?;
     Some(json!({
         "level": "warn",
@@ -1426,17 +1427,17 @@ pub fn last_resort(file: &Path, report: &hallpass::evidence::BackupReport) -> Op
 ///   damaged.
 ///
 /// `None` otherwise.
-pub fn restore_exact(file: &Path, report: &hallpass::evidence::BackupReport) -> Option<Value> {
+pub fn restore_exact(file: &Path, report: &crate::evidence::BackupReport) -> Option<Value> {
     if report.assessment != "preserved"
         || report.candidates.iter().any(|c| c.relation == "extended")
     {
         return None;
     }
     let state = StateDir::from_env().read_only();
-    let loaded = hallpass::load(file).ok()?;
-    let ledger = hallpass::ledger_path(file);
+    let loaded = crate::load(file).ok()?;
+    let ledger = crate::ledger_path(file);
     if !matches!(
-        hallpass::read_summary(&loaded, &state),
+        crate::read_summary(&loaded, &state),
         Err(Error::LedgerMissing(_) | Error::LedgerChanged { .. } | Error::LedgerCorrupt { .. })
     ) {
         return None;
@@ -1472,7 +1473,7 @@ pub fn restore_exact(file: &Path, report: &hallpass::evidence::BackupReport) -> 
 fn missing_step(
     file: &Path,
     state: &StateDir,
-    missing: &hallpass::MissingLedger,
+    missing: &crate::MissingLedger,
     lines: &mut Vec<String>,
 ) -> Step {
     let pass = shown(file);
@@ -1512,8 +1513,8 @@ fn missing_step(
             "The rehearsal ledger moved aside proves that every entry the witness counts was recorded under a test clock: a rehearsal, which spent nothing real. The preview shows an adoption that starts a live ledger carrying nothing, and prints its token; it records nothing.".to_owned(),
         );
     }
-    if hallpass::preview_adopt_with(file, state, false).is_err()
-        && hallpass::load(file).is_ok_and(|l| state.witness_shows_rehearsal(&l.pass.id))
+    if crate::preview_adopt_with(file, state, false).is_err()
+        && crate::load(file).is_ok_and(|l| state.witness_shows_rehearsal(&l.pass.id))
     {
         return (
             None,
@@ -1528,7 +1529,7 @@ fn missing_step(
         if moved.is_empty() {
             format!(
                 "First put the ledger back beside the pass if a copy exists (restore it from a backup). {} If it is really lost, the preview shows what an adoption would carry and prints its token; it records nothing.",
-                hallpass::MOVED_ON_PURPOSE
+                crate::MOVED_ON_PURPOSE
             )
         } else {
             format!(
@@ -1559,14 +1560,14 @@ fn moved_aside(ledger: &Path) -> Vec<String> {
 
 /// The step for a ledger intact elsewhere: move it here, or, with a pass
 /// file beside it, see how this pass file differs from that one.
-fn elsewhere_step(pass: &str, elsewhere: &hallpass::ElsewhereLedger) -> Step {
+fn elsewhere_step(pass: &str, elsewhere: &crate::ElsewhereLedger) -> Step {
     let stale = elsewhere
         .stale_seq
         .filter(|_| elsewhere.expected_exists)
         .map(|n| {
             (
                 n,
-                shown(&hallpass::aside_path(&elsewhere.path, n)),
+                shown(&crate::aside_path(&elsewhere.path, n)),
                 shown(&elsewhere.path),
             )
         });

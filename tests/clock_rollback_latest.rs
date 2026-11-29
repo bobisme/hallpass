@@ -189,6 +189,7 @@ fn every_spend_before_the_latest_time_warns_until_the_clock_passes_it() {
 #[test]
 fn the_library_view_names_the_latest_time_and_its_line() {
     use hallpass::time::macros::datetime;
+    use hallpass::{Charge, Hallpass, SpendRequest};
     let case = Case::new();
     let pass = case.pass();
     let state = hallpass::StateDir::new(case.dir.path().join("state"));
@@ -197,23 +198,26 @@ fn the_library_view_names_the_latest_time_and_its_line() {
         datetime!(2026-11-20 12:00 UTC),
         datetime!(2026-11-20 09:00 UTC),
     ] {
-        hallpass::spend_in(
-            &pass,
-            &hallpass::SpendRequest::new("requests", 1),
-            at,
-            &state,
-        )
-        .expect("spend");
+        Hallpass::open(&pass)
+            .state_dir(state.clone())
+            .at(at)
+            .spend(&SpendRequest::new(Charge::new("requests", 1)))
+            .expect("spend");
     }
-    let view = hallpass::read_summary(&hallpass::load(&pass).expect("pass"), &state).expect("view");
+    let pass = Hallpass::open(&pass).state_dir(state);
+    let view = pass.ledger().expect("view");
     assert_eq!(view.last_time, Some(datetime!(2026-11-20 09:00 UTC)));
     assert_eq!(view.latest_time, Some((datetime!(2026-11-20 12:00 UTC), 2)));
-    assert_eq!(
-        view.clock_warning(datetime!(2026-11-20 11:00 UTC)),
-        Some(
-            "the decision clock (2026-11-20T11:00:00Z) precedes 2026-11-20T12:00:00Z, the latest time recorded in the ledger (sequence 2); check the system clock before continuing"
-                .to_owned()
-        )
+    let warnings = |at| pass.clone().at(at).status().expect("status").warnings;
+    let warned = warnings(datetime!(2026-11-20 11:00 UTC));
+    assert!(
+        warned.iter().any(|w| w
+            == "the decision clock (2026-11-20T11:00:00Z) precedes 2026-11-20T12:00:00Z, the latest time recorded in the ledger (sequence 2); check the system clock before continuing"),
+        "{warned:?}"
     );
-    assert_eq!(view.clock_warning(datetime!(2026-11-20 12:00 UTC)), None);
+    let quiet = warnings(datetime!(2026-11-20 12:00 UTC));
+    assert!(
+        !quiet.iter().any(|w| w.starts_with("the decision clock")),
+        "{quiet:?}"
+    );
 }

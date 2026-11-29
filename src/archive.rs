@@ -839,7 +839,7 @@ impl ArchivedSignature {
 /// verified over exactly those bytes, as `pass verify --archive` does. A
 /// record is never replaced, so the first verified signature of a digest stays.
 ///
-/// The record does not name the signing key; [`archive_signer_record`] does.
+/// The record does not name the signing key; `hallpass pass verify` records the signer.
 ///
 /// # Errors
 /// If the bytes are not archived, an input is unusable, the archive is

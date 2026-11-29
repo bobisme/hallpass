@@ -128,7 +128,7 @@ fn old_bytes_put_back_are_refused_everywhere() {
     );
     assert!(message.contains("Nothing was recorded"), "{message}");
     assert!(message.len() <= 600, "{} characters", message.len());
-    assert_eq!(v["spent"], 1, "nothing was recorded");
+    assert_eq!(v["charges"][0]["spent"], 1, "nothing was recorded");
 
     let (exit, v) = f.run("permits", &["--to", TARGET]);
     assert_eq!((exit, code(&v)), (2, "revoked-earlier"), "{v}");

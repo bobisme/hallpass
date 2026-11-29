@@ -549,29 +549,18 @@ fn a_backup_that_is_not_a_regular_file_refuses_the_comparison() {
 }
 
 #[test]
-fn the_library_opens_inputs_without_blocking() {
+fn the_library_reads_a_pass_without_blocking() {
     let case = Case::new();
     let fifo = case.path("fifo");
     let started = Instant::now();
     assert!(matches!(
-        hallpass::open_input(&fifo),
-        Err(hallpass::Error::NotRegular { path }) if path == fifo
-    ));
-    assert!(matches!(
         hallpass::load(&fifo),
-        Err(hallpass::Error::NotRegular { .. })
+        Err(hallpass::Error::NotRegular { path }) if path == fifo
     ));
     std::os::unix::fs::symlink(case.path("suite.toml"), case.path("link")).expect("link");
     assert!(matches!(
-        hallpass::open_input(&case.path("link")),
+        hallpass::load(&case.path("link")),
         Err(hallpass::Error::Symlink { .. })
     ));
     assert!(started.elapsed() < PROMPTLY);
-    let mut text = String::new();
-    std::io::Read::read_to_string(
-        &mut hallpass::open_input(&case.path("suite.toml")).expect("a regular file"),
-        &mut text,
-    )
-    .expect("read");
-    assert!(text.starts_with("version = 1"));
 }

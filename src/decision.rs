@@ -306,7 +306,7 @@ impl Pass {
     /// Refuse unless the window is valid at `now` and still open after
     /// `needed` (the longest the caller's next piece of work may take; pass
     /// [`Duration::ZERO`] for "right now"; a negative duration is read as
-    /// zero here, and is a usage error in [`crate::spend`]).
+    /// zero here, and is a usage error in [`crate::Hallpass::spend`]).
     ///
     /// # Errors
     ///
@@ -545,6 +545,15 @@ mod tests {
         text.parse().expect("target")
     }
 
+    #[test]
+    fn a_part_second_wait_reads_less_than_one_second() {
+        use time::Duration as Span;
+        assert_eq!(crate::span_until(Span::milliseconds(1)), "less than 1 s");
+        assert_eq!(crate::span_until(Span::milliseconds(999)), "less than 1 s");
+        assert_eq!(crate::span_until(Span::milliseconds(1500)), "2 s");
+        assert_eq!(crate::span_until(Span::seconds(3)), "3 s");
+        assert_eq!(crate::span_until(Span::ZERO), "0 s");
+    }
     #[test]
     fn window_states() {
         let p = pass();

@@ -3,50 +3,98 @@
 //! A *pass* records who approved a test, which literal network destinations
 //! may be touched, from when until when, and how much. This library reads a
 //! pass, decides whether something is permitted at a given instant, and
-//! keeps a ledger so that ceilings hold across processes.
+//! keeps a ledger beside the pass so that ceilings hold across processes.
 //!
 //! hallpass is advisory: a tool must ask it and obey the answer. It does not
 //! stop a tool that does not ask.
 //!
-//! ```no_run
-//! use std::path::Path;
-//! use hallpass::{Decision, SpendRequest, Target, time};
+//! [`Hallpass::open`] gives a handle on one pass file. Its calls are the
+//! whole library API for deciding and counting, and the `hallpass` command
+//! line makes the same calls:
 //!
-//! let path = Path::new("engagement.pass.toml");
-//! let loaded = hallpass::load(path)?;
-//! let now = time::OffsetDateTime::now_utc();
-//! let target: Target = "192.0.2.10:5060/udp".parse().map_err(hallpass::Error::Usage)?;
-//! match loaded.pass.permits(&target, now, time::Duration::ZERO) {
-//!     Decision::Allowed { label } => println!("allowed by {label}"),
-//!     Decision::Refused(refusal) => println!("refused: {refusal}"),
+//! - [`Hallpass::permits`]: may these targets be touched now? Counts nothing.
+//! - [`Hallpass::capacity`]: how many units like this one still fit?
+//! - [`Hallpass::spend`]: decide one unit ([`SpendRequest`]) and record it,
+//!   all under one lock; [`Hallpass::spend_batch`] does several all or none.
+//! - [`Hallpass::status`] and [`Hallpass::ledger`]: what the pass allows and
+//!   what the ledger has recorded.
+//!
+//! Each call reads the pass again, verifies the ledger against its
+//! *witness* (a record of the ledger's last line in the user's state
+//! directory, [`StateDir`], so that a lost or rewound ledger is refused
+//! instead of counting from zero), and only then samples the clock.
+//!
+//! ```
+//! use hallpass::{Charge, Hallpass, NamedTarget, SpendRequest, StateDir};
+//! use hallpass::time::{Duration, macros::datetime};
+//! # use std::{fs, os::unix::fs::PermissionsExt};
+//! # let dir = tempfile::tempdir()?;
+//! # let pass_file = dir.path().join("engagement.pass.toml");
+//! # fs::write(&pass_file, r#"format = 1
+//! # id = "voice-2026-11"
+//! # name = "Example voice edge"
+//! #
+//! # [approval]
+//! # owner = "Pat Owner, Example Corp"
+//! # reference = "email of 2026-11-18"
+//! # operator = "Sam Tester"
+//! # valid_from = 2026-11-20T08:00:00Z
+//! # valid_until = 2026-11-20T18:00:00Z
+//! # revoked = false
+//! #
+//! # [[destination]]
+//! # label = "sip-edge"
+//! # address = "192.0.2.10"
+//! # protocol = "udp"
+//! # ports = [5060]
+//! #
+//! # [ceilings]
+//! # calls = 2
+//! # "#)?;
+//! # fs::set_permissions(&pass_file, fs::Permissions::from_mode(0o600))?;
+//! # let state = StateDir::new(dir.path().join("state"));
+//!
+//! // A handle on the pass. A test keeps the witness in a temporary
+//! // directory and fixes the clock; a real caller needs neither.
+//! let pass = Hallpass::open(&pass_file)
+//!     .state_dir(state)
+//!     .at(datetime!(2026-11-20 09:00 UTC));
+//!
+//! // Once, at the start: validate the pass, show it, keep its digest.
+//! let digest = pass.load()?.digest;
+//!
+//! // Before each call: one decision that checks the digest, the window, the
+//! // destination and the ceiling, and records the call only if all allow it.
+//! let call = SpendRequest::new(Charge::new("calls", 1))
+//!     .to(NamedTarget::new("192.0.2.10:5060/udp".parse()?))
+//!     .digest(digest)
+//!     .duration(Duration::minutes(2));
+//! for _ in 0..2 {
+//!     let outcome = pass.spend(&call)?;
+//!     assert!(outcome.refusal.is_none() && outcome.seq.is_some(), "send the call");
 //! }
-//! // One call that decides the destination, the window and the ceiling
-//! // together, and records the spend only if all three allow it.
-//! let mut request = SpendRequest::new("calls", 1);
-//! request.target = Some(target);
-//! request.note = Some("first call");
-//! request.expect_digest = Some(loaded.digest);
-//! request.needed = time::Duration::minutes(2);
-//! let outcome = hallpass::spend(path, &request, now)?;
-//! if let Some(refusal) = outcome.refusal {
-//!     println!("do not send: {refusal}");
-//! }
-//! # Ok::<(), hallpass::Error>(())
+//! let third = pass.spend(&call)?;
+//! let refusal = third.refusal.expect("the ceiling is reached");
+//! assert_eq!(refusal.code.as_str(), "ceiling-reached");
+//! assert_eq!(third.charges[0].remaining, Some(0));
+//! assert_eq!(pass.status()?.ledger.tally.spent("calls"), 2);
+//! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 //!
-//! [`Pass::permits`] evaluates a target against a loaded approval at a supplied
-//! instant. [`permits_with_clock_in`] also verifies accounting evidence and
-//! samples the clock after reading it.
-//!
-//! Besides the ledger beside the pass, [`spend`] keeps a *witness* of the
-//! ledger's last line in the user's state directory ([`StateDir`]), so that
-//! a lost, replaced or rewound ledger is refused instead of counting from
-//! zero. [`spend`] finds that directory from the environment; [`spend_in`]
-//! takes it explicitly (tests should always point it at a temporary
-//! directory).
+//! [`Pass::permits`] answers for a pass already in memory and reads
+//! nothing: use it for further addresses of a unit that has been counted.
+//! Recovery (adopting a ledger, repairing a cut-short line, reconciling
+//! references) is an operator's decision and is done with the command line
+//! (`hallpass ledger adopt`, `hallpass ledger repair`, `hallpass doctor`).
+
+// Without the command line, its messages and recovery helpers are unused.
+#![cfg_attr(not(feature = "cli"), allow(dead_code, unused_imports))]
 
 mod address;
+mod api;
 mod archive;
+#[cfg(feature = "cli")]
+mod cli;
 mod decision;
 mod error;
 mod files;
@@ -56,86 +104,96 @@ mod name;
 mod pass;
 mod ports;
 mod request;
-mod revocation;
-pub use request::{
-    MAX_TARGETS, NamedTarget, PermitOutcome, TargetRefusal, permits_in, permits_with_clock_in,
-};
 pub mod review;
+mod revocation;
 mod template;
 mod witness;
 mod writable;
 
-pub use address::{
-    AddressError, Ipv6Transition, Network, Protocol, Target, embedded_ipv4, ipv6_transition,
-    parse_address, parse_network,
-};
-pub use archive::archive_signer_record;
-pub use archive::archived_digests;
-pub use archive::is_key_fingerprint;
-pub use archive::{
-    APPROVAL_NAMESPACE, ArchivedSignature, MAX_SIGNATURE_BYTES, Provenance, SignedApproval,
-    archive_pass, archive_pass_bytes, archive_provenance, archive_verified_signature,
-    retrieve_pass,
-};
-pub use archive::{ArchivedRevision, read_revision};
-pub use decision::{
-    Decision, Refusal, RefusalCode, WindowState, span, span_left, span_until, stamp,
-    stamp_with_fraction, whole_seconds_up,
-};
-pub use error::COPY_IN_USE;
-pub use error::CRLF_LINE;
-pub use error::LastResort;
-pub use error::MOVED_ON_PURPOSE;
-pub use error::Summary;
-pub use error::aside_path;
-pub use error::{BLANK_LINE, CUT_SHORT, NUL_LINE};
-pub use error::{ElsewhereLedger, Error, MissingLedger};
-pub use files::open_trusted_checkpoint;
-pub use files::{
-    Digest, LoadedPass, LockWait, MAX_PASS_BYTES, check_stream_write, future_mtime_warning, load,
-    load_with_bytes, lock_holder_pid, open_input, open_trusted_signers,
-    refuse_world_writable_directory, shared_directory_warning, with_lock_wait,
-};
-pub use ledger::check_adoption_reason;
-pub use ledger::{
-    AdoptCase, AdoptOutcome, AdoptPreview, Adoption, Charge, ChargeOutcome, Checkpoint,
-    CheckpointExport, CheckpointStatus, DebitCharge, DebitReceipt, LedgerDebit, LedgerEntry,
-    LedgerView, MAX_CALLER_REF, MAX_DEBIT_BATCH_UNITS, MAX_NOTE, MAX_RECONCILED_REFERENCES,
-    MAX_REFERENCE_LIST_BYTES, ReconcileReferencesOutcome, RecordedTarget, ReferenceEvidence,
-    ReferenceReconciliation, SpendChargesBatchOutcome, SpendChargesBatchRequest,
-    SpendChargesBatchUnitOutcome, SpendChargesOutcome, SpendChargesRequest, SpendOutcome,
-    SpendRequest, Tally, WitnessRelation, WitnessStatus, adopt, adopt_guarded, adopt_guarded_with,
-    display_quoted, display_safe, export_checkpoint, export_checkpoint_observed, ledger_path,
-    preview_adopt, preview_adopt_with, preview_spend_in, preview_spend_with_clock_in, read_ledger,
-    read_reference_list, read_summary, reconcile_references, rfc3339, spend, spend_charges,
-    spend_charges_batch, spend_charges_batch_in, spend_charges_batch_with_clock_in,
-    spend_charges_in, spend_charges_with_clock_in, spend_in, spend_with_clock_in, tally,
-    verify_checkpoint, with_test_clock,
-};
-pub use ledger::{BlankTail, drop_blank_tail, preview_drop_blank_tail};
-pub use ledger::{CheckpointCover, CheckpointGap, MAX_CHECKPOINT_BYTES};
-pub use ledger::{CheckpointPart, Contradiction};
-pub use ledger::{FinalNewline, preview_restore_final_newline, restore_final_newline};
-pub use ledger::{RehearsalTotals, adopt_guarded_rehearsal, preview_adopt_rehearsal};
-pub use ledger::{TornTail, drop_torn_tail, preview_drop_torn_tail};
-pub use ledger::{
-    adopt_guarded_checkpoint, compare_checkpoint, preview_adopt_checkpoint, read_checkpoint,
-};
-pub use ledger::{capacity, evidence, scenario};
-pub use ledger::{drop_counted_torn_tail, last_resort_for, preview_drop_counted_torn_tail};
-pub use name::{HostName, MAX_NAMES};
-pub use pass::{
-    Approval, Destination, FORMAT_VERSION, IPV4_CAP, IPV4_FLOOR, IPV6_CAP, IPV6_FLOOR, MAX_CEILING,
-    MAX_COUNTERS, MAX_DESTINATIONS, Pass, Problem, is_counter_name,
-};
+// The entry point and its requests and replies.
+pub use api::{Charge, Hallpass, PermitRequest, SpendRequest, Status};
+pub use ledger::capacity::{BudgetCapacity, CapacityOutcome, CounterCapacity};
+pub use ledger::{BatchUnitOutcome, ChargeOutcome, SpendBatchOutcome, SpendOutcome};
+pub use ledger::{DebitReceipt, RecordedTarget, ReferenceEvidence};
+pub use request::{NamedTarget, PermitOutcome, TargetRefusal};
+
+// The pass and its decisions.
+pub use address::{Network, Protocol, Target};
+pub use decision::{Decision, Refusal, RefusalCode, WindowState};
+pub use files::{Digest, LoadedPass, load};
+pub use name::HostName;
+pub use pass::{Approval, Destination, Pass, Problem};
 pub use ports::PortSet;
 pub use revocation::EarlierRevocation;
-pub use template::{TEMPLATE, write_new_private, write_template};
+
+// The ledger and its witness, as `Hallpass::status` and `Hallpass::ledger`
+// read them, and the evidence an audit replays.
+pub use ledger::evidence;
+pub use ledger::{
+    Adoption, Checkpoint, DebitCharge, LedgerDebit, LedgerEntry, LedgerView,
+    ReferenceReconciliation, Tally, WitnessStatus, ledger_path, with_test_clock,
+};
+pub use witness::StateDir;
+
+// Errors, lock waits and limits.
+pub use error::{ElsewhereLedger, Error, MissingLedger};
+pub use files::{LockWait, MAX_PASS_BYTES, with_lock_wait};
+pub use ledger::{MAX_CALLER_REF, MAX_DEBIT_BATCH_UNITS, MAX_NOTE};
+pub use pass::{FORMAT_VERSION, MAX_CEILING, MAX_COUNTERS, MAX_DESTINATIONS};
+pub use request::MAX_TARGETS;
 pub use time;
-pub use witness::{StateDir, Witnessed, totals_text};
-pub use writable::{
+
+// Crate-private: the command line's messages, formatting and recovery
+// steps, and the ledger internals behind the entry point.
+pub(crate) use address::ipv6_transition;
+pub(crate) use archive::{
+    APPROVAL_NAMESPACE, ArchivedSignature, MAX_SIGNATURE_BYTES, Provenance, SignedApproval,
+    archive_pass, archive_pass_bytes, archive_provenance, archive_signer_record, archived_digests,
+    is_key_fingerprint, read_revision, retrieve_pass,
+};
+pub(crate) use decision::{
+    span, span_left, span_until, stamp, stamp_with_fraction, whole_seconds_up,
+};
+pub(crate) use error::{
+    BLANK_LINE, COPY_IN_USE, CRLF_LINE, CUT_SHORT, LastResort, MOVED_ON_PURPOSE, NUL_LINE,
+    aside_path,
+};
+pub(crate) use files::{
+    check_stream_write, future_mtime_warning, load_with_bytes, lock_holder_pid, open_input,
+    open_trusted_signers, refuse_world_writable_directory, shared_directory_warning,
+};
+pub(crate) use ledger::{
+    AdoptCase, AdoptPreview, CheckpointCover, CheckpointExport, CheckpointGap, CheckpointStatus,
+    DebitRequest, RehearsalTotals, SpendPolicy, TornTail, UnitCharge, WitnessRelation,
+    adopt_guarded_checkpoint, adopt_guarded_rehearsal, capacity, check_adoption_reason,
+    compare_checkpoint, display_quoted, display_safe, drop_blank_tail, drop_counted_torn_tail,
+    drop_torn_tail, export_checkpoint_observed, last_resort_for, preview_adopt_checkpoint,
+    preview_adopt_rehearsal, preview_adopt_with, preview_drop_blank_tail,
+    preview_drop_counted_torn_tail, preview_drop_torn_tail, preview_restore_final_newline,
+    read_checkpoint, read_ledger, read_reference_list, read_summary, reconcile_references,
+    restore_final_newline, rfc3339, scenario, verify_checkpoint,
+};
+pub(crate) use name::MAX_NAMES;
+pub(crate) use pass::is_counter_name;
+pub(crate) use template::{write_new_private, write_template};
+pub(crate) use witness::{Witnessed, totals_text};
+pub(crate) use writable::{
     MOVE_LEDGER, MOVE_STATE, WriteCause, no_free_inodes, probe_directory, write_step,
 };
+
+// The unit tests drive the ledger below the entry point.
+#[cfg(test)]
+pub(crate) use ledger::{
+    DebitBatchRequest, ScalarOutcome, adopt, spend_charges_batch_in, spend_in,
+};
+
+/// Run the `hallpass` command line (the binary's `main`). Not part of the
+/// library API.
+#[cfg(feature = "cli")]
+#[doc(hidden)]
+pub fn run_cli() -> std::process::ExitCode {
+    cli::main()
+}
 
 /// Compiles the Rust example of `docs/INTEGRATING.md` as a documentation
 /// test, so the document cannot show code that no longer builds.

@@ -69,7 +69,7 @@ impl LedgerView {
     ///
     /// # Errors
     /// [`Error::LedgerClockMix`].
-    pub fn check_clock_kind(&self) -> Result<(), Error> {
+    pub(crate) fn check_clock_kind(&self) -> Result<(), Error> {
         check_view(self)
     }
 
@@ -77,7 +77,7 @@ impl LedgerView {
     /// [`Error::LedgerClockMix`], naming the next step; `pass` is the pass
     /// file, for the `doctor` command. `None` when the clock kinds agree.
     #[must_use]
-    pub fn clock_mix_warning(&self, pass: &Path) -> Option<String> {
+    pub(crate) fn clock_mix_warning(&self, pass: &Path) -> Option<String> {
         let Err(Error::LedgerClockMix { seq, rehearsal, .. }) = self.check_clock_kind() else {
             return None;
         };

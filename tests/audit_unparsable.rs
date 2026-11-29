@@ -19,8 +19,9 @@ use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::time::{Duration, SystemTime};
 
+use hallpass::evidence::archive_verified_signature;
 use hallpass::evidence::{self, AsOf, Recheck, Reverify, SignatureToCheck};
-use hallpass::{Digest, Error, StateDir, archive_verified_signature};
+use hallpass::{Digest, Error, StateDir};
 use serde_json::{Value, json};
 
 const NOW: &str = "2026-11-20T09:00:00Z";

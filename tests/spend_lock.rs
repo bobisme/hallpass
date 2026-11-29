@@ -1,10 +1,11 @@
 #![cfg(feature = "cli")]
 
-use hallpass::{RefusalCode, SpendRequest, StateDir, ledger_path, spend_with_clock_in};
+use hallpass::{Charge, Hallpass, RefusalCode, SpendRequest, StateDir, ledger_path};
 use std::fs::{self, File, TryLockError};
 use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 use time::macros::datetime;
@@ -59,7 +60,9 @@ impl Fixture {
     }
 
     fn assert_entries(&self, expected: u64) {
-        let view = hallpass::read_ledger(&hallpass::load(&self.pass).expect("pass"), &self.state)
+        let view = Hallpass::open(&self.pass)
+            .state_dir(self.state.clone())
+            .ledger()
             .expect("replay");
         assert_eq!(view.tally.entries, expected);
         assert_eq!(view.tally.spent("calls"), expected);
@@ -133,22 +136,23 @@ fn window_that_expires_while_queued_is_refused() {
     let f = Fixture::new();
     let ledger = f.ledger();
     ledger.lock().expect("hold ledger");
-    let expired = AtomicBool::new(false);
+    let expired = Arc::new(AtomicBool::new(false));
     std::thread::scope(|scope| {
         let worker = scope.spawn(|| {
-            let mut req = SpendRequest::new("calls", 1);
-            req.lock_timeout = Some(Duration::from_secs(10));
-            // A pinned clock, on the ledger the test clock started (bn-2mm).
-            hallpass::with_test_clock(|| {
-                spend_with_clock_in(&f.pass, &req, &f.state, || {
-                    if expired.load(Ordering::SeqCst) {
+            let req = SpendRequest::new(Charge::new("calls", 1));
+            let seen = Arc::clone(&expired);
+            let pass = Hallpass::open(&f.pass)
+                .state_dir(f.state.clone())
+                .lock_timeout(Duration::from_secs(10))
+                .clock(move || {
+                    if seen.load(Ordering::SeqCst) {
                         datetime!(2026-11-20 17:00 UTC)
                     } else {
                         datetime!(2026-11-20 09:00 UTC)
                     }
-                })
-            })
-            .expect("decision")
+                });
+            // A pinned clock, on the ledger the test clock started (bn-2mm).
+            hallpass::with_test_clock(|| pass.spend(&req)).expect("decision")
         });
         wait_for_writer(&f.witness_lock());
         expired.store(true, Ordering::SeqCst);

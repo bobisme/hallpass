@@ -1,8 +1,7 @@
 use std::{fs, os::unix::fs::PermissionsExt, path::Path};
 
 use hallpass::{
-    Charge, Digest, NamedTarget, Pass, RefusalCode, SpendChargesRequest, SpendRequest, StateDir,
-    ledger_path, preview_spend_in, spend_charges_in, spend_in,
+    Charge, Digest, Hallpass, NamedTarget, Pass, RefusalCode, SpendRequest, StateDir, ledger_path,
     time::{OffsetDateTime, macros::datetime},
 };
 
@@ -47,57 +46,47 @@ fn rust_debit_shapes_share_target_policy_and_keep_targets_private() {
     let dir = tempfile::tempdir().expect("directory");
     let file = dir.path().join("pass");
     let state = StateDir::new(dir.path().join("state"));
-    let mut scalar = SpendRequest::new("requests", 1);
+    let at = |now| Hallpass::open(&file).state_dir(state.clone()).at(now);
+    let mut scalar = SpendRequest::new(Charge::new("requests", 1));
     write_pass(
         &file,
         &METERED.replace("required_counters_v1 = [\"requests\", \"bytes\"]", ""),
     );
-    assert_eq!(
-        spend_in(&file, &scalar, NOW, &state).expect("legacy").seq,
-        Some(1)
-    );
+    assert_eq!(at(NOW).spend(&scalar).expect("legacy").seq, Some(1));
     write_pass(&file, &approval());
     let ledger = ledger_path(&file);
     let before = fs::read(&ledger).expect("ledger");
     for out in [
-        preview_spend_in(&file, &scalar, NOW, &state),
-        spend_in(&file, &scalar, NOW, &state),
+        at(NOW).spend(&scalar.clone().dry_run()),
+        at(NOW).spend(&scalar),
     ] {
         let out = out.expect("decision");
         assert_eq!(
             out.refusal.expect("target required").code,
             RefusalCode::TargetRequired
         );
-        assert_eq!(out.spent, 1);
+        assert_eq!(out.charges[0].spent, 1);
         assert_eq!(out.seq, None);
     }
-    scalar.expect_digest = Some(Digest::of(b"other revision"));
+    scalar.digest = Some(Digest::of(b"other revision"));
     let expired = datetime!(2026-11-20 17:00 UTC);
-    let refusal = |scalar: &SpendRequest<'_>| {
-        spend_in(&file, scalar, expired, &state)
+    let refusal = |scalar: &SpendRequest| {
+        at(expired)
+            .spend(scalar)
             .expect("decision")
             .refusal
             .expect("refused")
             .code
     };
     assert_eq!(refusal(&scalar), RefusalCode::PassChanged);
-    scalar.expect_digest = None;
+    scalar.digest = None;
     assert_eq!(refusal(&scalar), RefusalCode::Expired);
 
-    let charges = [
-        Charge {
-            counter: "requests",
-            amount: 1,
-        },
-        Charge {
-            counter: "bytes",
-            amount: 24,
-        },
-    ];
-    let mut request = SpendChargesRequest::new(&charges);
+    let mut request =
+        SpendRequest::new(Charge::new("requests", 1)).charge(Charge::new("bytes", 24));
     for dry_run in [true, false] {
         request.dry_run = dry_run;
-        let out = spend_charges_in(&file, &request, NOW, &state).expect("decision");
+        let out = at(NOW).spend(&request).expect("decision");
         assert_eq!(
             out.refusal.expect("target required").code,
             RefusalCode::TargetRequired
@@ -106,12 +95,11 @@ fn rust_debit_shapes_share_target_policy_and_keep_targets_private() {
         assert_eq!(out.charges[0].spent, 1);
         assert_eq!(out.charges[1].spent, 0);
     }
+    request.dry_run = false;
     let target: NamedTarget = WEB.parse().expect("target");
-    request.policy.target = Some(target.target);
-    request.policy.name = target.name.as_ref();
-    let additional = [OTHER.parse().expect("target")];
-    request.policy.additional_targets = &additional;
-    let denied = spend_charges_in(&file, &request, NOW, &state).expect("decision");
+    let other: NamedTarget = OTHER.parse().expect("target");
+    request.targets = vec![target.clone(), other];
+    let denied = at(NOW).spend(&request).expect("decision");
     assert_eq!(
         denied.refusal.expect("outside scope").code,
         RefusalCode::AddressNotListed
@@ -119,8 +107,8 @@ fn rust_debit_shapes_share_target_policy_and_keep_targets_private() {
     assert_eq!(denied.refused_target, Some(2));
     assert_eq!(fs::read(&ledger).expect("ledger"), before);
 
-    request.policy.additional_targets = &[];
-    let accepted = spend_charges_in(&file, &request, NOW, &state).expect("decision");
+    request.targets = vec![target];
+    let accepted = at(NOW).spend(&request).expect("decision");
     assert_eq!(accepted.seq, Some(2));
     assert_eq!(accepted.labels, ["web"]);
     assert_eq!(accepted.receipt, None);

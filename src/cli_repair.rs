@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-use hallpass::{StateDir, TornTail};
+use crate::{StateDir, TornTail};
 use serde_json::{Value, json};
 
 use super::{OK, Output, error_output, safe};
@@ -23,10 +23,10 @@ pub fn repair(
         return drop_blank(file, &state, preview, token);
     }
     let result = match (token, kinds.2) {
-        (Some(token), false) if !preview => hallpass::drop_torn_tail(file, &state, token),
-        (Some(token), true) if !preview => hallpass::drop_counted_torn_tail(file, &state, token),
-        (_, false) => hallpass::preview_drop_torn_tail(file, &state),
-        (_, true) => hallpass::preview_drop_counted_torn_tail(file, &state),
+        (Some(token), false) if !preview => crate::drop_torn_tail(file, &state, token),
+        (Some(token), true) if !preview => crate::drop_counted_torn_tail(file, &state, token),
+        (_, false) => crate::preview_drop_torn_tail(file, &state),
+        (_, true) => crate::preview_drop_counted_torn_tail(file, &state),
     };
     let torn = match result {
         Ok(torn) => torn,
@@ -81,7 +81,7 @@ fn counted_text(file: &Path, torn: &TornTail) -> String {
     } else {
         "a line cut short"
     };
-    let receipts = hallpass::LastResort::DropCountedTail.receipts(Some(torn.seq));
+    let receipts = crate::LastResort::DropCountedTail.receipts(Some(torn.seq));
     let adopt = format!(
         "an adoption in place (`hallpass ledger adopt --pass {pass} --preview`, then its token) carries the counted line from the witness. {receipts}"
     );
@@ -125,8 +125,8 @@ fn reply(file: &Path, torn: &TornTail) -> Value {
 /// `--restore-final-newline`: the preview and the guarded repair.
 fn restore_newline(file: &Path, state: &StateDir, preview: bool, token: Option<&str>) -> Output {
     let result = match token {
-        Some(token) if !preview => hallpass::restore_final_newline(file, state, token),
-        _ => hallpass::preview_restore_final_newline(file, state),
+        Some(token) if !preview => crate::restore_final_newline(file, state, token),
+        _ => crate::preview_restore_final_newline(file, state),
     };
     let done = match result {
         Ok(done) => done,
@@ -175,8 +175,8 @@ fn restore_newline(file: &Path, state: &StateDir, preview: bool, token: Option<&
 /// `--drop-blank-tail`: the preview and the guarded repair.
 fn drop_blank(file: &Path, state: &StateDir, preview: bool, token: Option<&str>) -> Output {
     let result = match token {
-        Some(token) if !preview => hallpass::drop_blank_tail(file, state, token),
-        _ => hallpass::preview_drop_blank_tail(file, state),
+        Some(token) if !preview => crate::drop_blank_tail(file, state, token),
+        _ => crate::preview_drop_blank_tail(file, state),
     };
     let done = match result {
         Ok(done) => done,

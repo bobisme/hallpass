@@ -569,7 +569,10 @@ fn spend_until_ceiling_reached() {
     assert_eq!(rc, 0, "{out}");
     assert_eq!(out["result"], "allowed");
     assert_eq!(
-        (out["spent"].as_u64(), out["remaining"].as_u64()),
+        (
+            out["charges"][0]["spent"].as_u64(),
+            out["charges"][0]["remaining"].as_u64()
+        ),
         (Some(4), Some(2))
     );
     assert_eq!(out["seq"], 1);
@@ -588,7 +591,7 @@ fn spend_until_ceiling_reached() {
     let (rc, out) = spend(&file, "calls", NOW);
     assert_eq!(rc, 2);
     assert_eq!(out["refusal"]["code"], "ceiling-reached");
-    assert_eq!(out["spent"], 6);
+    assert_eq!(out["charges"][0]["spent"], 6);
     assert!(
         out["refusal"]["message"]
             .as_str()
@@ -625,19 +628,16 @@ fn spend_to_a_destination_is_one_decision() {
     );
     assert_eq!(rc, 0, "{out}");
     assert_eq!(out["result"], "allowed");
-    assert_eq!(out["target"], "192.0.2.10:5060/udp");
-    assert_eq!(out["label"], "sip-edge");
-    assert_eq!(out["name"], Value::Null);
+    assert_eq!(out["targets"][0]["target"], "192.0.2.10:5060/udp");
+    assert_eq!(out["targets"][0]["label"], "sip-edge");
+    assert_eq!(out["targets"][0]["name"], Value::Null);
     assert_eq!(
-        (out["spent"].as_u64(), out["seq"].as_u64()),
+        (out["charges"][0]["spent"].as_u64(), out["seq"].as_u64()),
         (Some(1), Some(1))
     );
-    // Without --to the fields are there and null.
+    // Without --to the target list is there and empty.
     let (_, out) = spend(&file, "calls", NOW);
-    assert_eq!(
-        (&out["target"], &out["label"]),
-        (&Value::Null, &Value::Null)
-    );
+    assert_eq!(out["targets"], serde_json::json!([]));
 
     // A destination refusal: exit 2, the code of `permits`, nothing recorded.
     for (to, name, want) in [
@@ -660,8 +660,8 @@ fn spend_to_a_destination_is_one_decision() {
         assert_eq!(out["result"], "refused");
         assert_eq!(out["refusal"]["code"], want, "{to}");
         assert_eq!(out["seq"], Value::Null);
-        assert_eq!(out["spent"], 2, "{to}: nothing was recorded");
-        assert_eq!(out["label"], Value::Null);
+        assert_eq!(out["charges"][0]["spent"], 2, "{to}: nothing was recorded");
+        assert_eq!(out["targets"][0]["label"], Value::Null);
     }
     let (rc, out) = json(
         &[
@@ -677,8 +677,8 @@ fn spend_to_a_destination_is_one_decision() {
         Some(NOW),
     );
     assert_eq!(rc, 0, "{out}");
-    assert_eq!(out["name"], "app.example.com");
-    assert_eq!(out["label"], "shared-web");
+    assert_eq!(out["targets"][0]["name"], "app.example.com");
+    assert_eq!(out["targets"][0]["label"], "shared-web");
 
     // A target or name that is not one address or one name is an error.
     for extra in [
@@ -792,7 +792,7 @@ fn spend_refused_after_revocation_between_two_spends() {
             .expect("m")
             .contains("stop now")
     );
-    assert_eq!(out["spent"], 1);
+    assert_eq!(out["charges"][0]["spent"], 1);
 }
 
 #[test]
@@ -826,7 +826,7 @@ fn spend_edit_raises_ceiling_without_reset() {
     assert_eq!(spend(&file, "calls", NOW).0, 2);
     fs::write(&file, PASS.replace("calls = 6", "calls = 3")).expect("raise");
     let (rc, out) = spend(&file, "calls", NOW);
-    assert_eq!((rc, out["spent"].as_u64()), (0, Some(3)));
+    assert_eq!((rc, out["charges"][0]["spent"].as_u64()), (0, Some(3)));
     assert_eq!(spend(&file, "calls", NOW).0, 2);
     fs::write(&file, PASS.replace("example-2026-11", "renamed")).expect("rename id");
     let (rc, out) = spend(&file, "calls", NOW);
@@ -1355,7 +1355,7 @@ fn a_pass_moved_without_its_ledger_is_refused_and_with_it_accepted() {
     .expect("move ledger");
     let (rc, out) = spend(&moved, "calls", NOW);
     assert_eq!(rc, 0, "{out}");
-    assert_eq!(out["spent"], 2);
+    assert_eq!(out["charges"][0]["spent"], 2);
     let warning = out["warnings"][0].as_str().expect("warning");
     assert!(warning.contains("moved or copied"), "{warning}");
     let (_, out) = spend(&moved, "calls", NOW);
@@ -1918,7 +1918,7 @@ fn a_planned_unit_then_a_pinned_followup_uses_one_debit() {
     let (rc, preview) = json(&args, Some(NOW));
     assert_eq!(rc, 0, "{preview}");
     assert_eq!(preview["result"], "would-allow");
-    assert_eq!(preview["projected_spent"], 1);
+    assert_eq!(preview["charges"][0]["projected_spent"], 1);
     assert!(preview["seq"].is_null());
     assert!(!case.state().exists());
     assert!(!hallpass::ledger_path(&pass).exists());
@@ -2028,11 +2028,11 @@ fn caller_kit_consumes_genuine_production_decisions() {
     let window = PASS
         .replace(
             "2026-11-20T08:00:00Z",
-            &hallpass::stamp(real - hallpass::time::Duration::days(1)),
+            &stamp(real - hallpass::time::Duration::days(1)),
         )
         .replace(
             "2026-11-20T17:00:00Z",
-            &hallpass::stamp(real + hallpass::time::Duration::days(1)),
+            &stamp(real + hallpass::time::Duration::days(1)),
         )
         .replace("calls = 6", "calls = 1\nbandwidth_units = 100");
     let p = case.pass("real.pass", &window);
@@ -2449,10 +2449,7 @@ fn read_only_witness_policies_match_the_caller_contract() {
 
 #[test]
 fn file_backed_rust_and_cli_decide_the_same_named_targets() {
-    use hallpass::{
-        NamedTarget, StateDir, permits_in,
-        time::{Duration, macros::datetime},
-    };
+    use hallpass::{Hallpass, NamedTarget, PermitRequest, StateDir, time::macros::datetime};
     let case = Case::new();
     let path = case.pass(
         "rust-cli.pass",
@@ -2462,17 +2459,13 @@ fn file_backed_rust_and_cli_decide_the_same_named_targets() {
     let state = StateDir::new(case.state());
     let pair = ["192.0.2.10:5060/udp", "[2001:db8::2]:443/tcp@site.example"];
     let targets: Vec<NamedTarget> = pair.iter().map(|t| t.parse().expect("literal")).collect();
+    let pass = Hallpass::open(&path)
+        .state_dir(state)
+        .at(datetime!(2026-11-20 09:00 UTC));
     let evaluate = || {
-        permits_in(
-            &path,
-            &targets,
-            Some(pin),
-            datetime!(2026-11-20 09:00 UTC),
-            Duration::ZERO,
-            &state,
-        )
-        .expect("decision")
-        .decision
+        pass.permits(&PermitRequest::targets(targets.clone()).digest(pin))
+            .expect("decision")
+            .decision
     };
     let cli = || {
         json(
@@ -2713,3 +2706,12 @@ fn approval_id_handles_punctuation_owner_separation_and_revision_stability() {
 
 #[path = "evidence/cases.rs"]
 mod evidence;
+
+/// An instant as a pass writes one: UTC, whole seconds, RFC 3339.
+fn stamp(at: hallpass::time::OffsetDateTime) -> String {
+    at.replace_nanosecond(0)
+        .expect("whole second")
+        .to_offset(hallpass::time::UtcOffset::UTC)
+        .format(&hallpass::time::format_description::well_known::Rfc3339)
+        .expect("RFC 3339")
+}

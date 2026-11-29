@@ -351,13 +351,6 @@ pub enum CheckpointCover {
     /// checkpoint's line hashes as a shorter ledger is: the lines it proves
     /// its own, and the carry that counts every other line as new.
     Parted(CheckpointGap),
-    /// Another history at the checkpointed sequence, with nothing placed.
-    /// [`compare_checkpoint`] no longer returns it: it returns
-    /// [`CheckpointCover::Parted`] instead.
-    Forked {
-        /// The ledger's last sequence.
-        ledger_seq: u64,
-    },
     /// The checkpoint is for another pass.
     Foreign {
         /// The pass id the checkpoint names.
@@ -712,11 +705,6 @@ impl Given {
             CheckpointCover::Adopted { seq } => Err(refuse(format!(
                 "the adoption at entry {seq} of {ledger} already acted on this checkpoint (sequence {}), so there is nothing left to carry from it; nothing was recorded. Run `hallpass doctor --pass {pass} --checkpoint {file}`",
                 cp.seq
-            ))),
-            CheckpointCover::Forked { ledger_seq } => Err(refuse(format!(
-                "{ledger} reaches sequence {} (it ends at {ledger_seq}), but its line there is not the one the checkpoint commits to: the ledger and the checkpoint record different histories of pass `{id}`, and hallpass does not merge them. Nothing was recorded. {}",
-                cp.seq,
-                no_merge_step(&file, cp.seq)
             ))),
             CheckpointCover::Foreign { checkpoint_id } => Err(refuse(format!(
                 "the checkpoint {} is for pass `{checkpoint_id}`, not `{id}`; nothing was recorded. Give the checkpoint exported for this pass",

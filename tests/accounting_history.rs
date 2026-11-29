@@ -1,8 +1,7 @@
 //! Serial accounting properties exercised through the public file-backed APIs.
 use hallpass::time::{OffsetDateTime, macros::datetime};
 use hallpass::{
-    Charge, RefusalCode, SpendChargesRequest, SpendRequest, StateDir, WitnessStatus, adopt_guarded,
-    ledger_path, load, preview_adopt, read_ledger, spend_charges_in, spend_in,
+    Charge, Hallpass, RefusalCode, SpendRequest, StateDir, WitnessStatus, ledger_path, load,
 };
 use proptest::prelude::*;
 use std::{collections::BTreeMap, fmt::Write as _, fs, os::unix::fs::PermissionsExt, path::Path};
@@ -28,6 +27,45 @@ fn write_pass(path: &Path, ceilings: &[(&str, u64)]) {
         .expect("date the pass back");
 }
 
+/// The state directory of the command line run with `XDG_STATE_HOME=home`.
+fn state_in(home: &Path) -> StateDir {
+    StateDir::new(home.join("hallpass"))
+}
+
+/// Run `hallpass --format json ledger adopt --pass PATH ARGS` with the
+/// witness under `home`: the exit code and the reply.
+fn adopt_command(path: &Path, home: &Path, args: &[&str]) -> (i32, serde_json::Value) {
+    let out = std::process::Command::new(env!("CARGO_BIN_EXE_hallpass"))
+        .args(["--format", "json", "ledger", "adopt", "--pass"])
+        .arg(path)
+        .args(args)
+        .env("XDG_STATE_HOME", home)
+        .env_remove("HALLPASS_UNSAFE_TEST_CLOCK")
+        .output()
+        .expect("run hallpass");
+    let reply = serde_json::from_slice(&out.stdout).expect("one JSON reply");
+    (out.status.code().expect("exit code"), reply)
+}
+
+/// Preview an adoption, then record it with the preview's token: the
+/// preview and the recorded reply.
+fn adopt(path: &Path, home: &Path, reason: &str) -> (serde_json::Value, serde_json::Value) {
+    let (code, preview) = adopt_command(path, home, &["--preview"]);
+    assert_eq!(code, 0, "{preview}");
+    let token = preview["token"].as_str().expect("token").to_owned();
+    let (code, applied) = adopt_command(path, home, &["--reason", reason, "--token", &token]);
+    assert_eq!(code, 0, "{applied}");
+    (preview, applied)
+}
+
+fn spend(path: &Path, state: &StateDir, request: &SpendRequest) -> hallpass::SpendOutcome {
+    Hallpass::open(path)
+        .state_dir(state.clone())
+        .at(NOW)
+        .spend(request)
+        .expect("decision")
+}
+
 fn totals(values: &[(&str, u64)]) -> BTreeMap<String, u64> {
     values
         .iter()
@@ -51,8 +89,9 @@ fn divergent_recovery_takes_each_counter_maximum_even_above_its_new_ceiling() {
     let dir = tempfile::tempdir().expect("temporary engagement");
     let live = dir.path().join("live.toml");
     let backup = dir.path().join("backup.toml");
-    let state = StateDir::new(dir.path().join("live-state"));
-    let backup_state = StateDir::new(dir.path().join("backup-state"));
+    let home = dir.path().join("live-state");
+    let state = state_in(&home);
+    let backup_state = state_in(&dir.path().join("backup-state"));
     let mut limits = [
         ("same", 9),
         ("ahead", hallpass::MAX_CEILING),
@@ -78,9 +117,12 @@ fn divergent_recovery_takes_each_counter_maximum_even_above_its_new_ceiling() {
         ),
     ] {
         write_pass(path, &limits);
-        let charges = amounts.map(|(counter, amount)| Charge { counter, amount });
-        let out = spend_charges_in(path, &SpendChargesRequest::new(&charges), NOW, side)
-            .expect("seed history");
+        let mut charges = amounts
+            .map(|(counter, amount)| Charge::new(counter, amount))
+            .into_iter();
+        let mut request = SpendRequest::new(charges.next().expect("a charge"));
+        request.charges.extend(charges);
+        let out = spend(path, side, &request);
         assert_eq!(out.seq, Some(1));
     }
     limits[2].1 = 1;
@@ -95,25 +137,26 @@ fn divergent_recovery_takes_each_counter_maximum_even_above_its_new_ceiling() {
     ]);
     let carry = totals(&[("behind", 5), ("live_only", 4)]);
 
-    let preview = preview_adopt(&live, &state).expect("recovery preview");
-    assert_eq!(preview.carried, carry);
-    assert_eq!(preview.totals, expected);
-    let applied =
-        adopt_guarded(&live, "restore backup", NOW, &state, Some(&preview.token)).expect("adopt");
-    assert_eq!(applied.totals, expected);
-    let view = read_ledger(&load(&live).expect("reload"), &state).expect("replay adoption");
+    let (preview, applied) = adopt(&live, &home, "restore backup");
+    assert_eq!(preview["carried"], serde_json::json!(carry));
+    assert_eq!(preview["totals"], serde_json::json!(expected));
+    assert_eq!(applied["totals"], preview["totals"]);
+    let view = Hallpass::open(&live)
+        .state_dir(state.clone())
+        .ledger()
+        .expect("replay adoption");
     assert_eq!(view.adoptions[0].seq, 2);
     assert_eq!(view.adoptions[0].carried, carry);
     assert_eq!(view.tally.spent, expected);
     assert_eq!(view.witness, WitnessStatus::Matches);
     assert_witness_totals(&live, &state, &expected);
-    let denied = spend_in(&live, &SpendRequest::new("behind", 1), NOW, &state).expect("decision");
+    let denied = spend(&live, &state, &SpendRequest::new(Charge::new("behind", 1)));
     assert_eq!(
         denied.refusal.as_ref().map(|r| r.code),
         Some(RefusalCode::CeilingReached)
     );
-    assert_eq!(denied.spent, 8);
-    assert_eq!(denied.remaining(), Some(0));
+    assert_eq!(denied.charges[0].spent, 8);
+    assert_eq!(denied.charges[0].remaining, Some(0));
 }
 
 const COUNTERS: [&str; 2] = ["calls", "bytes"];
@@ -158,14 +201,16 @@ impl History {
     }
 
     fn assert_replay(self, path: &Path, state: &StateDir) {
-        let loaded = load(path).expect("reload pass");
         let expected = COUNTERS
             .into_iter()
             .map(str::to_owned)
             .zip(self.spent)
             .filter(|(_, amount)| *amount > 0)
             .collect();
-        let view = read_ledger(&loaded, state).expect("replay history");
+        let view = Hallpass::open(path)
+            .state_dir(state.clone())
+            .ledger()
+            .expect("replay history");
         assert_eq!(view.tally.spent, expected);
         assert_eq!(view.tally.entries, self.spends);
         assert_eq!(view.adoption_count, self.adoptions);
@@ -195,30 +240,20 @@ impl History {
         });
         let (seq, refusal) = if amounts.contains(&0) {
             let i = usize::from(amounts[0] == 0); // Index of the charged counter.
-            let request = SpendRequest::new(COUNTERS[i], amounts[i]);
-            let out = if preview {
-                hallpass::preview_spend_in(path, &request, NOW, state)
-            } else {
-                spend_in(path, &request, NOW, state)
-            }
-            .expect("scalar decision");
-            assert_eq!(out.spent, expected[i]);
-            assert_eq!(out.remaining(), Some(limits[i].saturating_sub(expected[i])));
+            let mut request = SpendRequest::new(Charge::new(COUNTERS[i], amounts[i]));
+            request.dry_run = preview;
+            let out = spend(path, state, &request);
+            assert_eq!(out.charges[0].spent, expected[i]);
+            assert_eq!(
+                out.charges[0].remaining,
+                Some(limits[i].saturating_sub(expected[i]))
+            );
             (out.seq, out.refusal)
         } else {
-            let charges = [
-                Charge {
-                    counter: "calls",
-                    amount: amounts[0],
-                },
-                Charge {
-                    counter: "bytes",
-                    amount: amounts[1],
-                },
-            ];
-            let mut request = SpendChargesRequest::new(&charges);
+            let mut request = SpendRequest::new(Charge::new("calls", amounts[0]))
+                .charge(Charge::new("bytes", amounts[1]));
             request.dry_run = preview;
-            let out = spend_charges_in(path, &request, NOW, state).expect("atomic decision");
+            let out = spend(path, state, &request);
             assert_eq!(out.charges.len(), 2);
             for (i, charge) in out.charges.iter().enumerate() {
                 assert_eq!(charge.counter, COUNTERS[i]);
@@ -259,10 +294,11 @@ fn run_history(steps: &[Step]) {
     let dir = tempfile::tempdir().expect("temporary engagement");
     let path = dir.path().join("pass.toml");
     let ledger = ledger_path(&path);
-    let state = StateDir::new(dir.path().join("state"));
+    let home = dir.path().join("state");
+    let state = state_in(&home);
     let mut limits = [8, 8];
     write_pass(&path, &[("calls", 8), ("bytes", 8)]);
-    let seed = spend_in(&path, &SpendRequest::new("calls", 1), NOW, &state).expect("initial spend");
+    let seed = spend(&path, &state, &SpendRequest::new(Charge::new("calls", 1)));
     assert_eq!(seed.seq, Some(1));
     let mut history = History {
         spent: [1, 0],
@@ -297,24 +333,17 @@ fn run_history(steps: &[Step]) {
             Step::Restore => {
                 fs::write(&ledger, &saved_bytes).expect("restore snapshot");
                 if history.sequence() == saved_history.sequence() {
-                    assert!(matches!(
-                        preview_adopt(&path, &state),
-                        Err(hallpass::Error::Usage(_))
-                    ));
+                    let (code, reply) = adopt_command(&path, &home, &["--preview"]);
+                    assert_eq!(
+                        (code, &reply["error"]["code"]),
+                        (1, &serde_json::json!("usage"))
+                    );
                 } else {
                     let projected =
                         std::array::from_fn(|i| history.spent[i].max(saved_history.spent[i]));
-                    let preview = preview_adopt(&path, &state).expect("preview restore");
-                    let applied = adopt_guarded(
-                        &path,
-                        "restore saved snapshot",
-                        NOW,
-                        &state,
-                        Some(&preview.token),
-                    )
-                    .expect("apply preview");
-                    assert_eq!(preview.totals, applied.totals);
-                    assert_eq!(applied.adoption.seq, saved_history.sequence() + 1);
+                    let (preview, applied) = adopt(&path, &home, "restore saved snapshot");
+                    assert_eq!(preview["totals"], applied["totals"]);
+                    assert_eq!(applied["seq"], saved_history.sequence() + 1);
                     history = History {
                         spent: projected,
                         spends: saved_history.spends,

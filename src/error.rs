@@ -322,7 +322,7 @@ impl Error {
     /// (no other ledger for the pass id in sight, no repair that applies)
     /// is for the caller to check first.
     #[must_use]
-    pub const fn last_resort(&self) -> Option<LastResort> {
+    pub(crate) const fn last_resort(&self) -> Option<LastResort> {
         match self {
             Self::LedgerChanged { .. } => Some(LastResort::AdoptInPlace),
             Self::LedgerCorrupt { .. } => Some(LastResort::MoveAside),
@@ -334,7 +334,7 @@ impl Error {
     /// `hallpass ledger adopt`: a read-only command that sends the reader to adopt a
     /// copy can fork the ledger of a live pass.
     #[must_use]
-    pub fn read_only_message(&self) -> String {
+    pub(crate) fn read_only_message(&self) -> String {
         let text = self.to_string();
         match self {
             Self::LedgerMissing(_) => {
@@ -394,7 +394,7 @@ impl Error {
     /// message ([`Error::to_string`], or [`Error::read_only_message`] when
     /// `read_only`). Most errors are one line.
     #[must_use]
-    pub fn message_lines(&self, read_only: bool) -> Vec<String> {
+    pub(crate) fn message_lines(&self, read_only: bool) -> Vec<String> {
         match self {
             Self::LedgerElsewhere(e) => e.lines(read_only),
             _ if read_only => vec![self.read_only_message()],
@@ -408,7 +408,7 @@ impl Error {
     /// line of its message, and the detail is the rest. The read-only form
     /// never advises `hallpass ledger adopt`.
     #[must_use]
-    pub fn summary(&self, read_only: bool) -> Summary {
+    pub(crate) fn summary(&self, read_only: bool) -> Summary {
         let mut detail = self.message_lines(read_only);
         let Some((headline, next)) = self.headline(read_only) else {
             let headline = if detail.is_empty() {
@@ -905,7 +905,7 @@ pub struct MissingLedger {
     pub totals: std::collections::BTreeMap<String, u64>,
     /// When the witness was written.
     pub updated: String,
-    /// True when the witness marks a rehearsal ([`crate::Witnessed::test_clock`])
+    /// True when the witness marks a rehearsal (its `test_clock`)
     /// and the command uses the real clock.
     pub rehearsal: bool,
 }

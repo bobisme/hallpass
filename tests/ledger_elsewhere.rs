@@ -225,7 +225,10 @@ fn a_second_pass_file_is_sent_to_the_live_ledger_and_never_adopted() {
     fs::rename(case.path("p.toml.new"), case.path("p.toml")).expect("revise by rename");
     let (rc, out) = case.spend("p.toml");
     assert_eq!(rc, 0, "{out}");
-    assert_eq!((&out["spent"], &out["total"]), (&4.into(), &200.into()));
+    assert_eq!(
+        (&out["charges"][0]["spent"], &out["charges"][0]["total"]),
+        (&4.into(), &200.into())
+    );
     assert_eq!(out["warnings"], Value::Array(Vec::new()), "{out}");
     let (_, status) = case.json(&["status", "--pass", "p.toml"]);
     assert_eq!(status["ledger"]["witness"], "matches");
@@ -344,7 +347,7 @@ fn a_pass_moved_without_its_ledger_is_told_to_move_the_ledger() {
     )
     .expect("move ledger");
     let (rc, out) = case.spend("archive/p.toml");
-    assert_eq!((rc, &out["spent"]), (0, &2.into()), "{out}");
+    assert_eq!((rc, &out["charges"][0]["spent"]), (0, &2.into()), "{out}");
 }
 
 #[test]

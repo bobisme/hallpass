@@ -23,7 +23,7 @@ use std::process::Command;
 use std::time::SystemTime;
 
 use hallpass::time::{Duration, OffsetDateTime, format_description::well_known::Rfc3339};
-use hallpass::{Error, RehearsalTotals, SpendRequest, StateDir};
+use hallpass::{Charge, Hallpass, NamedTarget, SpendRequest, StateDir};
 use serde_json::{Value, json};
 
 const TARGET: &str = "192.0.2.40:443/tcp";
@@ -383,8 +383,8 @@ fn moved_aside_the_rehearsal_is_adopted_with_nothing_carried() {
     let (code, spent) = env.spend("unit-1", None);
     assert_eq!(code, 0, "{spent}");
     assert_eq!(spent["result"], "allowed", "{spent}");
-    assert_eq!(spent["spent"], 1, "{spent}");
-    assert_eq!(spent["remaining"], 4, "{spent}");
+    assert_eq!(spent["charges"][0]["spent"], 1, "{spent}");
+    assert_eq!(spent["charges"][0]["remaining"], 4, "{spent}");
     let (code, doctor) = env.run(&["doctor", "--pass", "p.toml"], None);
     assert_eq!(code, 0, "{doctor}");
     assert_eq!(doctor["result"], "healthy", "{doctor}");
@@ -489,46 +489,37 @@ fn a_rehearsal_adopting_its_own_units_carries_them_as_before() {
 }
 
 #[test]
-fn the_library_refuses_by_default_and_drops_on_request() {
+fn library_rehearsal_spends_are_refused_by_default_and_dropped_on_request() {
     let env = Env::new();
-    let state = env.state();
-    let at = OffsetDateTime::now_utc();
-    let mut request = SpendRequest::new("requests", 1);
-    request.target = Some(TARGET.parse().expect("target"));
+    let request = SpendRequest::new(Charge::new("requests", 1))
+        .to(TARGET.parse::<NamedTarget>().expect("target"));
+    let pass = Hallpass::open(env.pass()).state_dir(env.state());
     hallpass::with_test_clock(|| {
         for _ in 0..2 {
-            let out = hallpass::spend_in(&env.pass(), &request, at, &state).expect("rehearse");
+            let out = pass.spend(&request).expect("rehearse");
             assert!(out.refusal.is_none(), "{:?}", out.refusal);
         }
     });
     env.move_aside();
-    assert!(state.witness_shows_rehearsal("live-pass"));
-    let refused = hallpass::adopt(&env.pass(), "moved aside", at, &state);
-    assert!(matches!(refused, Err(Error::Usage(_))), "{refused:?}");
+    assert_eq!(env.witness()["test_clock"], true);
+    let (code, refused) = env.preview(&[]);
+    assert_eq!(
+        (code, &refused["error"]["code"]),
+        (1, &json!("usage")),
+        "{refused}"
+    );
     assert!(!env.ledger().exists());
-    let drop = RehearsalTotals::Drop(env.dir.path().join(ASIDE));
-    let preview = hallpass::preview_adopt_rehearsal(&env.pass(), &state, false, drop.clone())
-        .expect("preview");
-    assert!(preview.carried.is_empty());
-    assert!(!preview.makes_references_inconclusive());
-    let adopted = hallpass::adopt_guarded_rehearsal(
-        &env.pass(),
-        "moved aside",
-        at,
-        &state,
-        Some(&preview.token),
-        false,
-        drop.clone(),
-    )
-    .expect("adopt");
-    assert!(adopted.adoption.carried.is_empty());
-    assert!(adopted.totals.is_empty());
-    assert_eq!(adopted.rehearsal, Some(drop));
-    assert!(!adopted.adoption.makes_references_inconclusive());
-    let loaded = hallpass::load(&env.pass()).expect("pass");
-    let view = hallpass::read_summary(&loaded, &state).expect("summary");
-    assert_eq!(view.unreconciled_adoption, None);
-    assert!(!state.witness_shows_rehearsal("live-pass"));
+    let (code, adopted) = env.adopt_reviewed("moved aside", &["--drop-rehearsal", ASIDE], None);
+    assert_eq!(code, 0, "{adopted}");
+    assert_eq!(adopted["carried"], json!({}), "{adopted}");
+    assert_eq!(adopted["rehearsal"]["carried"], false, "{adopted}");
+    let status = pass.status().expect("status");
+    assert_eq!(status.ledger.unreconciled_adoption, None);
+    assert!(
+        env.witness().get("test_clock").is_none(),
+        "{}",
+        env.witness()
+    );
 }
 
 /// The refusal message of a `--drop-rehearsal` preview with `file`, after

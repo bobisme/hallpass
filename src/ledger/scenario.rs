@@ -15,8 +15,8 @@ use super::{
     verified_snapshot,
 };
 use crate::{
-    Charge, DebitCharge, Error, LoadedPass, MAX_TARGETS, NamedTarget, SpendChargesOutcome,
-    SpendChargesRequest, StateDir, Tally,
+    DebitCharge, DebitRequest, Error, LoadedPass, MAX_TARGETS, NamedTarget, SpendOutcome, StateDir,
+    Tally, UnitCharge,
 };
 
 /// Maximum UTF-8 scenario size, including whitespace.
@@ -170,17 +170,17 @@ impl ValidatedStep {
         pass: &LoadedPass,
         tally: &Tally,
         latest: Option<(OffsetDateTime, u64)>,
-    ) -> SpendChargesOutcome {
+    ) -> SpendOutcome {
         let charges: Vec<_> = self
             .input
             .charges
             .iter()
-            .map(|c| Charge {
+            .map(|c| UnitCharge {
                 counter: &c.counter,
                 amount: c.amount,
             })
             .collect();
-        let mut request = SpendChargesRequest::new(&charges);
+        let mut request = DebitRequest::new(&charges);
         request.dry_run = true;
         request.policy.needed = Duration::seconds(i64::from(self.input.duration));
         if let Some((first, rest)) = self.targets.split_first() {

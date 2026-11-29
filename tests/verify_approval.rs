@@ -201,7 +201,7 @@ fn archive_retains_the_snapshot_sent_to_the_verifier_after_path_replacement() {
         .parse::<hallpass::Digest>()
         .expect("digest");
     assert_eq!(
-        hallpass::retrieve_pass(&archive, digest).expect("retrieve"),
+        hallpass::evidence::retrieve_pass(&archive, digest).expect("retrieve"),
         original.as_bytes()
     );
     assert_ne!(

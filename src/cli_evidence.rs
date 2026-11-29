@@ -2,7 +2,7 @@
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
-use hallpass::{StateDir, evidence};
+use crate::{StateDir, evidence};
 use serde_json::{Value, json};
 
 use super::cli_verify::{SignatureArgs, audit_advice};
@@ -19,7 +19,7 @@ fn output(cmd: &str, file: &Path, code: u8, mut value: Value, text: String) -> O
 }
 
 pub fn receipt(file: &Path, reference: &str) -> Output {
-    let report = match hallpass::load(file)
+    let report = match crate::load(file)
         .and_then(|p| evidence::lookup_receipt(&p, &StateDir::from_env(), reference))
     {
         Ok(report) => report,
@@ -100,7 +100,7 @@ fn receipt_row_text(row: &evidence::FoundReceipt) -> String {
 
 /// A retained target as `ADDR:PORT/PROTO`, with the request name and the
 /// pass label that matched, each quoted when present.
-fn recorded_target_text(target: &hallpass::RecordedTarget) -> String {
+fn recorded_target_text(target: &crate::RecordedTarget) -> String {
     let mut text = safe(&target.target).into_owned();
     if let Some(name) = &target.name {
         let _ = write!(text, " as {}", quoted(name));
@@ -112,11 +112,11 @@ fn recorded_target_text(target: &hallpass::RecordedTarget) -> String {
 /// Text shows times to the whole second, as `ledger` does; JSON keeps the
 /// exact recorded instant. A value that is not RFC 3339 is shown as recorded.
 fn text_time(recorded: &str) -> String {
-    hallpass::time::OffsetDateTime::parse(
+    crate::time::OffsetDateTime::parse(
         recorded,
-        &hallpass::time::format_description::well_known::Rfc3339,
+        &crate::time::format_description::well_known::Rfc3339,
     )
-    .map_or_else(|_| recorded.to_owned(), hallpass::stamp)
+    .map_or_else(|_| recorded.to_owned(), crate::stamp)
 }
 
 /// `pinned` when the auditor named the principals that may approve.
@@ -418,7 +418,7 @@ fn revisions_text(
     }
 }
 
-fn tip_text(tip: &hallpass::Checkpoint) -> String {
+fn tip_text(tip: &crate::Checkpoint) -> String {
     format!(
         "sequence {} hash {} (pass {})",
         tip.seq,
@@ -428,7 +428,7 @@ fn tip_text(tip: &hallpass::Checkpoint) -> String {
 }
 
 pub fn audit(file: &Path, directory: &Path, signatures: &SignatureArgs) -> Output {
-    let report = match hallpass::load(file).and_then(|p| {
+    let report = match crate::load(file).and_then(|p| {
         signatures.reverifying(|reverify| {
             evidence::audit_receipts_with(&p, &StateDir::from_env(), directory, reverify)
         })
@@ -469,7 +469,7 @@ pub fn audit(file: &Path, directory: &Path, signatures: &SignatureArgs) -> Outpu
 }
 
 pub fn backups(file: &Path, candidates: &[PathBuf], ancestry: bool) -> Output {
-    let report = match hallpass::load(file).and_then(|p| {
+    let report = match crate::load(file).and_then(|p| {
         evidence::compare_backups_with_ancestry(&p, &StateDir::from_env(), candidates, ancestry)
     }) {
         Ok(report) => report,
@@ -656,7 +656,7 @@ fn ancestry_text(
 }
 
 pub fn audit_charges(file: &Path, directory: &Path, signatures: &SignatureArgs) -> Output {
-    let report = match hallpass::load(file).and_then(|p| {
+    let report = match crate::load(file).and_then(|p| {
         signatures.reverifying(|reverify| {
             evidence::audit_charges_with(&p, &StateDir::from_env(), directory, reverify)
         })
@@ -702,7 +702,7 @@ pub fn audit_charges(file: &Path, directory: &Path, signatures: &SignatureArgs) 
 }
 
 pub fn reconcile(file: &Path, manifest: &Path) -> Output {
-    let report = match hallpass::load(file)
+    let report = match crate::load(file)
         .and_then(|p| evidence::reconcile(&p, &StateDir::from_env(), manifest))
     {
         Ok(report) => report,

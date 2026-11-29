@@ -24,9 +24,10 @@ use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::time::{Duration, SystemTime};
 
+use hallpass::evidence::archive_verified_signature;
 use hallpass::evidence::{self, AsOf, Recheck, Reverify, SignatureToCheck};
 use hallpass::time::{OffsetDateTime, macros::datetime};
-use hallpass::{Digest, Error, StateDir, archive_verified_signature};
+use hallpass::{Digest, Error, StateDir};
 use serde_json::{Value, json};
 
 /// When the first revision is first used.
@@ -703,8 +704,8 @@ impl Library {
         let mut digests = Vec::new();
         for (text, clock) in [(pass(), NOW), (widened(), LATER)] {
             env.write("p.toml", &text);
-            let digest =
-                hallpass::archive_pass(&env.path("p.toml"), &env.path("arch")).expect("archive");
+            let digest = hallpass::evidence::archive_pass(&env.path("p.toml"), &env.path("arch"))
+                .expect("archive");
             archive_verified_signature(
                 &env.path("arch"),
                 digest,

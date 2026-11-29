@@ -240,7 +240,7 @@ fn other_advanced_commands_print_readable_text() {
     assert_eq!(code, 0);
     // As `pass verify --archive` records it. Without --allowed-signers the
     // audits do not verify it again, and say so.
-    hallpass::archive_verified_signature(
+    hallpass::evidence::archive_verified_signature(
         &archive,
         archived["digest"]
             .as_str()

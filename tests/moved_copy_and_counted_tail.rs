@@ -175,5 +175,5 @@ fn a_damaged_counted_last_line_names_the_last_resort() {
     assert_eq!(rc, 0, "{v}");
     let (rc, v) = run(&d, &state, &["spend", "--pass", "p.toml", "calls"]);
     assert_eq!(rc, 0, "{v}");
-    assert_eq!(v["spent"], 4, "{v}");
+    assert_eq!(v["charges"][0]["spent"], 4, "{v}");
 }

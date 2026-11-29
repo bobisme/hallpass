@@ -23,7 +23,7 @@ pub const MAX_CALLER_REF: usize = 128;
 
 /// A requested charge from one named counter.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Charge<'a> {
+pub struct UnitCharge<'a> {
     /// A counter name.
     pub counter: &'a str,
     /// A strictly positive amount.
@@ -379,7 +379,7 @@ pub(super) fn parse_debit_batch(
 use std::path::Path;
 
 use super::{
-    SpendRequest, append, check_clock, decide_ceiling, decide_spend_targets,
+    SpendPolicy, append, check_clock, decide_ceiling, decide_spend_targets,
     lock_for_writing_notifying, prepare_witness,
     reference::{ReferenceEvidence, ReferenceMatches},
     rfc3339, validate_spend_policy, visit_preview_snapshot, warn_clock_rollback,
@@ -394,11 +394,11 @@ use crate::{
 /// An atomic debit and the policy inputs shared by all its charges.
 #[derive(Clone, Debug)]
 #[non_exhaustive]
-pub struct SpendChargesRequest<'a> {
+pub struct DebitRequest<'a> {
     /// All charges for this unit.
-    pub charges: &'a [Charge<'a>],
+    pub charges: &'a [UnitCharge<'a>],
     /// Common spend policy. Its scalar counter and amount are ignored.
-    pub policy: SpendRequest<'a>,
+    pub policy: SpendPolicy<'a>,
     /// Optional caller/run correlation reference retained on disk.
     pub caller_ref: Option<&'a str>,
     /// Refuse a reference already in this pass's verified history or whose absence is inconclusive.
@@ -409,17 +409,17 @@ pub struct SpendChargesRequest<'a> {
     pub dry_run: bool,
 }
 
-impl<'a> SpendChargesRequest<'a> {
+impl<'a> DebitRequest<'a> {
     /// Construct a debit, with no provenance collection by default.
     #[must_use]
-    pub const fn new(charges: &'a [Charge<'a>]) -> Self {
+    pub const fn new(charges: &'a [UnitCharge<'a>]) -> Self {
         let (counter, amount) = match charges.first() {
             Some(charge) => (charge.counter, charge.amount),
             None => ("", 0),
         };
         Self {
             charges,
-            policy: SpendRequest::new(counter, amount),
+            policy: SpendPolicy::new(counter, amount),
             caller_ref: None,
             require_new_ref: false,
             record_targets: false,
@@ -455,10 +455,7 @@ impl<'a> SpendChargesRequest<'a> {
     }
 }
 
-pub(super) fn validate_unit(
-    charges: &[Charge<'_>],
-    policy: &SpendRequest<'_>,
-) -> Result<(), Error> {
+pub fn validate_unit(charges: &[UnitCharge<'_>], policy: &SpendPolicy<'_>) -> Result<(), Error> {
     check_charges(charges.len(), charges.iter().map(|c| (c.counter, c.amount))).map_err(
         |message| {
             let problem = charges
@@ -494,7 +491,7 @@ pub struct ChargeOutcome {
 /// The decision about all requested charges, with one shared sequence on success.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
-pub struct SpendChargesOutcome {
+pub struct SpendOutcome {
     /// A policy refusal, if any.
     pub refusal: Option<Refusal>,
     /// Balances in request order.
@@ -522,19 +519,19 @@ pub struct SpendChargesOutcome {
 /// Several referenced one-unit debits decided and committed as one ledger record.
 #[derive(Clone, Debug)]
 #[non_exhaustive]
-pub struct SpendChargesBatchRequest<'a> {
+pub struct DebitBatchRequest<'a> {
     /// Unit requests, in the order their distinct sequences are assigned.
-    pub units: &'a [SpendChargesRequest<'a>],
+    pub units: &'a [DebitRequest<'a>],
     /// Maximum total wait for the witness and ledger locks.
     pub lock_timeout: Option<std::time::Duration>,
     /// Called once when a lock has been busy for about two seconds.
     pub on_lock_wait: Option<fn(&crate::files::LockWait)>,
 }
 
-impl<'a> SpendChargesBatchRequest<'a> {
+impl<'a> DebitBatchRequest<'a> {
     /// Construct one atomic batch.
     #[must_use]
-    pub const fn new(units: &'a [SpendChargesRequest<'a>]) -> Self {
+    pub const fn new(units: &'a [DebitRequest<'a>]) -> Self {
         Self {
             units,
             lock_timeout: None,
@@ -556,11 +553,6 @@ impl<'a> SpendChargesBatchRequest<'a> {
             let number = index + 1;
             if unit.dry_run {
                 return Err(usage(&format!("unit {number} is a dry run")));
-            }
-            if unit.policy.lock_timeout.is_some() || unit.policy.on_lock_wait.is_some() {
-                return Err(usage(&format!(
-                    "unit {number} sets a per-unit lock wait; set the batch lock_timeout or on_lock_wait instead"
-                )));
             }
             if unit.charges.len() != 1 || unit.charges[0].amount != 1 {
                 return Err(usage(&format!(
@@ -607,7 +599,7 @@ impl<'a> SpendChargesBatchRequest<'a> {
 /// Sequence and receipt evidence for one committed unit of a batch.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
-pub struct SpendChargesBatchUnitOutcome {
+pub struct BatchUnitOutcome {
     /// The caller reference retained in the receipt.
     pub caller_ref: String,
     /// This unit's distinct logical ledger sequence.
@@ -621,7 +613,7 @@ pub struct SpendChargesBatchUnitOutcome {
 /// The all-or-none result of an atomic referenced-unit batch.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
-pub struct SpendChargesBatchOutcome {
+pub struct SpendBatchOutcome {
     /// The first refusal in unit order. A refusal records no unit.
     pub refusal: Option<Refusal>,
     /// One-based index of the refused unit.
@@ -637,7 +629,7 @@ pub struct SpendChargesBatchOutcome {
     /// The budget available after this decision.
     pub remaining: Option<u64>,
     /// One entry per committed unit, empty on refusal.
-    pub units: Vec<SpendChargesBatchUnitOutcome>,
+    pub units: Vec<BatchUnitOutcome>,
     /// The digest used for the decision.
     pub digest: Digest,
     /// The clock used for the decision under the locks.
@@ -646,32 +638,6 @@ pub struct SpendChargesBatchOutcome {
     pub pass_id: String,
     /// Ledger or witness warnings.
     pub warnings: Vec<String>,
-}
-
-/// Decide an atomic debit using the process's state directory.
-///
-/// # Errors
-///
-/// See [`spend_charges_in`].
-pub fn spend_charges(
-    pass_path: &Path,
-    request: &SpendChargesRequest<'_>,
-    now: OffsetDateTime,
-) -> Result<SpendChargesOutcome, Error> {
-    spend_charges_in(pass_path, request, now, &StateDir::from_env())
-}
-
-/// Atomically decide and commit several distinct referenced one-unit debits.
-///
-/// # Errors
-///
-/// See [`spend_charges_batch_in`].
-pub fn spend_charges_batch(
-    pass_path: &Path,
-    request: &SpendChargesBatchRequest<'_>,
-    now: OffsetDateTime,
-) -> Result<SpendChargesBatchOutcome, Error> {
-    spend_charges_batch_in(pass_path, request, now, &StateDir::from_env())
 }
 
 /// Atomically decide and commit several distinct referenced one-unit debits.
@@ -692,12 +658,13 @@ pub fn spend_charges_batch(
 /// Invalid requests, unverifiable state and I/O errors stop the caller. On an
 /// append error the final line may be complete or partial; do not send, and
 /// reconcile the references against the verified ledger before retrying.
+#[cfg(test)]
 pub fn spend_charges_batch_in(
     pass_path: &Path,
-    request: &SpendChargesBatchRequest<'_>,
+    request: &DebitBatchRequest<'_>,
     now: OffsetDateTime,
     state: &StateDir,
-) -> Result<SpendChargesBatchOutcome, Error> {
+) -> Result<SpendBatchOutcome, Error> {
     check_clock(now)?;
     spend_charges_batch_with_clock_in(pass_path, request, state, || now)
 }
@@ -709,26 +676,26 @@ pub fn spend_charges_batch_in(
 /// See [`spend_charges_batch_in`].
 pub fn spend_charges_batch_with_clock_in(
     pass_path: &Path,
-    request: &SpendChargesBatchRequest<'_>,
+    request: &DebitBatchRequest<'_>,
     state: &StateDir,
     clock: impl FnOnce() -> OffsetDateTime,
-) -> Result<SpendChargesBatchOutcome, Error> {
+) -> Result<SpendBatchOutcome, Error> {
     spend_batch_using(pass_path, request, state, clock, StateDir::publish)
 }
 
 #[allow(clippy::too_many_lines)]
 fn spend_batch_using(
     pass_path: &Path,
-    request: &SpendChargesBatchRequest<'_>,
+    request: &DebitBatchRequest<'_>,
     state: &StateDir,
     clock: impl FnOnce() -> OffsetDateTime,
     write_witness: impl FnOnce(&StateDir, &str, &PreparedWitness) -> Result<(), Error>,
-) -> Result<SpendChargesBatchOutcome, Error> {
+) -> Result<SpendBatchOutcome, Error> {
     let counter = request.validate()?;
     let mut matches: Vec<_> = request
         .units
         .iter()
-        .map(SpendChargesRequest::reference_matches)
+        .map(DebitRequest::reference_matches)
         .collect();
     let mut locked = lock_for_writing_notifying(
         pass_path,
@@ -758,21 +725,20 @@ fn spend_batch_using(
         .expect("a validated ledger total plus 1024 units fits in u64");
     let digest = locked.loaded.digest;
     let pass_id = locked.loaded.pass.id.clone();
-    let common =
-        |refusal, refused_unit, reference_evidence, spent, units| SpendChargesBatchOutcome {
-            refusal,
-            refused_unit,
-            reference_evidence,
-            counter: counter.to_owned(),
-            total,
-            spent,
-            remaining: total.map(|limit| limit.saturating_sub(spent)),
-            units,
-            digest,
-            now,
-            pass_id: pass_id.clone(),
-            warnings: warnings.clone(),
-        };
+    let common = |refusal, refused_unit, reference_evidence, spent, units| SpendBatchOutcome {
+        refusal,
+        refused_unit,
+        reference_evidence,
+        counter: counter.to_owned(),
+        total,
+        spent,
+        remaining: total.map(|limit| limit.saturating_sub(spent)),
+        units,
+        digest,
+        now,
+        pass_id: pass_id.clone(),
+        warnings: warnings.clone(),
+    };
     let witnessed = locked.witness.is_some();
     let mut projected = locked.parsed.tally.clone();
     let mut decided = Vec::with_capacity(request.units.len());
@@ -869,17 +835,15 @@ fn spend_batch_using(
         .iter()
         .zip(decided)
         .enumerate()
-        .map(
-            |(index, (request, (labels, receipt)))| SpendChargesBatchUnitOutcome {
-                caller_ref: request
-                    .caller_ref
-                    .expect("a validated batch unit has a caller reference")
-                    .to_owned(),
-                seq: start + index as u64,
-                labels,
-                receipt,
-            },
-        )
+        .map(|(index, (request, (labels, receipt)))| BatchUnitOutcome {
+            caller_ref: request
+                .caller_ref
+                .expect("a validated batch unit has a caller reference")
+                .to_owned(),
+            seq: start + index as u64,
+            labels,
+            receipt,
+        })
         .collect();
     Ok(common(None, None, None, projected.spent(counter), units))
 }
@@ -899,12 +863,13 @@ fn spend_batch_using(
 /// [`Error::WitnessNotUpdated`] the debit is already synced. After an append
 /// I/O error, the ledger may contain the debit or a partial line. Reconcile
 /// the sequence and charges with the verified ledger before retrying.
+#[cfg(test)]
 pub fn spend_charges_in(
     pass_path: &Path,
-    request: &SpendChargesRequest<'_>,
+    request: &DebitRequest<'_>,
     now: OffsetDateTime,
     state: &StateDir,
-) -> Result<SpendChargesOutcome, Error> {
+) -> Result<SpendOutcome, Error> {
     check_clock(now)?;
     spend_charges_with_clock_in(pass_path, request, state, || now)
 }
@@ -917,20 +882,20 @@ pub fn spend_charges_in(
 /// See [`spend_charges_in`].
 pub fn spend_charges_with_clock_in(
     pass_path: &Path,
-    request: &SpendChargesRequest<'_>,
+    request: &DebitRequest<'_>,
     state: &StateDir,
     clock: impl FnOnce() -> OffsetDateTime,
-) -> Result<SpendChargesOutcome, Error> {
+) -> Result<SpendOutcome, Error> {
     spend_using(pass_path, request, state, clock, StateDir::publish)
 }
 
 fn spend_using(
     pass_path: &Path,
-    request: &SpendChargesRequest<'_>,
+    request: &DebitRequest<'_>,
     state: &StateDir,
     clock: impl FnOnce() -> OffsetDateTime,
     write_witness: impl FnOnce(&StateDir, &str, &PreparedWitness) -> Result<(), Error>,
-) -> Result<SpendChargesOutcome, Error> {
+) -> Result<SpendOutcome, Error> {
     request.validate()?;
     if request.dry_run {
         return preview(pass_path, request, state, clock);
@@ -1021,8 +986,8 @@ fn spend_using(
 
 pub(super) fn decide_debit_policy(
     loaded: &LoadedPass,
-    policy: &SpendRequest<'_>,
-    charges: &[Charge<'_>],
+    policy: &SpendPolicy<'_>,
+    charges: &[UnitCharge<'_>],
     now: OffsetDateTime,
 ) -> Result<Vec<String>, TargetRefusal> {
     let labels = decide_spend_targets(loaded, policy, now)?;
@@ -1042,12 +1007,12 @@ pub(super) fn decide_debit_policy(
 pub(super) fn decide_debit(
     loaded: &LoadedPass,
     tally: &Tally,
-    request: &SpendChargesRequest<'_>,
+    request: &DebitRequest<'_>,
     now: OffsetDateTime,
     mut warnings: Vec<String>,
     latest: Option<(OffsetDateTime, u64)>,
     reference: Option<(Refusal, ReferenceEvidence)>,
-) -> SpendChargesOutcome {
+) -> SpendOutcome {
     warn_clock_rollback(now, latest, &mut warnings);
     warn_left_counters(&loaded.pass, tally, &mut warnings);
     let mut charges: Vec<_> = request
@@ -1096,7 +1061,7 @@ pub(super) fn decide_debit(
             charge.projected_spent = charge.spent.checked_add(charge.amount);
         }
     }
-    SpendChargesOutcome {
+    SpendOutcome {
         refusal,
         charges,
         seq: None,
@@ -1111,7 +1076,7 @@ pub(super) fn decide_debit(
     }
 }
 
-fn make_receipt(request: &SpendChargesRequest<'_>, labels: &[String]) -> Option<DebitReceipt> {
+fn make_receipt(request: &DebitRequest<'_>, labels: &[String]) -> Option<DebitReceipt> {
     if request.caller_ref.is_none() && !request.record_targets {
         return None;
     }
@@ -1137,10 +1102,10 @@ fn make_receipt(request: &SpendChargesRequest<'_>, labels: &[String]) -> Option<
 
 fn preview(
     pass_path: &Path,
-    request: &SpendChargesRequest<'_>,
+    request: &DebitRequest<'_>,
     state: &StateDir,
     clock: impl FnOnce() -> OffsetDateTime,
-) -> Result<SpendChargesOutcome, Error> {
+) -> Result<SpendOutcome, Error> {
     let mut matches = request.reference_matches();
     let (loaded, mut view) = crate::files::with_requested_wait(
         request.policy.lock_timeout,
@@ -1207,11 +1172,11 @@ mod tests {
     #[test]
     fn clock_is_sampled_after_preparatory_witness() {
         let (_dir, path, state) = setup();
-        let charges = [Charge {
+        let charges = [UnitCharge {
             counter: "calls",
             amount: 1,
         }];
-        let req = SpendChargesRequest::new(&charges);
+        let req = DebitRequest::new(&charges);
         let result = spend_charges_with_clock_in(&path, &req, &state, || {
             assert!(state.witness_path("acme-2026-11").expect("path").exists());
             datetime!(2026-11-20 17:00 UTC)
@@ -1319,13 +1284,13 @@ mod tests {
         assert!(parse(&format!("{HEADER}\n{legacy}\n{debit}")).is_err());
     }
 
-    const fn costs(bytes: u64) -> [Charge<'static>; 2] {
+    const fn costs(bytes: u64) -> [UnitCharge<'static>; 2] {
         [
-            Charge {
+            UnitCharge {
                 counter: "requests",
                 amount: 1,
             },
-            Charge {
+            UnitCharge {
                 counter: "bytes",
                 amount: bytes,
             },
@@ -1335,8 +1300,8 @@ mod tests {
     #[test]
     fn refusal_then_success_and_adoption() {
         let (_dir, path, state) = setup();
-        let refusal = spend_charges_in(&path, &SpendChargesRequest::new(&costs(101)), NOW, &state)
-            .expect("refusal");
+        let refusal =
+            spend_charges_in(&path, &DebitRequest::new(&costs(101)), NOW, &state).expect("refusal");
         assert_eq!(
             refusal.refusal.expect("refused").code,
             RefusalCode::CeilingReached
@@ -1345,7 +1310,7 @@ mod tests {
         let ledger = crate::ledger_path(&path);
         let older = fs::read(&ledger).expect("header");
         let charges = costs(100);
-        let mut request = SpendChargesRequest::new(&charges);
+        let mut request = DebitRequest::new(&charges);
         request.caller_ref = Some("run \"unit\" \\ 01");
         request.record_targets = true;
         request.policy.target = Some("192.0.2.10:5060/udp".parse().expect("target"));
@@ -1390,7 +1355,7 @@ mod tests {
     fn synced_debit_is_visible_after_witness_failure() {
         let (_dir, path, state) = setup();
         let charges = costs(100);
-        let request = SpendChargesRequest::new(&charges);
+        let request = DebitRequest::new(&charges);
         let failure = spend_using(
             &path,
             &request,
@@ -1422,13 +1387,13 @@ mod tests {
     }
 
     fn batch_units<'a>(
-        charges: &'a [Charge<'a>],
+        charges: &'a [UnitCharge<'a>],
         references: &'a [&'a str],
-    ) -> Vec<SpendChargesRequest<'a>> {
+    ) -> Vec<DebitRequest<'a>> {
         references
             .iter()
             .map(|reference| {
-                let mut unit = SpendChargesRequest::new(charges);
+                let mut unit = DebitRequest::new(charges);
                 unit.caller_ref = Some(reference);
                 unit.require_new_ref = true;
                 unit
@@ -1443,22 +1408,18 @@ mod tests {
             .expect("pass")
             .replace("requests = 1", "requests = 3");
         fs::write(&path, pass).expect("pass");
-        let charges = [Charge {
+        let charges = [UnitCharge {
             counter: "requests",
             amount: 1,
         }];
         let first = batch_units(&charges, &["arrival/1"]);
-        spend_charges_batch_in(&path, &SpendChargesBatchRequest::new(&first), NOW, &state)
+        spend_charges_batch_in(&path, &DebitBatchRequest::new(&first), NOW, &state)
             .expect("first batch");
         let before = fs::read(ledger_path(&path)).expect("ledger");
         let elsewhere = StateDir::new(dir.path().join("other-state"));
         let units = batch_units(&charges, &["arrival/2"]);
-        let result = spend_charges_batch_in(
-            &path,
-            &SpendChargesBatchRequest::new(&units),
-            NOW,
-            &elsewhere,
-        );
+        let result =
+            spend_charges_batch_in(&path, &DebitBatchRequest::new(&units), NOW, &elsewhere);
         assert!(
             matches!(result, Err(Error::LedgerUnwitnessed { seq: 1, .. })),
             "{result:?}"
@@ -1473,7 +1434,7 @@ mod tests {
             .expect("pass")
             .replace("requests = 1", "requests = 3");
         fs::write(&path, pass).expect("pass");
-        let charges = [Charge {
+        let charges = [UnitCharge {
             counter: "requests",
             amount: 1,
         }];
@@ -1482,9 +1443,8 @@ mod tests {
         units[1].policy.target = Some("192.0.2.10:5060/udp".parse().expect("target"));
         units[1].record_targets = true;
 
-        let outcome =
-            spend_charges_batch_in(&path, &SpendChargesBatchRequest::new(&units), NOW, &state)
-                .expect("batch decision");
+        let outcome = spend_charges_batch_in(&path, &DebitBatchRequest::new(&units), NOW, &state)
+            .expect("batch decision");
         assert!(outcome.refusal.is_none());
         assert_eq!(outcome.spent, 3);
         assert_eq!(outcome.remaining, Some(0));
@@ -1532,26 +1492,25 @@ mod tests {
             .replace("requests = 1", "requests = 4");
         fs::write(&path, pass).expect("pass");
         assert_eq!(
-            spend_in(&path, &SpendRequest::new("requests", 1), NOW, &state)
+            spend_in(&path, &SpendPolicy::new("requests", 1), NOW, &state)
                 .expect("first scalar")
                 .seq,
             Some(1)
         );
-        let charges = [Charge {
+        let charges = [UnitCharge {
             counter: "requests",
             amount: 1,
         }];
         let references = ["race/1", "race/2"];
         let units = batch_units(&charges, &references);
-        let batch =
-            spend_charges_batch_in(&path, &SpendChargesBatchRequest::new(&units), NOW, &state)
-                .expect("batch");
+        let batch = spend_charges_batch_in(&path, &DebitBatchRequest::new(&units), NOW, &state)
+            .expect("batch");
         assert_eq!(
             batch.units.iter().map(|unit| unit.seq).collect::<Vec<_>>(),
             [2, 3]
         );
         assert_eq!(
-            spend_in(&path, &SpendRequest::new("requests", 1), NOW, &state)
+            spend_in(&path, &SpendPolicy::new("requests", 1), NOW, &state)
                 .expect("following scalar")
                 .seq,
             Some(4)
@@ -1582,15 +1541,14 @@ mod tests {
             .expect("pass")
             .replace("requests = 1", "requests = 2");
         fs::write(&path, pass).expect("pass");
-        let charges = [Charge {
+        let charges = [UnitCharge {
             counter: "requests",
             amount: 1,
         }];
         let references = ["race/1", "race/2", "race/3"];
         let units = batch_units(&charges, &references);
-        let ceiling =
-            spend_charges_batch_in(&path, &SpendChargesBatchRequest::new(&units), NOW, &state)
-                .expect("ceiling decision");
+        let ceiling = spend_charges_batch_in(&path, &DebitBatchRequest::new(&units), NOW, &state)
+            .expect("ceiling decision");
         assert_eq!(ceiling.refused_unit, Some(3));
         let refusal = ceiling.refusal.as_ref().expect("refusal");
         assert_eq!(refusal.code, RefusalCode::CeilingReached);
@@ -1615,9 +1573,8 @@ mod tests {
         let mut units = batch_units(&charges, &references);
         units[1].policy.target = Some("192.0.2.99:5060/udp".parse().expect("target"));
         units[1].record_targets = true;
-        let policy =
-            spend_charges_batch_in(&path, &SpendChargesBatchRequest::new(&units), NOW, &state)
-                .expect("policy decision");
+        let policy = spend_charges_batch_in(&path, &DebitBatchRequest::new(&units), NOW, &state)
+            .expect("policy decision");
         assert_eq!(policy.refused_unit, Some(2));
         assert!(policy.refusal.is_some());
         assert_eq!(policy.spent, 0);
@@ -1639,23 +1596,22 @@ mod tests {
             .replace("requests = 1", "requests = 3");
         fs::write(&path, pass).expect("pass");
         assert_eq!(
-            spend_in(&path, &SpendRequest::new("requests", 2), NOW, &state)
+            spend_in(&path, &SpendPolicy::new("requests", 2), NOW, &state)
                 .expect("existing spend")
                 .seq,
             Some(1)
         );
         let ledger = ledger_path(&path);
         let before = fs::read(&ledger).expect("ledger before batch");
-        let charges = [Charge {
+        let charges = [UnitCharge {
             counter: "requests",
             amount: 1,
         }];
         let references = ["race/1", "race/2", "race/3"];
         let units = batch_units(&charges, &references);
 
-        let outcome =
-            spend_charges_batch_in(&path, &SpendChargesBatchRequest::new(&units), NOW, &state)
-                .expect("ceiling decision");
+        let outcome = spend_charges_batch_in(&path, &DebitBatchRequest::new(&units), NOW, &state)
+            .expect("ceiling decision");
         assert_eq!(outcome.refused_unit, Some(2));
         assert_eq!(outcome.spent, 2);
         assert_eq!(outcome.remaining, Some(1));
@@ -1679,11 +1635,11 @@ mod tests {
             .expect("pass")
             .replace("requests = 1", "requests = 4");
         fs::write(&path, pass).expect("pass");
-        let charges = [Charge {
+        let charges = [UnitCharge {
             counter: "requests",
             amount: 1,
         }];
-        let mut existing = SpendChargesRequest::new(&charges);
+        let mut existing = DebitRequest::new(&charges);
         existing.caller_ref = Some("race/2");
         assert_eq!(
             spend_charges_in(&path, &existing, NOW, &state)
@@ -1693,9 +1649,8 @@ mod tests {
         );
         let references = ["race/1", "race/2", "race/3"];
         let units = batch_units(&charges, &references);
-        let duplicate =
-            spend_charges_batch_in(&path, &SpendChargesBatchRequest::new(&units), NOW, &state)
-                .expect("duplicate decision");
+        let duplicate = spend_charges_batch_in(&path, &DebitBatchRequest::new(&units), NOW, &state)
+            .expect("duplicate decision");
         assert_eq!(duplicate.refused_unit, Some(2));
         assert_eq!(
             duplicate.refusal.expect("refusal").code,
@@ -1718,7 +1673,7 @@ mod tests {
     #[test]
     fn batch_validates_new_distinct_one_unit_references_before_creating_a_ledger() {
         let (_dir, path, state) = setup();
-        let charges = [Charge {
+        let charges = [UnitCharge {
             counter: "requests",
             amount: 1,
         }];
@@ -1727,7 +1682,7 @@ mod tests {
         assert!(matches!(
             spend_charges_batch_in(
                 &path,
-                &SpendChargesBatchRequest::new(&units),
+                &DebitBatchRequest::new(&units),
                 NOW,
                 &state
             ),
@@ -1741,7 +1696,7 @@ mod tests {
         assert!(matches!(
             spend_charges_batch_in(
                 &path,
-                &SpendChargesBatchRequest::new(&units),
+                &DebitBatchRequest::new(&units),
                 NOW,
                 &state
             ),
@@ -1757,13 +1712,13 @@ mod tests {
             .expect("pass")
             .replace("requests = 1", "requests = 3");
         fs::write(&path, pass).expect("pass");
-        let charges = [Charge {
+        let charges = [UnitCharge {
             counter: "requests",
             amount: 1,
         }];
         let references = ["race/1", "race/2", "race/3"];
         let units = batch_units(&charges, &references);
-        let request = SpendChargesBatchRequest::new(&units);
+        let request = DebitBatchRequest::new(&units);
         let failure = spend_batch_using(
             &path,
             &request,
@@ -1818,7 +1773,7 @@ mod tests {
     fn guarded_retry_verifies_past_a_match_after_a_witness_failure() {
         let (_dir, path, state) = setup();
         let charges = costs(100);
-        let mut request = SpendChargesRequest::new(&charges);
+        let mut request = DebitRequest::new(&charges);
         request.require_new_ref = true;
         assert!(matches!(
             spend_charges_in(&path, &request, NOW, &state),
@@ -1875,11 +1830,11 @@ mod tests {
         let source =
             crate::pass::tests::GOOD.replace("calls = 6", &format!("calls = {}", count + 1));
         fs::write(&path, source).expect("pass");
-        let charges = [Charge {
+        let charges = [UnitCharge {
             counter: "calls",
             amount: 1,
         }];
-        let mut request = SpendChargesRequest::new(&charges);
+        let mut request = DebitRequest::new(&charges);
         request.caller_ref = Some("correlation-only");
         for seq in 1..=count as u64 {
             assert_eq!(
@@ -1916,7 +1871,7 @@ mod tests {
                 scope.spawn(move || {
                     let charges = costs(bytes);
                     start.wait();
-                    spend_charges_in(path, &SpendChargesRequest::new(&charges), NOW, state)
+                    spend_charges_in(path, &DebitRequest::new(&charges), NOW, state)
                         .expect("decision")
                 })
             });
@@ -1970,15 +1925,15 @@ mod tests {
             let mut initial = [0; 4];
             for (idx, n) in starting.into_iter().enumerate() {
                 if n != 0 {
-                    spend_in(&path, &SpendRequest::new(names[idx], n), NOW, &state).expect("starting");
+                    spend_in(&path, &SpendPolicy::new(names[idx], n), NOW, &state).expect("starting");
                     initial[idx] = n;
                 }
             }
-            let charges: Vec<_> = amounts.iter().enumerate().map(|(idx, &amount)| Charge {
+            let charges: Vec<_> = amounts.iter().enumerate().map(|(idx, &amount)| UnitCharge {
                 counter: names[idx], amount,
             }).collect();
             let fits = amounts.iter().enumerate().all(|(idx, amount)| initial[idx] + amount <= 12);
-            let result = spend_charges_in(&path, &SpendChargesRequest::new(&charges), NOW, &state).expect("decision");
+            let result = spend_charges_in(&path, &DebitRequest::new(&charges), NOW, &state).expect("decision");
             prop_assert_eq!(result.seq.is_some(), fits);
             let view = read_ledger(&load(&path).expect("pass"), &state).expect("view");
             for (idx, name) in names.into_iter().enumerate() {

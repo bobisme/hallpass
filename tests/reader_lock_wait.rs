@@ -1,7 +1,7 @@
 //! Every command that takes the ledger lock bounds its wait with
 //! `--lock-timeout-ms`, says on stderr when it has waited a while, and fails
-//! with `lock-timeout` at the limit (bn-3d2). The library's reads are bounded
-//! by `with_lock_wait`, and a preview by its request's `lock_timeout`.
+//! with `lock-timeout` at the limit (bn-3d2). The library's calls are bounded
+//! by `with_lock_wait`, or by the handle's own `Hallpass::lock_timeout`.
 
 use std::fs::{self, File};
 use std::os::unix::fs::PermissionsExt;
@@ -10,7 +10,10 @@ use std::process::{Command, Output, Stdio};
 use std::sync::Mutex;
 use std::time::{Duration, Instant, SystemTime};
 
-use hallpass::{Error, LockWait, SpendRequest, StateDir, with_lock_wait};
+use hallpass::{
+    Charge, Error, Hallpass, LockWait, NamedTarget, PermitRequest, SpendRequest, StateDir,
+    with_lock_wait,
+};
 use serde_json::Value;
 
 const BIN: &str = env!("CARGO_BIN_EXE_hallpass");
@@ -471,56 +474,36 @@ fn note(wait: &LockWait) {
 #[test]
 fn the_library_bounds_reads_and_previews() {
     let case = Case::new();
-    let state = case.state();
-    let pass = case.path("p.toml");
-    let loaded = hallpass::load(&pass).expect("pass");
     let now = hallpass::time::macros::datetime!(2026-11-20 09:00 UTC);
+    let pass = Hallpass::open(case.path("p.toml"))
+        .state_dir(case.state())
+        .at(now);
     let held = case.hold();
-    let short = Some(Duration::from_millis(100));
+    let short = Duration::from_millis(100);
     let timed_out = |result: Result<(), Error>| {
         assert!(
             matches!(&result, Err(Error::LockTimeout { path }) if *path == case.ledger()),
             "{result:?}"
         );
     };
-    timed_out(with_lock_wait(short, None, || {
-        hallpass::read_summary(&loaded, &state).map(drop)
+    timed_out(with_lock_wait(Some(short), None, || {
+        pass.status().map(drop)
     }));
-    timed_out(with_lock_wait(short, None, || {
-        hallpass::read_ledger(&loaded, &state).map(drop)
+    timed_out(with_lock_wait(Some(short), None, || {
+        pass.ledger().map(drop)
     }));
-    timed_out(with_lock_wait(Some(Duration::ZERO), None, || {
-        hallpass::tally(&loaded).map(drop)
+    timed_out(with_lock_wait(Some(short), None, || {
+        let target: NamedTarget = TARGET.parse().expect("target");
+        pass.permits(&PermitRequest::new(target)).map(drop)
     }));
-    timed_out(with_lock_wait(short, None, || {
-        let targets = [TARGET.parse().expect("target")];
-        hallpass::permits_in(
-            &pass,
-            &targets,
-            None,
-            now,
-            hallpass::time::Duration::ZERO,
-            &state,
-        )
-        .map(drop)
-    }));
-    timed_out(with_lock_wait(short, None, || {
-        hallpass::export_checkpoint_observed(&loaded, &state).map(drop)
-    }));
-    // A preview's own request carries the limit, as a spend's does; it was a
-    // usage error before.
-    let mut request = SpendRequest::new("calls", 1);
-    request.lock_timeout = short;
-    timed_out(hallpass::preview_spend_in(&pass, &request, now, &state).map(drop));
-    let charges = [hallpass::Charge {
-        counter: "calls",
-        amount: 1,
-    }];
-    timed_out(hallpass::capacity::capacity_in(&pass, &charges, &request, now, &state).map(drop));
-    let mut debit = hallpass::SpendChargesRequest::new(&charges);
-    debit.dry_run = true;
-    debit.policy.lock_timeout = short;
-    timed_out(hallpass::spend_charges_in(&pass, &debit, now, &state).map(drop));
+    // The handle carries its own limit for every call.
+    let bounded = pass.clone().lock_timeout(short);
+    timed_out(bounded.ledger().map(drop));
+    let request = SpendRequest::new(Charge::new("calls", 1));
+    timed_out(bounded.spend(&request.clone().dry_run()).map(drop));
+    timed_out(bounded.capacity(&request).map(drop));
+    let debit = request.caller_ref("unit-1").dry_run();
+    timed_out(bounded.spend(&debit).map(drop));
 
     // The notice names the ledger, says the lock is shared, and finds the
     // holder.
@@ -528,7 +511,7 @@ fn the_library_bounds_reads_and_previews() {
     timed_out(with_lock_wait(
         Some(Duration::from_millis(2200)),
         Some(note),
-        || hallpass::read_summary(&loaded, &state).map(drop),
+        || pass.status().map(drop),
     ));
     assert!(started.elapsed() >= Duration::from_millis(2200));
     let notices = std::mem::take(&mut *NOTICES.lock().expect("notices"));
@@ -541,10 +524,7 @@ fn the_library_bounds_reads_and_previews() {
 
     // The scope ends with the call: without the lock, the same read works.
     drop(held);
-    with_lock_wait(Some(Duration::ZERO), None, || {
-        hallpass::read_summary(&loaded, &state)
-    })
-    .expect("read without a holder");
+    with_lock_wait(Some(Duration::ZERO), None, || pass.status()).expect("read without a holder");
 }
 
 #[test]

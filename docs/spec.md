@@ -286,11 +286,11 @@ unit once while adding each charge to its counter.
 #### Several referenced units in one atomic batch
 
 The Rust library can reserve a compound call with
-`spend_charges_batch*`. A `SpendChargesBatchRequest` holds 1 to 1024
-`SpendChargesRequest` units. Every unit has exactly one charge of amount 1,
+`Hallpass::spend_batch`, which takes 1 to 1024
+`SpendRequest` units. Every unit has exactly one charge of amount 1,
 all units charge the same counter, each supplies a distinct caller reference
 with `require_new_ref = true`, and each has either no target or one checked
-and retained target. Lock-wait options belong to the batch. Invalid input is
+and retained target. The handle's lock-wait options apply to the batch. Invalid input is
 rejected before a ledger is created.
 
 Hallpass takes the witness and ledger locks once, verifies every reference,
@@ -392,13 +392,13 @@ Missing or invalid caller references are usage errors. A dry run applies
 the same rules and reports observed matches without a reservation. The
 guard coordinates cooperating guarded writers on the same local history.
 External execution requires a separate record. The Rust option is
-`SpendChargesRequest::require_new_ref`.
+`SpendRequest::require_new_ref`.
 
-For a compound call, `SpendChargesBatchRequest` requires that option and a
+For a compound call, `Hallpass::spend_batch` requires that option and a
 distinct reference on every unit. One duplicate or inconclusive reference
 refuses the whole batch; `refused_unit` and `reference_evidence` identify the
 first one in request order. On success each
-`SpendChargesBatchUnitOutcome` supplies its sequence and retained receipt.
+`BatchUnitOutcome` supplies its sequence and retained receipt.
 
 #### Damaged ledger advice
 
@@ -477,18 +477,18 @@ shared lock of a read. Where the holder cannot be found (it is found on Linux
 from `/proc/locks`), `held by process PID` reads `held by another process;
 find it with fuser PATH`. A command that gets the lock sooner prints nothing,
 and so does a command whose `--lock-timeout-ms` ends first. The library never prints: set
-`SpendRequest::on_lock_wait`, or pass a function to `with_lock_wait`, that
+`Hallpass::on_lock_wait`, or pass a function to `with_lock_wait`, that
 receives a `LockWait` (`path`, `holder_pid`, `shared`, `give_up_in`) to report the wait
 yourself.
 
-The library's reads have no request to carry a limit, so
+Every call of a `Hallpass` handle (a spend, a batch, a dry run, `permits`,
+`capacity`, `status`, `ledger`) shares the budget of `Hallpass::lock_timeout`
+across the locks it takes, with the meaning above. Other reads, such as
+the audits, have no handle to carry a limit, so
 `with_lock_wait(lock_timeout, on_lock_wait, f)` sets one around the call `f`:
 every ledger and witness lock that the library takes in `f`, on the calling
-thread, shares the budget `lock_timeout`, with the meaning above. A
-`SpendRequest` whose own `lock_timeout` or `on_lock_wait` is set uses that
-field instead. A preview (`preview_spend_in`, a dry-run `SpendChargesRequest`,
-`capacity_in`) uses its request's `lock_timeout` for the shared lock; that
-was a usage error before.
+thread, shares the budget `lock_timeout`. A handle whose own `lock_timeout`
+or `on_lock_wait` is set uses that instead.
 
 ### The witness
 
@@ -1773,17 +1773,12 @@ pass path use `file`. A `refusal` is `{code, message}` or null.
   projected_spent}` in request order, one entry for a positional COUNTER;
   `total` and `remaining` null for an unknown counter, `spent` after the
   spend if recorded, else current, `projected_spent` the projected total
-  of a positive `--dry-run`, else null), `counter`, `n`, `total`, `spent`,
-  `remaining` and `projected_spent` (the same values as the first charge,
-  as `target`, `name` and `label` describe the first target; a caller of a
-  spend that charges several counters reads `charges`, and these fields
-  describe its first element only),
+  of a positive `--dry-run`, else null),
   `seq` (the new entry's sequence number, or null), `note`, `targets` (list
-  of `{target, name, label}` in request order), `refused_target`
-  (one-based, or null), `target` and `name` (of the first target,
-  normalized, null without `--to` or `--name`), `label` (the destination
-  that permits the first target when the spend is or would be allowed,
-  else null), `receipt`
+  of `{target, name, label}` in request order, empty without `--to`;
+  `label` is the destination that permits the target when the spend is or
+  would be allowed, else null), `refused_target`
+  (one-based, or null), `receipt`
   (`{caller_ref, targets}` retained by a committed debit that asked for
   one, else null; `caller_ref` is null without `--caller-ref`, `targets`
   is empty without `--record-target`, and each entry is `{target, name,
@@ -2049,55 +2044,45 @@ with `ledger-corrupt`.
 
 ## Library API
 
-Crate `hallpass` (re-exports `time`):
+Crate `hallpass` (re-exports `time`). `Hallpass` is the one entry point
+for deciding and counting; the `hallpass` command line makes the same
+calls. `cargo doc` documents every item, and the crate page has a worked
+example that `cargo test --doc` runs.
 
 | Item | Purpose |
 |---|---|
-| `load(path) -> Result<LoadedPass, Error>` | read (no links, mode checks), validate, digest |
-| `LoadedPass { pass, digest, path }` | |
+| `Hallpass::open(path)` | a handle on one pass file; reads nothing until a call |
+| `.state_dir(StateDir)`, `.clock(f)`, `.at(now)`, `.lock_timeout(limit)`, `.on_lock_wait(f)` | where the witness is kept (default `StateDir::from_env()`), the clock (default the system clock; called once per decision, after the locks are held and the ledger verified), and the lock wait of every call ([Lock wait](#lock-wait)) |
+| `.load() -> Result<LoadedPass, Error>` | read and validate the pass and take its digest |
+| `.permits(&PermitRequest) -> Result<PermitOutcome, Error>` | several targets of one unit against the file (`PermitRequest::new(target).to(..).digest(..).duration(..)`), with the ledger and witness verified; `PermitOutcome { now, loaded, decision: Result<labels, TargetRefusal>, warnings }`; at most `MAX_TARGETS` |
+| `.capacity(&SpendRequest) -> Result<CapacityOutcome, Error>` | how many units like the request fit (`BudgetCapacity`, `CounterCapacity`); reserves nothing |
+| `.spend(&SpendRequest) -> Result<SpendOutcome, Error>` | decide and record one unit under the writer locks: digest, window, revocation, every target, the caller reference, every ceiling; a dry run decides from a read-only snapshot |
+| `.spend_batch(&[SpendRequest]) -> Result<SpendBatchOutcome, Error>` | 1 to `MAX_DEBIT_BATCH_UNITS` distinct guarded caller-reference units, each one unit of the same counter with at most one retained target, decided under one lock and committed as one all-or-none ledger line (`BatchUnitOutcome` per unit) |
+| `.status() -> Result<Status, Error>` | `Status { now, loaded, ledger: LedgerView, window, refusal, warnings }`, read-only |
+| `.ledger() -> Result<LedgerView, Error>` | every ledger record (`LedgerEntry`, `LedgerDebit` with `DebitCharge` and `DebitReceipt`, `Adoption`, `ReferenceReconciliation`), the `Tally`, the `WitnessStatus`, `tip` (`Checkpoint`), `moved_from` and `warnings`; chain verified under a shared lock |
+| `SpendRequest::new(Charge::new(counter, n))` | one unit; `.charge(..)`, `.to(target)`, `.digest(..)`, `.duration(..)`, `.note(..)`, `.caller_ref(..)`, `.require_new_ref()`, `.record_target()`, `.dry_run()`, or set the fields `charges`, `targets`, `caller_ref`, `require_new_ref`, `record_target`, `digest`, `duration`, `note`, `dry_run` |
+| `NamedTarget::new(target).named(host)` | a literal endpoint and the host name the request carries; `From<Target>`, and `FromStr` as `ADDR:PORT/PROTO[@NAME]` |
+| `SpendOutcome { refusal, charges, seq, digest, now, pass_id, labels, refused_target, receipt, reference_evidence, warnings }` | `refusal` is `None` and `seq` is set when recorded; `charges` is one `ChargeOutcome { counter, amount, total, spent, remaining, projected_spent }` per charge, in order; `labels` one per target |
+| `load(path)`, `LoadedPass { pass, digest, path, earlier_revocation }` | read (no links, mode checks), validate, digest |
 | `Pass { id, name, approval, destinations, ceilings }` | validated pass; `Pass::parse(text)` returns all `Problem`s |
-| `Pass::window_at(now) -> WindowState` | window state |
-| `Pass::check_window(now, needed) -> Result<(), Refusal>` | window rule |
-| `Pass::permits(&Target, now, needed) -> Decision` | `Allowed { label }` or `Refused(Refusal)` |
-| `Pass::permits_named(&Target, Option<&HostName>, now, needed) -> Decision` | the same for a request that carries a host name; needed when the destination lists `names` |
-| `HostName` | a canonical DNS name; `str::parse` normalizes a query, `HostName::canonical` requires the pass spelling |
+| `Pass::window_at(now) -> WindowState`, `Pass::check_window(now, needed)` | window state and rule |
+| `Pass::permits(&Target, now, needed)`, `Pass::permits_named(&Target, Option<&HostName>, now, needed) -> Decision` | pure decisions for a pass in memory: `Allowed { label }` or `Refused(Refusal)` |
 | `Pass::destination_for(ip, port, protocol)` | the matching destination, window and `names` not checked |
-| `permits_in`, `permits_with_clock_in`, `NamedTarget`, `PermitOutcome`, `TargetRefusal`, `MAX_TARGETS` | several targets of one unit against the file, with the ledger and witness verified |
-| `SpendRequest::new(counter, amount)` | a request; set `note`, `expect_digest`, `needed`, `target`, `name` as needed (the struct is `non_exhaustive`: fields may be added) |
-| `spend(path, &SpendRequest, now) -> Result<SpendOutcome, Error>` | atomic spend with the witness in `StateDir::from_env()`; with `target` set it also decides the destination; `SpendOutcome.refusal` is `None` when recorded; `SpendOutcome.label`, `SpendOutcome.warnings` |
-| `spend_in(path, &SpendRequest, now, &StateDir)` | the same with an explicit state directory |
-| `spend_with_clock_in`, `preview_spend_in`, `preview_spend_with_clock_in` | the same with the clock sampled under the locks, and read-only previews |
-| `spend_charges`, `spend_charges_in`, `spend_charges_with_clock_in`, `SpendChargesRequest`, `SpendChargesOutcome`, `Charge`, `ChargeOutcome` | one debit with several charges, an optional caller reference, receipt and reference guard |
-| `spend_charges_batch`, `spend_charges_batch_in`, `spend_charges_batch_with_clock_in`, `SpendChargesBatchRequest`, `SpendChargesBatchOutcome`, `SpendChargesBatchUnitOutcome`, `MAX_DEBIT_BATCH_UNITS` | 1 to 1024 distinct guarded caller-reference debits, each one unit of the same counter and with one optional retained target, decided under one lock and committed as one all-or-none ledger line |
-| `adopt(path, reason, now, &StateDir) -> Result<AdoptOutcome, Error>` | record an adoption (`AdoptOutcome { case: AdoptCase, adoption: Adoption, ledger, created, pass_id, totals }`) |
-| `preview_adopt`, `adopt_guarded`, `AdoptPreview` | the adoption preview and its token |
-| `preview_restore_final_newline`, `restore_final_newline`, `FinalNewline` | the repair of a whole last ledger line that lacks only its line end ([Dropping a cut-short last line](#dropping-a-cut-short-last-line)) |
-| `preview_drop_torn_tail`, `drop_torn_tail`, `TornTail` | the repair of a cut-short last ledger line, and its preview and token ([Dropping a cut-short last line](#dropping-a-cut-short-last-line)) |
-| `reconcile_references(path, adoption, &[String], reason, now, &StateDir) -> Result<ReconcileReferencesOutcome, Error>`, `read_reference_list(path, pass_id)`, `ReferenceReconciliation`, `MAX_RECONCILED_REFERENCES`, `MAX_REFERENCE_LIST_BYTES` | record a reference reconciliation (`ReconcileReferencesOutcome { reconciliation, ledger, pass_id, warnings }`) and read its list |
-| `tally(&LoadedPass) -> Result<Tally, Error>` | spent per counter, under a shared lock; reads the ledger only, without the witness (as in 0.1) |
-| `read_ledger(&LoadedPass, &StateDir) -> Result<LedgerView, Error>` | every entry (`LedgerEntry { seq, time, counter, amount, digest, note }`), every `Adoption` and `ReferenceReconciliation`, `unreconciled_adoption`, the tally, the `WitnessStatus`, `moved_from` and `warnings`; chain verified under a shared lock; read-only |
-| `read_summary` | the tally and witness status without the entries |
-| `LedgerView::latest_time`, `LedgerView::clock_warning(now)` | the latest time on any logical entry of the ledger and the sequence number of the first entry with it; the warning for a decision clock before it, none when every line is a test-clock line and the thread is not in `with_test_clock` |
+| `Target` (`FromStr`), `Network`, `Protocol`, `PortSet`, `HostName`, `Approval`, `Destination` | the values of a pass and a question |
+| `Digest` (`Display`/`FromStr` as `sha256:<hex>`), `Refusal`, `RefusalCode`, `Decision`, `WindowState`, `Problem`, `TargetRefusal`, `EarlierRevocation` | decisions |
+| `Error` (with `code()`; `LedgerMissing` boxes a `MissingLedger`, `LedgerElsewhere` an `ElsewhereLedger`) | errors |
+| `StateDir` (`from_env()`, `new(path)`, `path()`, `witness_path(id)`) | the state directory that keeps the witnesses |
+| `ledger_path(path)` | `<pass>.ledger` |
 | `with_test_clock(f)` | mark every ledger line the library calls in `f` write on this thread as written under a test clock; writes refuse to mix marked and unmarked lines in one ledger (`Error::LedgerClockMix`, [Test-clock lines](#test-clock-lines)) |
 | `with_lock_wait(lock_timeout, on_lock_wait, f)`, `LockWait { path, holder_pid, shared, give_up_in }` | bound every ledger and witness lock wait of the library calls in `f` on this thread, and hear about a long wait ([Lock wait](#lock-wait)) |
-| `open_input(path)` | open a file to read as a pass is opened: not through a link, only a regular file, never blocking on a FIFO |
-| `export_checkpoint_observed` (`CheckpointExport`, `WitnessRelation`), `export_checkpoint`, `verify_checkpoint` (`Checkpoint`, `CheckpointStatus`) | checkpoints |
-| `read_checkpoint(path)`, `MAX_CHECKPOINT_BYTES`, `compare_checkpoint(&LoadedPass, &Checkpoint)` (`CheckpointCover`, `CheckpointGap`) | read a retained checkpoint as `ledger verify` does, and what it shows about the ledger beside a pass (`doctor --checkpoint`) |
-| `preview_adopt_checkpoint`, `adopt_guarded_checkpoint` | `adopt --checkpoint` ([After a whole-machine restore](#after-a-whole-machine-restore)) |
-| `archive_pass`, `archive_pass_bytes`, `retrieve_pass` | the private archive of exact pass bytes |
-| `archive_provenance` (`Provenance`, `SignedApproval`), `archive_verified_signature` (`ArchivedSignature`), `APPROVAL_NAMESPACE`, `MAX_SIGNATURE_BYTES` | signature records beside archived bytes; recording one does not verify anything |
-| modules `capacity`, `scenario`, `evidence`, `review` | budget questions, accounting evidence, and approval review |
-| `evidence::audit_receipts`, `evidence::audit_charges` (`ReceiptAudit`, `ChargeAudit`) | replay the ledger against the archived revisions; signature records are read, not verified again, so the result is never `complete` |
+| module `evidence` | accounting evidence: `lookup_receipt`, `reconcile`, `compare_backups`, `audit_receipts`, `audit_charges` (`ReceiptAudit`, `ChargeAudit`), and the private archive of exact pass bytes and signature records they replay against (`archive_pass`, `archive_pass_bytes`, `retrieve_pass`, `archive_provenance` with `Provenance` and `SignedApproval`, `archive_verified_signature` with `ArchivedSignature`, `APPROVAL_NAMESPACE`, `MAX_SIGNATURE_BYTES`); recording a signature does not verify anything |
 | `evidence::audit_receipts_with`, `evidence::audit_charges_with`, `Reverify { allowed_signers, principals, as_of, check }`, `AsOf` (`FirstUse`, `Instant(time)`), `SignatureToCheck`, `Recheck`, `SignatureCheck` | the same audits, verifying each recorded signature again. `check` runs after the ledger lock is released, once per digest and principal tried (and, before the lock is taken, for each signed revocation of the pass in the archive), and gets a `SignatureToCheck { digest, bytes, signature, approval, principal, as_of }` with the archived bytes and signature as read under the lock (bytes, not paths), and the instant to verify as of: the revision's first use, or the `AsOf::Instant`. With `principals`, it tries the record's principal first when it is named, then the others in order, until one verifies. It returns `Recheck::Verified` or `Recheck::Rejected(reason)`; an error ends the audit. Without a `Reverify`, or with empty `principals`, an audit is never `complete`. `SignatureCheck` (the reply's `signatures`) says whether the audit verified again, against which `allowed_signers` digest, for which `principals` and as of when |
-| `StateDir` (`from_env()`, `new(path)`, `path()`, `witness_path(id)`), `Witnessed`, `totals_text` | the state directory and witness records |
-| `display_safe(text) -> Cow<str>` | operator text escaped for one terminal line |
-| `display_quoted(text) -> String` | operator text as one double-quoted value, each character escaped once |
-| `ledger_path(path)` | `<pass>.ledger` |
-| `write_template(path)`, `TEMPLATE` | `init` |
-| `parse_address`, `parse_network`, `embedded_ipv4`, `ipv6_transition` (`Ipv6Transition`), `Target` (`FromStr`), `Network` (with `is_network_or_broadcast(ip)`), `Protocol`, `PortSet` | strict parsing |
-| `Digest` (`Display`/`FromStr` as `sha256:<hex>`), `Refusal`, `RefusalCode`, `WindowState`, `Problem`, `Error` (with `code()`; `LedgerMissing` boxes a `MissingLedger`, `LedgerElsewhere` an `ElsewhereLedger`) | value types |
-| `stamp`, `span` | time formatting used in messages |
-| constants: `FORMAT_VERSION`, `IPV4_CAP`, `IPV6_CAP`, `IPV4_FLOOR`, `IPV6_FLOOR`, `MAX_CEILING`, `MAX_COUNTERS`, `MAX_DESTINATIONS`, `MAX_NOTE`, `MAX_PASS_BYTES` | documented limits |
+| module `review` | approval review: diffs, containment, coverage, mutation strength |
+| constants: `FORMAT_VERSION`, `MAX_CALLER_REF`, `MAX_CEILING`, `MAX_COUNTERS`, `MAX_DEBIT_BATCH_UNITS`, `MAX_DESTINATIONS`, `MAX_NOTE`, `MAX_PASS_BYTES`, `MAX_TARGETS` | documented limits |
+
+Recovery (adoption, repairs, reference reconciliation, checkpoints, `init`)
+is an operator's step: it is done with the command line, and its functions
+are private to the crate.
 
 The library is Unix-only.
 

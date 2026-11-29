@@ -10,11 +10,39 @@ use crate::{
 /// Maximum number of destinations in one question.
 pub const MAX_TARGETS: usize = 64;
 
-/// A literal endpoint and the optional name the caller intends to use.
+/// A literal endpoint and the host name the request to it will carry, if
+/// any. A destination that lists `names` permits only those names.
+///
+/// It parses from `ADDRESS:PORT/PROTO` or `ADDRESS:PORT/PROTO@NAME`, as the
+/// command line's `--to` does, and a [`Target`] converts into one without a
+/// name.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct NamedTarget {
+    /// The literal address, port and protocol.
     pub target: Target,
+    /// The host name the request will carry.
     pub name: Option<HostName>,
+}
+
+impl NamedTarget {
+    /// `target`, with no host name.
+    #[must_use]
+    pub const fn new(target: Target) -> Self {
+        Self { target, name: None }
+    }
+
+    /// The same target, with the request carrying `name`.
+    #[must_use]
+    pub fn named(mut self, name: HostName) -> Self {
+        self.name = Some(name);
+        self
+    }
+}
+
+impl From<Target> for NamedTarget {
+    fn from(target: Target) -> Self {
+        Self::new(target)
+    }
 }
 
 impl std::str::FromStr for NamedTarget {
@@ -39,17 +67,26 @@ impl std::str::FromStr for NamedTarget {
 /// A policy refusal and, for a target-specific decision, its one-based position.
 #[derive(Clone, Debug)]
 pub struct TargetRefusal {
+    /// Why.
     pub reason: Refusal,
+    /// The one-based position of the refused target, when one target was
+    /// refused; `None` when the refusal is about the whole request (the
+    /// window, the digest, a revocation, a ceiling).
     pub index: Option<usize>,
 }
 
-/// The pass and state used for an uncounted decision. Labels follow query order.
+/// The answer to [`crate::Hallpass::permits`]: the pass read, and either
+/// the matching destination label of each target, in order, or the first
+/// refusal.
 #[derive(Clone, Debug)]
 pub struct PermitOutcome {
     /// Time at which the policy decision was made.
     pub now: OffsetDateTime,
+    /// The pass the decision was made against.
     pub loaded: LoadedPass,
+    /// The labels in target order, or the refusal.
     pub decision: Result<Vec<String>, TargetRefusal>,
+    /// Things the operator should know about the ledger and its witness.
     pub warnings: Vec<String>,
 }
 
@@ -110,26 +147,10 @@ pub fn check_revision_window(
         })
 }
 
-/// Read the current pass and ledger, then check every target against one revision.
-///
-/// # Errors
-/// An invalid request, unreadable pass, or inconsistent ledger. Unavailable
-/// witness evidence follows the same warning policy as read-only CLI commands.
-pub fn permits_in(
-    path: &Path,
-    targets: &[NamedTarget],
-    expected: Option<Digest>,
-    now: OffsetDateTime,
-    needed: Duration,
-    state: &StateDir,
-) -> Result<PermitOutcome, Error> {
-    permits_with_clock_in(path, targets, expected, needed, state, || now)
-}
-
 /// Check targets with a clock sampled after verifying the ledger.
 ///
 /// # Errors
-/// As [`permits_in`].
+/// An invalid request, unreadable pass, or inconsistent ledger.
 pub fn permits_with_clock_in(
     path: &Path,
     targets: &[NamedTarget],

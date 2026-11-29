@@ -1,6 +1,5 @@
 use hallpass::{
-    Charge, Digest, Pass, RefusalCode, SpendChargesRequest, SpendRequest, StateDir, load,
-    preview_spend_in, read_ledger, spend_charges_in, spend_in,
+    Charge, Digest, Hallpass, Pass, RefusalCode, SpendRequest, StateDir,
     time::{OffsetDateTime, macros::datetime},
 };
 use std::{fs, os::unix::fs::PermissionsExt};
@@ -40,50 +39,45 @@ fn every_debit_shape_obeys_the_current_rule_after_scope_and_before_accounting() 
     let state = StateDir::new(dir.path().join("state"));
     fs::write(&file, METERED.replace(RULE, "")).expect("legacy");
     fs::set_permissions(&file, fs::Permissions::from_mode(0o600)).expect("mode");
-    let mut scalar = SpendRequest::new("requests", 1);
-    assert_eq!(
-        spend_in(&file, &scalar, NOW, &state)
-            .expect("legacy spend")
-            .seq,
-        Some(1)
-    );
+    let at = |now| Hallpass::open(&file).state_dir(state.clone()).at(now);
+    let mut scalar = SpendRequest::new(Charge::new("requests", 1));
+    assert_eq!(at(NOW).spend(&scalar).expect("legacy spend").seq, Some(1));
     fs::write(&file, METERED).expect("revision");
-    let loaded = load(&file).expect("pass");
     let before = fs::read(hallpass::ledger_path(&file)).expect("ledger");
     for out in [
-        preview_spend_in(&file, &scalar, NOW, &state),
-        spend_in(&file, &scalar, NOW, &state),
+        at(NOW).spend(&scalar.clone().dry_run()),
+        at(NOW).spend(&scalar),
     ] {
         let r = out.expect("decision").refusal.expect("missing cost");
         assert_eq!(r.code, RefusalCode::RequiredCounterMissing);
         assert!(r.message.contains("bytes"));
     }
-    let costs = [Charge {
-        counter: "requests",
-        amount: 1,
-    }];
-    let mut multi = SpendChargesRequest::new(&costs);
+    // With a caller reference the unit is a versioned debit line.
+    let mut multi = SpendRequest::new(Charge::new("requests", 1)).caller_ref("unit-1");
     for dry_run in [true, false] {
         multi.dry_run = dry_run;
-        let refusal = spend_charges_in(&file, &multi, NOW, &state)
+        let refusal = at(NOW)
+            .spend(&multi)
             .expect("decision")
             .refusal
             .expect("missing cost");
         assert_eq!(refusal.code, RefusalCode::RequiredCounterMissing);
     }
-    scalar.target = Some("192.0.2.12:443/tcp".parse().expect("literal"));
-    scalar.expect_digest = Some(Digest::of(b"other"));
+    scalar.targets = vec!["192.0.2.12:443/tcp".parse().expect("literal")];
+    scalar.digest = Some(Digest::of(b"other"));
     assert_eq!(
-        spend_in(&file, &scalar, NOW, &state)
+        at(NOW)
+            .spend(&scalar)
             .expect("digest")
             .refusal
             .expect("refusal")
             .code,
         RefusalCode::PassChanged
     );
-    scalar.expect_digest = None;
+    scalar.digest = None;
     assert_eq!(
-        spend_in(&file, &scalar, datetime!(2026-11-20 17:00 UTC), &state)
+        at(datetime!(2026-11-20 17:00 UTC))
+            .spend(&scalar)
             .expect("window")
             .refusal
             .expect("refusal")
@@ -91,7 +85,8 @@ fn every_debit_shape_obeys_the_current_rule_after_scope_and_before_accounting() 
         RefusalCode::Expired
     );
     assert_eq!(
-        spend_in(&file, &scalar, NOW, &state)
+        at(NOW)
+            .spend(&scalar)
             .expect("scope")
             .refusal
             .expect("refusal")
@@ -102,32 +97,12 @@ fn every_debit_shape_obeys_the_current_rule_after_scope_and_before_accounting() 
         fs::read(hallpass::ledger_path(&file)).expect("ledger"),
         before
     );
-    let charges = [
-        Charge {
-            counter: "requests",
-            amount: 1,
-        },
-        Charge {
-            counter: "bytes",
-            amount: 100,
-        },
-    ];
-    let mut req = SpendChargesRequest::new(&charges);
+    let mut req = SpendRequest::new(Charge::new("requests", 1)).charge(Charge::new("bytes", 100));
     req.dry_run = true;
-    assert!(
-        spend_charges_in(&file, &req, NOW, &state)
-            .expect("preview")
-            .refusal
-            .is_none()
-    );
+    assert!(at(NOW).spend(&req).expect("preview").refusal.is_none());
     req.dry_run = false;
-    assert_eq!(
-        spend_charges_in(&file, &req, NOW, &state)
-            .expect("debit")
-            .seq,
-        Some(2)
-    );
-    let view = read_ledger(&loaded, &state).expect("view");
+    assert_eq!(at(NOW).spend(&req).expect("debit").seq, Some(2));
+    let view = at(NOW).ledger().expect("view");
     assert_eq!(view.tally.spent("requests"), 2);
     assert_eq!(view.tally.spent("bytes"), 100);
 }

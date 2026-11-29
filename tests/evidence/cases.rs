@@ -58,7 +58,7 @@ fn approve(archive: &Path, archived: &Value) {
         .expect("archived digest")
         .parse()
         .expect("digest");
-    hallpass::archive_verified_signature(
+    hallpass::evidence::archive_verified_signature(
         archive,
         digest,
         b"signature",

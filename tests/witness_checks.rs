@@ -212,7 +212,7 @@ fn a_ledger_ahead_of_the_witness_is_checked_at_the_witnessed_sequence() {
     assert_eq!(status["ledger"]["witness"], "extended", "{status}");
     let (rc, out) = case.spend();
     assert_eq!(rc, 0, "{out}");
-    assert_eq!(out["spent"], 6, "{out}");
+    assert_eq!(out["charges"][0]["spent"], 6, "{out}");
     // The same lag with totals that are not the ledger's at sequence 3.
     fs::write(case.witness(), &behind).expect("witness behind");
     case.edit_totals(&serde_json::json!({"calls": 6}));

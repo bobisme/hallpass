@@ -21,19 +21,18 @@ def _balances_match(row):
 def _matches_request(reply, expected):
     if not isinstance(expected.get("file"), str) or reply.get("file") != expected["file"]:
         return False
-    mode = expected.get("mode")
     charges = expected.get("charges")
-    if mode not in ("scalar", "charges") or not isinstance(charges, list) or not charges:
+    if not isinstance(charges, list) or not charges:
         return False
-    # The scalar fields repeat the first charge, as the scalar target fields
-    # repeat the first target. Replies from before that were null when the unit
-    # charged several counters, so null is still accepted for several.
-    if mode == "scalar" or reply.get("counter") is not None:
-        if mode == "scalar" and len(charges) != 1:
-            return False
-        if not _charge_matches(reply, charges[0]) or not _balances_match(reply):
-            return False
-    elif len(charges) == 1 or any(reply.get(key) is not None for key in ("counter", "n", "spent", "total", "remaining")):
+    if len({cost.get("counter") if isinstance(cost, dict) else None for cost in charges}) != len(charges):
+        return False
+    actual = reply.get("charges")
+    if not isinstance(actual, list) or len(actual) != len(charges):
+        return False
+    if not all(_charge_matches(row, cost) and _balances_match(row) for row, cost in zip(actual, charges)):
+        return False
+    # A committed spend is not a preview: nothing is projected.
+    if any(row.get("projected_spent") is not None for row in actual):
         return False
 
     targets = expected.get("targets")
@@ -50,9 +49,6 @@ def _matches_request(reply, expected):
         if row.get("target") != target["target"] or "name" not in row or row["name"] != target["name"]:
             return False
         if not isinstance(row.get("label"), str) or not row["label"]:
-            return False
-    for key in ("target", "name", "label"):
-        if key not in reply or reply[key] != (rows[0][key] if rows else None):
             return False
 
     reference = expected.get("caller_ref")
@@ -73,22 +69,7 @@ def _matches_request(reply, expected):
                 return False
     elif receipt is not None:
         return False
-
-    if mode == "charges" or record or reference is not None or "charges" in reply:
-        actual = reply.get("charges")
-        if not isinstance(actual, list) or len(actual) != len(charges):
-            return False
-        if not all(_charge_matches(row, cost) and _balances_match(row) for row, cost in zip(actual, charges)):
-            return False
-        if len({cost["counter"] for cost in charges}) != len(charges):
-            return False
-        if any(row.get("projected_spent") is not None for row in actual):
-            return False
-        if reply.get("counter") is not None:
-            for key in ("total", "spent", "remaining"):
-                if type(reply.get(key)) is not int or type(actual[0].get(key)) is not int or reply[key] != actual[0][key]:
-                    return False
-    return (reply.get("note") == expected.get("note") and reply.get("projected_spent") is None
+    return (reply.get("note") == expected.get("note")
             and reply.get("refusal") is None and reply.get("refused_target") is None)
 
 
@@ -147,10 +128,6 @@ def inspect_reply(code, stdout, expected, on_allowed, show_warning):
     return _inspect(code, stdout, expected, on_allowed, show_warning, _matches_request)
 
 
-def _legacy_reply(code, stdout, expected, on_allowed, show_warning):
-    return _inspect(code, stdout, expected, on_allowed, show_warning, _charge_matches)
-
-
 def _run(cases, default_expected, inspect):
     """Check every case; return how many passed."""
     for case in cases:
@@ -167,9 +144,6 @@ if __name__ == "__main__":
     if sys.argv[1:] == ["--stdin-cases"]:
         _run(json.load(sys.stdin), None, inspect_reply)
     else:
-        passed = 0
-        for name, version, matcher in [("cases-v2.json", 2, _legacy_reply), ("cases.json", 3, inspect_reply)]:
-            corpus = json.loads(Path(__file__).with_name(name).read_text())
-            assert corpus["version"] == version
-            passed += _run(corpus["cases"], corpus["expected"], matcher)
-        print(f"{passed} cases passed")
+        corpus = json.loads(Path(__file__).with_name("cases.json").read_text())
+        assert corpus["version"] == 4
+        print(f"{_run(corpus['cases'], corpus['expected'], inspect_reply)} cases passed")

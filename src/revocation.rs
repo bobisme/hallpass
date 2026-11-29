@@ -131,7 +131,7 @@ impl StateDir {
 
     /// [`StateDir::observe_revision`], and the words for `status` when the
     /// pass is an old revision put back.
-    pub fn observe_revision_warning(&self, loaded: &mut LoadedPass) -> Option<String> {
+    pub(crate) fn observe_revision_warning(&self, loaded: &mut LoadedPass) -> Option<String> {
         self.observe_revision(loaded);
         loaded
             .earlier_revocation
@@ -141,7 +141,7 @@ impl StateDir {
 
     /// Note the revision just read, for a command that does not act on the
     /// answer: remember a revocation or the digest. Best effort.
-    pub fn note_revision(&self, loaded: &LoadedPass) {
+    pub(crate) fn note_revision(&self, loaded: &LoadedPass) {
         let _ = self.observe(loaded);
     }
 
@@ -150,7 +150,7 @@ impl StateDir {
     /// `loaded.earlier_revocation` when a pass that is not revoked is one
     /// read before the pass was revoked (by digest or by declared fields).
     /// Best effort and never creates the state directory.
-    pub fn observe_revision(&self, loaded: &mut LoadedPass) {
+    pub(crate) fn observe_revision(&self, loaded: &mut LoadedPass) {
         loaded.earlier_revocation = self.observe(loaded);
     }
 

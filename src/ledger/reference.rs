@@ -18,7 +18,7 @@ use super::{
 use crate::files::{load, open_no_follow};
 use crate::witness::Witnessed;
 use crate::{
-    Digest, Error, LoadedPass, MAX_CALLER_REF, Refusal, RefusalCode, SpendRequest, StateDir,
+    Digest, Error, LoadedPass, MAX_CALLER_REF, Refusal, RefusalCode, SpendPolicy, StateDir,
     display_quoted, display_safe, request::check_revision_window, stamp,
 };
 
@@ -282,7 +282,7 @@ impl<'a> ReferenceMatches<'a> {
     pub(super) fn refusal(
         self,
         loaded: &LoadedPass,
-        policy: &SpendRequest<'_>,
+        policy: &SpendPolicy<'_>,
         now: OffsetDateTime,
         witnessed: bool,
     ) -> Option<(Refusal, ReferenceEvidence)> {

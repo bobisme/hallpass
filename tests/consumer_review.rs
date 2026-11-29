@@ -296,7 +296,7 @@ fn coverage_compares_each_enforced_requirement_and_rejects_bad_declarations() {
 
 #[test]
 fn amendment_projects_only_current_history_including_adoption() {
-    use hallpass::{SpendRequest, StateDir, adopt, spend_in};
+    use hallpass::{Charge, Hallpass, SpendRequest, StateDir};
     let tmp = tempfile::tempdir().expect("dir");
     let dir = tmp.path();
     let old = format!("{BASE}\n[ceilings]\ncalls = 10\n");
@@ -322,10 +322,26 @@ fn amendment_projects_only_current_history_including_adoption() {
     let state = StateDir::new(dir.join("state/hallpass"));
     let path = dir.join("old");
     let ledger = dir.join("old.ledger");
-    spend_in(&path, &SpendRequest::new("calls", 8), now, &state).expect("spend");
+    Hallpass::open(&path)
+        .state_dir(state.clone())
+        .at(now)
+        .spend(&SpendRequest::new(Charge::new("calls", 8)))
+        .expect("spend");
     fs::remove_file(&ledger).expect("simulate loss");
     assert_eq!(command(dir, &args, 1)["error"]["code"], "ledger-missing");
-    adopt(&path, "restore balances", now, &state).expect("carry");
+    let preview = command(dir, &["ledger", "adopt", "--pass", "old", "--preview"], 0);
+    let token = preview["token"].as_str().expect("token");
+    let adopt = [
+        "ledger",
+        "adopt",
+        "--pass",
+        "old",
+        "--reason",
+        "restore balances",
+        "--token",
+        token,
+    ];
+    command(dir, &adopt, 0);
     let saved = fs::read(&ledger).expect("snapshot");
     let witness = state.witness_path("review-example").expect("path");
     let witness_before = fs::read(&witness).expect("witness");

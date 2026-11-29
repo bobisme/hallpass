@@ -46,7 +46,7 @@ impl LedgerView {
     ///
     /// # Errors
     /// [`Error::LedgerUnwitnessed`].
-    pub fn check_witnessed(&self, pass: &Path, pass_id: &str) -> Result<(), Error> {
+    pub(crate) fn check_witnessed(&self, pass: &Path, pass_id: &str) -> Result<(), Error> {
         check(
             pass,
             &self.path,

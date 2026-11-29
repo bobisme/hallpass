@@ -19,7 +19,7 @@ pub const LOCK_WAIT_NOTICE_AFTER: Duration = Duration::from_secs(2);
 /// A report that a ledger or witness lock has been busy for a while.
 ///
 /// The library never prints; a caller that wants to tell its user sets
-/// [`crate::SpendRequest::on_lock_wait`], or passes a function to
+/// [`crate::Hallpass::on_lock_wait`], or passes a function to
 /// [`with_lock_wait`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
@@ -83,22 +83,23 @@ thread_local! {
 
 /// Run `f` with a bound on how long it waits for ledger and witness locks.
 ///
-/// A read ([`crate::read_ledger`], [`crate::permits_in`], an audit, a
-/// checkpoint, a preview) takes a shared lock on the ledger, and waits while
-/// a spend, an adoption or another process holds it exclusively. The read
-/// functions have no request to carry a limit, so it is set around the call:
+/// A read (an audit in [`crate::evidence`], a [`crate::Hallpass`] call,
+/// a preview) takes a shared lock on the ledger, and waits while a spend,
+/// an adoption or another process holds it exclusively. A call that has no
+/// handle to carry a limit has it set around the call:
 ///
 /// ```no_run
 /// use std::time::Duration;
 /// # let path = std::path::Path::new("engagement.pass.toml");
 /// # let state = hallpass::StateDir::from_env();
-/// let view = hallpass::with_lock_wait(Some(Duration::from_secs(5)), None, || {
-///     hallpass::read_summary(&hallpass::load(path)?, &state)
+/// # let archive = std::path::Path::new("archive");
+/// let report = hallpass::with_lock_wait(Some(Duration::from_secs(5)), None, || {
+///     hallpass::evidence::audit_receipts(&hallpass::load(path)?, &state, archive)
 /// })?;
 /// # Ok::<(), hallpass::Error>(())
 /// ```
 ///
-/// `lock_timeout` means what [`crate::SpendRequest::lock_timeout`] means:
+/// `lock_timeout` means what [`crate::Hallpass::lock_timeout`] means:
 /// the most time, in total, that the calls in `f` wait for every lock they
 /// take. Zero tries each lock once, and `None` waits without limit. A wait
 /// that reaches the limit fails with [`Error::LockTimeout`]. Time spent
@@ -108,8 +109,8 @@ thread_local! {
 ///
 /// The bound holds on this thread only, for the duration of `f`; the scope
 /// before it is restored afterwards, even if `f` panics. A
-/// [`crate::SpendRequest`] whose own `lock_timeout` or `on_lock_wait` is set
-/// uses that field instead of this one.
+/// [`crate::Hallpass`] whose own `lock_timeout` or `on_lock_wait` is set
+/// uses that instead of this one.
 pub fn with_lock_wait<T>(
     lock_timeout: Option<Duration>,
     on_lock_wait: Option<fn(&LockWait)>,

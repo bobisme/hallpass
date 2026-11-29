@@ -10,7 +10,7 @@
 
 use std::path::Path;
 
-use hallpass::{Checkpoint, CheckpointCover, CheckpointGap, Error, LoadedPass, StateDir};
+use crate::{Checkpoint, CheckpointCover, CheckpointGap, Error, LoadedPass, StateDir};
 
 use super::{Diagnosis, Issue, argv, error_issue, lock_issue, shown};
 
@@ -23,8 +23,8 @@ pub(super) fn findings(
     cp: &Checkpoint,
     state: &StateDir,
 ) {
-    let named = hallpass::display_quoted(&shown(path));
-    match hallpass::compare_checkpoint(loaded, cp) {
+    let named = crate::display_quoted(&shown(path));
+    match crate::compare_checkpoint(loaded, cp) {
         Err(Error::LockTimeout { path }) => d.block(lock_issue(file, &path)),
         Err(e) => d.block(error_issue(file, state, &e)),
         Ok(CheckpointCover::Holds { added }) => d.find(
@@ -49,21 +49,6 @@ pub(super) fn findings(
         Ok(CheckpointCover::Behind(gap) | CheckpointCover::Parted(gap)) => {
             d.block(behind_issue(file, path, &named, cp, &gap));
         }
-        Ok(CheckpointCover::Forked { ledger_seq }) => d.block(Issue {
-            code: "checkpoint-fork".to_owned(),
-            headline: Some(
-                "the ledger and a retained checkpoint record different histories".to_owned(),
-            ),
-            lines: vec![
-                format!(
-                    "the ledger reaches sequence {} (it ends at {ledger_seq}), but its line there is not the one the checkpoint {named} commits to: from some entry on, the ledger and the checkpoint record different histories of pass `{}` (ledger verify says relation mismatch).",
-                    cp.seq, loaded.pass.id
-                ),
-                "hallpass does not merge two histories, and the entries of the other one are not counted here.".to_owned(),
-            ],
-            next: None,
-            step: no_merge_step(path, cp.seq),
-        }),
         Ok(CheckpointCover::Contradicted(contradiction)) => d.block(Issue {
             code: "checkpoint-contradicted".to_owned(),
             headline: Some(
@@ -95,7 +80,6 @@ pub(super) fn findings(
                 shown(file)
             ),
         }),
-        Ok(_) => {}
     }
 }
 
@@ -146,8 +130,8 @@ fn behind_issue(
                 format!(
                     "But the ledger's entries 1 to {}, which the checkpoint's line hashes prove are checkpointed ones, count more than the checkpoint records (spent in them: {}; in the checkpoint: {}). Counts only grow, so the checkpoint's totals do not belong to its line hashes, and hallpass does not carry from it.",
                     gap.shared,
-                    hallpass::totals_text(&gap.above),
-                    hallpass::totals_text(recorded)
+                    crate::totals_text(&gap.above),
+                    crate::totals_text(recorded)
                 ),
             ],
             next: None,
@@ -163,8 +147,8 @@ fn behind_issue(
             missing,
             format!(
                 "The checkpoint records spent: {}; the ledger counts spent: {}. It cannot show what the missing entries were, and its hash does not cover its totals: they are what the checkpoint file says.",
-                hallpass::totals_text(recorded),
-                hallpass::totals_text(&gap.present)
+                crate::totals_text(recorded),
+                crate::totals_text(&gap.present)
             ),
         ],
         next: argv([
@@ -180,7 +164,7 @@ fn behind_issue(
         step: format!(
             "If a copy of the ledger that holds sequence {seq} is left (`hallpass ledger verify --pass PASS --ledger COPY --checkpoint {cp_file}` says exact or extended for it), put it back instead: it keeps the receipts. Otherwise the preview shows an adoption that carries, per counter, what the checkpoint records beyond {what} ({carry}), so no count goes down, and prints its token. Compare the totals with your run records, then run `hallpass ledger adopt --pass {pass} --checkpoint {cp_file} --reason \"...\" --token TOKEN`. After it, a spend with --require-new-ref is refused as reference-inconclusive until the references that may be in the lost entries are reconciled; doctor then names that command.",
             seq = cp.seq,
-            carry = hallpass::totals_text(&gap.carry),
+            carry = crate::totals_text(&gap.carry),
             what = if gap.exact() {
                 "the ledger".to_owned()
             } else if gap.shared == 0 {

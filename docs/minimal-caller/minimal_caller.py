@@ -94,7 +94,7 @@ except (ValueError, KeyError, IndexError, TypeError, AttributeError, AssertionEr
     sys.exit("stop: preflight failed")
 
 # 2. Spend before the work. The reply must match this expected object exactly.
-expected = {"file": pass_file, "pass_id": pre["pass_id"], "digest": pre["digest"], "mode": "scalar",
+expected = {"file": pass_file, "pass_id": pre["pass_id"], "digest": pre["digest"],
             "charges": [{"counter": counter, "n": 1}], "targets": [target],
             "record_targets": False, "caller_ref": ref, "note": None}
 dest = target["target"] + ("@" + target["name"] if target["name"] else "")

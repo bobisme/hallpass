@@ -57,21 +57,19 @@ pub mod scenario;
 mod unwitnessed;
 mod written;
 pub use checkpoint::{
-    CheckpointCover, CheckpointGap, MAX_CHECKPOINT_BYTES, compare_checkpoint, read_checkpoint,
+    CheckpointCover, CheckpointGap, Contradiction, compare_checkpoint, read_checkpoint,
 };
-pub use checkpoint::{CheckpointPart, Contradiction};
 pub use clock::with_test_clock;
 pub use debit::*;
 use debit::{DEBIT_BATCH_EVENT, DebitBatchLine, DebitLine, parse_debit, parse_debit_batch};
+use reference::{ReconcileLine, parse_reconcile};
 pub use reference::{
-    MAX_RECONCILED_REFERENCES, MAX_REFERENCE_LIST_BYTES, ReconcileReferencesOutcome,
     ReferenceEvidence, ReferenceReconciliation, read_reference_list, reconcile_references,
 };
-use reference::{ReconcileLine, parse_reconcile};
 mod blank;
-pub use blank::{BlankTail, drop_blank_tail, preview_drop_blank_tail};
+pub use blank::{drop_blank_tail, preview_drop_blank_tail};
 mod newline;
-pub use newline::{FinalNewline, preview_restore_final_newline, restore_final_newline};
+pub use newline::{preview_restore_final_newline, restore_final_newline};
 pub use repair::{TornTail, drop_torn_tail, preview_drop_torn_tail};
 pub use repair::{drop_counted_torn_tail, last_resort_for, preview_drop_counted_torn_tail};
 
@@ -123,16 +121,16 @@ impl Tally {
 
 /// A spend to record, and optionally the one thing it pays for.
 ///
-/// With [`SpendRequest::target`] set, one call answers "may I send this
+/// With [`SpendPolicy::target`] set, one call answers "may I send this
 /// much to this address, port and protocol now, and count it": the
 /// destination is checked under the same lock, against the same reading of
 /// the pass, as the window and the ceiling, and a refusal records nothing.
 ///
-/// Build it with [`SpendRequest::new`] and set the fields you need; more
+/// Build it with [`SpendPolicy::new`] and set the fields you need; more
 /// fields may be added.
 #[derive(Clone, Debug)]
 #[non_exhaustive]
-pub struct SpendRequest<'a> {
+pub struct SpendPolicy<'a> {
     /// The counter name (one of the pass's ceilings).
     pub counter: &'a str,
     /// The amount, at least 1.
@@ -167,7 +165,7 @@ pub struct SpendRequest<'a> {
     pub additional_targets: &'a [NamedTarget],
 }
 
-impl<'a> SpendRequest<'a> {
+impl<'a> SpendPolicy<'a> {
     /// A spend of `amount` from `counter`: no note, no expected digest, no
     /// duration ("right now"), no target.
     #[must_use]
@@ -201,7 +199,7 @@ impl<'a> SpendRequest<'a> {
 /// The result of a spend that was decided (recorded or refused).
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
-pub struct SpendOutcome {
+pub struct ScalarOutcome {
     /// Instant used for the decision under the lock.
     pub now: OffsetDateTime,
     /// All matched labels in order when allowed.
@@ -226,7 +224,7 @@ pub struct SpendOutcome {
     pub digest: Digest,
     /// The pass id.
     pub pass_id: String,
-    /// The label of the destination that permits [`SpendRequest::target`],
+    /// The label of the destination that permits [`SpendPolicy::target`],
     /// when a target was given and the spend was recorded.
     pub label: Option<String>,
     /// Things the operator should know about the ledger and its witness, in
@@ -235,7 +233,7 @@ pub struct SpendOutcome {
     pub warnings: Vec<String>,
 }
 
-impl SpendOutcome {
+impl ScalarOutcome {
     /// What remains of the total after this decision.
     #[must_use]
     pub fn remaining(&self) -> Option<u64> {
@@ -1407,6 +1405,7 @@ fn check_private(path: &Path, file: &fs::File) -> Result<(), Error> {
 /// # Errors
 ///
 /// A ledger that is a link, not private, damaged, or for another pass id.
+#[cfg(test)]
 pub fn tally(loaded: &LoadedPass) -> Result<Tally, Error> {
     Ok(read_shared(loaded, false, None)?
         .0
@@ -1416,6 +1415,7 @@ pub fn tally(loaded: &LoadedPass) -> Result<Tally, Error> {
 /// Read and verify the whole ledger beside `loaded` under a shared lock:
 /// `None` when there is no ledger. The lock is held as long as the returned
 /// file is.
+#[cfg(test)]
 fn read_shared(
     loaded: &LoadedPass,
     collect: bool,
@@ -2187,6 +2187,7 @@ pub enum CheckpointExport {
 ///
 /// # Errors
 /// If the ledger or local witness is unusable or contradicts the ledger.
+#[cfg(test)]
 pub fn export_checkpoint(
     loaded: &LoadedPass,
     state: &StateDir,
@@ -2419,7 +2420,7 @@ fn create_ledger(path: &Path, pass_id: &str) -> Result<(), Error> {
 
 fn decide_spend_targets(
     loaded: &LoadedPass,
-    request: &SpendRequest<'_>,
+    request: &SpendPolicy<'_>,
     now: OffsetDateTime,
 ) -> Result<Vec<String>, TargetRefusal> {
     let labels = decide_targets(
@@ -2766,21 +2767,6 @@ fn append(locked: &mut Locked, line: &str, what: &str) -> Result<(), Error> {
 }
 
 /// Atomically check and record a spend against the pass at `pass_path`,
-/// with the witness in the state directory named by the environment
-/// ([`StateDir::from_env`]). See [`spend_in`].
-///
-/// # Errors
-///
-/// As [`spend_in`].
-pub fn spend(
-    pass_path: &Path,
-    request: &SpendRequest<'_>,
-    now: OffsetDateTime,
-) -> Result<SpendOutcome, Error> {
-    spend_in(pass_path, request, now, &StateDir::from_env())
-}
-
-/// Atomically check and record a spend against the pass at `pass_path`,
 /// keeping its witness in `state`.
 ///
 /// Under an exclusive lock on the witness and then on the ledger it re-reads
@@ -2795,7 +2781,7 @@ pub fn spend(
 /// the witness one line behind, which the next call accepts (the ledger
 /// only grew). When the ledger had no witness, or the witness saw it at
 /// another path, the witness is recorded before deciding, even if the
-/// spend is then refused; [`SpendOutcome::warnings`] says so.
+/// spend is then refused; [`ScalarOutcome::warnings`] says so.
 ///
 /// # Errors
 ///
@@ -2806,17 +2792,18 @@ pub fn spend(
 /// append or sync failed and its outcome requires reconciliation.
 /// [`Error::WitnessNotUpdated`] means the debit synced and the witness
 /// update failed.
+#[cfg(test)]
 pub fn spend_in(
     pass_path: &Path,
-    request: &SpendRequest<'_>,
+    request: &SpendPolicy<'_>,
     now: OffsetDateTime,
     state: &StateDir,
-) -> Result<SpendOutcome, Error> {
+) -> Result<ScalarOutcome, Error> {
     check_clock(now)?;
     spend_with_clock_in(pass_path, request, state, || now)
 }
 
-fn validate_request(request: &SpendRequest<'_>) -> Result<(), Error> {
+fn validate_request(request: &SpendPolicy<'_>) -> Result<(), Error> {
     if request.amount == 0 || request.amount > MAX_CEILING {
         return Err(Error::Usage(format!(
             "the amount must be a whole number from 1 to {MAX_CEILING}; nothing was recorded"
@@ -2825,7 +2812,7 @@ fn validate_request(request: &SpendRequest<'_>) -> Result<(), Error> {
     validate_spend_policy(request)
 }
 
-fn validate_spend_policy(request: &SpendRequest<'_>) -> Result<(), Error> {
+fn validate_spend_policy(request: &SpendPolicy<'_>) -> Result<(), Error> {
     if request.needed.is_negative() {
         return Err(Error::Usage(
             "the duration the work may take is negative; pass zero for \"right now\", or how long the work may take. Nothing was recorded".to_owned(),
@@ -2855,10 +2842,10 @@ fn validate_spend_policy(request: &SpendRequest<'_>) -> Result<(), Error> {
 /// As for [`spend_in`]. A failed append/sync has an uncertain outcome.
 pub fn spend_with_clock_in(
     pass_path: &Path,
-    request: &SpendRequest<'_>,
+    request: &SpendPolicy<'_>,
     state: &StateDir,
     clock: impl FnOnce() -> OffsetDateTime,
-) -> Result<SpendOutcome, Error> {
+) -> Result<ScalarOutcome, Error> {
     validate_request(request)?;
     let mut locked = lock_for_writing_notifying(
         pass_path,
@@ -2945,7 +2932,7 @@ fn clock_rollback_warning(
     // before it took the lock while another writer committed first; it is
     // not a clock that was set back.
     Some(format!(
-        "the decision clock ({}) precedes {}, the latest time recorded in the ledger (sequence {seq}), by {}; if the caller took `now` before taking the ledger lock (for example several batch writers at once), sample the clock after the lock instead: use `spend_charges_batch_with_clock_in` or `spend_with_clock_in`; otherwise check the system clock before continuing",
+        "the decision clock ({}) precedes {}, the latest time recorded in the ledger (sequence {seq}), by {}; if the caller took `now` before taking the ledger lock (for example several batch writers at once), sample the clock after the lock instead: give `Hallpass::clock` a clock function, not `Hallpass::at` with an instant taken earlier; otherwise check the system clock before continuing",
         fine_stamp(now, gap),
         fine_stamp(time, gap),
         gap_text(gap)
@@ -3045,17 +3032,17 @@ fn warn_left_counters(pass: &crate::Pass, tally: &Tally, warnings: &mut Vec<Stri
 
 fn evaluate_spend(
     loaded: &LoadedPass,
-    request: &SpendRequest<'_>,
+    request: &SpendPolicy<'_>,
     tally: &Tally,
     now: OffsetDateTime,
     mut warnings: Vec<String>,
     latest: Option<(OffsetDateTime, u64)>,
-) -> SpendOutcome {
+) -> ScalarOutcome {
     warn_clock_rollback(now, latest, &mut warnings);
     warn_left_counters(&loaded.pass, tally, &mut warnings);
     let total = loaded.pass.ceilings.get(request.counter).copied();
     let spent = tally.spent(request.counter);
-    let mut outcome = SpendOutcome {
+    let mut outcome = ScalarOutcome {
         now,
         labels: Vec::new(),
         refused_target: None,
@@ -3094,12 +3081,13 @@ fn evaluate_spend(
 ///
 /// # Errors
 /// An unusable witness, invalid request/pass or ledger inconsistency.
+#[cfg(test)]
 pub fn preview_spend_in(
     path: &Path,
-    request: &SpendRequest<'_>,
+    request: &SpendPolicy<'_>,
     now: OffsetDateTime,
     state: &StateDir,
-) -> Result<SpendOutcome, Error> {
+) -> Result<ScalarOutcome, Error> {
     check_clock(now)?;
     preview_spend_with_clock_in(path, request, state, || now)
 }
@@ -3110,10 +3098,10 @@ pub fn preview_spend_in(
 /// As [`preview_spend_in`].
 pub fn preview_spend_with_clock_in(
     path: &Path,
-    request: &SpendRequest<'_>,
+    request: &SpendPolicy<'_>,
     state: &StateDir,
     clock: impl FnOnce() -> OffsetDateTime,
-) -> Result<SpendOutcome, Error> {
+) -> Result<ScalarOutcome, Error> {
     validate_request(request)?;
     let (loaded, mut view) =
         with_requested_wait(request.lock_timeout, request.on_lock_wait, || {
@@ -3146,7 +3134,7 @@ impl LedgerView {
     /// clock was set back, or a line was written with a clock set ahead.
     /// Spends, previews, `permits` and `status` give it.
     #[must_use]
-    pub fn clock_warning(&self, now: OffsetDateTime) -> Option<String> {
+    pub(crate) fn clock_warning(&self, now: OffsetDateTime) -> Option<String> {
         clock_rollback_warning(now, self.rollback_latest())
     }
 
@@ -3336,16 +3324,6 @@ pub enum RehearsalTotals {
 }
 
 impl RehearsalTotals {
-    /// The flag of `hallpass ledger adopt` that chooses it, if any.
-    #[must_use]
-    pub const fn flag(&self) -> Option<&'static str> {
-        match self {
-            Self::Refuse => None,
-            Self::Drop(_) => Some("--drop-rehearsal"),
-            Self::Carry => Some("--carry-rehearsal"),
-        }
-    }
-
     const fn drops(this: Option<&Self>) -> bool {
         matches!(this, Some(Self::Drop(_)))
     }
@@ -3552,7 +3530,7 @@ impl Adoption {
     /// or recorded a previous witness of at least one line. From it on,
     /// every guarded spend (`--require-new-ref`) on this ledger is refused
     /// as `reference-inconclusive`, until a reference reconciliation
-    /// ([`crate::reconcile_references`]) names it or a later such adoption.
+    /// (`hallpass ledger references`) names it or a later such adoption.
     #[must_use]
     pub fn makes_references_inconclusive(&self) -> bool {
         self.checkpoint.is_some()
@@ -3744,6 +3722,7 @@ fn stale_token(pass_path: &Path) -> Error {
 ///
 /// # Errors
 /// If the state is not adoptable or any evidence is invalid.
+#[cfg(test)]
 pub fn preview_adopt(pass_path: &Path, state: &StateDir) -> Result<AdoptPreview, Error> {
     preview_adopt_with(pass_path, state, false)
 }
@@ -4039,6 +4018,7 @@ fn locked_adopt_case(
 /// is neither a ledger nor a witnessed spend). Otherwise as [`spend_in`]: an
 /// invalid pass, a damaged or foreign ledger (repair or move it aside
 /// first), an unusable state directory, a failed write.
+#[cfg(test)]
 pub fn adopt(
     pass_path: &Path,
     reason: &str,
@@ -4052,6 +4032,7 @@ pub fn adopt(
 ///
 /// # Errors
 /// As [`adopt`], or a stale preview token.
+#[cfg(test)]
 pub fn adopt_guarded(
     pass_path: &Path,
     reason: &str,
@@ -4076,6 +4057,7 @@ pub fn adopt_guarded(
 /// As [`adopt_guarded`]; a witness noted as damaged without `carry_noted`
 /// ([`Error::WitnessUnavailable`]); `carry_noted` with no such note
 /// ([`Error::Usage`]).
+#[cfg(test)]
 pub fn adopt_guarded_with(
     pass_path: &Path,
     reason: &str,
@@ -4323,7 +4305,7 @@ mod tests {
         let warning = clock_rollback_warning(NOW, Some((latest, 4))).expect("warning");
         assert_eq!(
             warning,
-            "the decision clock (2026-11-20T09:00:00.000Z) precedes 2026-11-20T09:00:00.007Z, the latest time recorded in the ledger (sequence 4), by 7 ms; if the caller took `now` before taking the ledger lock (for example several batch writers at once), sample the clock after the lock instead: use `spend_charges_batch_with_clock_in` or `spend_with_clock_in`; otherwise check the system clock before continuing"
+            "the decision clock (2026-11-20T09:00:00.000Z) precedes 2026-11-20T09:00:00.007Z, the latest time recorded in the ledger (sequence 4), by 7 ms; if the caller took `now` before taking the ledger lock (for example several batch writers at once), sample the clock after the lock instead: give `Hallpass::clock` a clock function, not `Hallpass::at` with an instant taken earlier; otherwise check the system clock before continuing"
         );
         let finer = NOW + time::Duration::microseconds(250);
         let warning = clock_rollback_warning(NOW, Some((finer, 4))).expect("warning");
@@ -4476,12 +4458,12 @@ mod tests {
             fs::write(&path, pass).expect("edited pass");
             let charges: Vec<_> = names
                 .iter()
-                .map(|counter| Charge {
+                .map(|counter| UnitCharge {
                     counter,
                     amount: MAX_CEILING,
                 })
                 .collect();
-            let spent = spend_charges_in(&path, &SpendChargesRequest::new(&charges), NOW, &state)
+            let spent = spend_charges_in(&path, &DebitRequest::new(&charges), NOW, &state)
                 .expect("spend across revisions");
             assert_eq!(spent.seq, Some(revision as u64 + 1));
             if revision == 0 {
@@ -4580,16 +4562,16 @@ mod tests {
 
         let bytes = format!("{header}{baseline}\n");
         fs::write(&ledger, &bytes).expect("ledger");
-        let charges = [Charge {
+        let charges = [UnitCharge {
             counter: NEXT_COUNTER,
             amount: MAX_CEILING,
         }];
-        let mut preview = SpendChargesRequest::new(&charges);
+        let mut preview = DebitRequest::new(&charges);
         preview.dry_run = true;
         for result in [
             preview_spend_in(
                 &path,
-                &SpendRequest::new(NEXT_COUNTER, MAX_CEILING),
+                &SpendPolicy::new(NEXT_COUNTER, MAX_CEILING),
                 NOW,
                 &state,
             )
@@ -4597,12 +4579,12 @@ mod tests {
             spend_charges_in(&path, &preview, NOW, &state).map(|_| ()),
             spend_in(
                 &path,
-                &SpendRequest::new(NEXT_COUNTER, MAX_CEILING),
+                &SpendPolicy::new(NEXT_COUNTER, MAX_CEILING),
                 NOW,
                 &state,
             )
             .map(|_| ()),
-            spend_charges_in(&path, &SpendChargesRequest::new(&charges), NOW, &state).map(|_| ()),
+            spend_charges_in(&path, &DebitRequest::new(&charges), NOW, &state).map(|_| ()),
         ] {
             let error = result.expect_err("witness size refusal");
             assert!(error.to_string().contains("size limit"), "{error}");
@@ -4638,8 +4620,8 @@ mod tests {
         );
     }
 
-    fn request(counter: &str, amount: u64) -> SpendRequest<'_> {
-        SpendRequest::new(counter, amount)
+    fn request(counter: &str, amount: u64) -> SpendPolicy<'_> {
+        SpendPolicy::new(counter, amount)
     }
 
     fn synthetic_history(count: u64) -> Vec<u8> {
@@ -5484,7 +5466,7 @@ mod tests {
 
     // ---- the witness ---------------------------------------------------
 
-    fn ok(path: &Path, state: &StateDir, counter: &str, n: u64) -> SpendOutcome {
+    fn ok(path: &Path, state: &StateDir, counter: &str, n: u64) -> ScalarOutcome {
         let out = spend_in(path, &request(counter, n), NOW, state).expect("spend");
         assert_eq!(out.refusal, None, "{out:?}");
         out
@@ -5840,6 +5822,44 @@ mod tests {
                 ),
                 "{to}"
             );
+        }
+    }
+}
+
+/// The escape list of `display_safe` against the Unicode tables the
+/// integration tests share.
+#[cfg(test)]
+#[path = "../tests/unicode_lists/mod.rs"]
+mod unicode_lists;
+
+#[cfg(test)]
+mod display_safe_tests {
+    use super::unicode_lists::must_escape;
+
+    fn code_point(c: char) -> String {
+        format!("U+{:04X}", u32::from(c))
+    }
+
+    #[test]
+    fn the_escaped_characters_are_exactly_the_known_list() {
+        for c in (0..=0x10_ffff_u32).filter_map(char::from_u32) {
+            if c == '\\' {
+                continue;
+            }
+            let text = c.to_string();
+            let shown = super::display_safe(&text);
+            let escaped = format!("\\u{{{:04x}}}", u32::from(c));
+            if must_escape(c) {
+                assert_eq!(shown, escaped, "{}", code_point(c));
+                // Rust's own Unicode tables agree that it is not printable, but
+                // for the Hangul fillers: letters (Lo) to Rust, which show
+                // nothing or a blank.
+                if !matches!(c, '\u{115f}' | '\u{1160}' | '\u{3164}' | '\u{ffa0}') {
+                    assert_ne!(c.escape_debug().to_string(), text, "{}", code_point(c));
+                }
+            } else {
+                assert_eq!(shown, text, "{}", code_point(c));
+            }
         }
     }
 }

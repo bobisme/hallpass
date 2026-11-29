@@ -159,7 +159,7 @@ the window must stay open that long:
 ```console
 $ hallpass --format json spend --to 192.0.2.10:5060/udp --duration 120 --note run-0001 --pass engagement.pass.toml -- calls
 exit 0
-{"result": "allowed", "target": "192.0.2.10:5060/udp", "label": "sip-edge", "counter": "calls", "n": 1, "spent": 1, "total": 2, "remaining": 1, "seq": 1, "refusal": null}
+{"result": "allowed", "charges": [{"counter": "calls", "n": 1, "total": 2, "spent": 1, "remaining": 1, "projected_spent": null}], "targets": [{"target": "192.0.2.10:5060/udp", "name": null, "label": "sip-edge"}], "seq": 1, "refusal": null}
 ```
 
 The media address of that call is another destination question. It is not
@@ -176,7 +176,7 @@ An address the owner did not list is refused, and the count does not move:
 ```console
 $ hallpass --format json spend --to 192.0.2.11:5060/udp --pass engagement.pass.toml -- calls
 exit 2
-{"result": "refused", "spent": 1, "seq": null, "label": null, "refusal": {"code": "address-not-listed"}}
+{"result": "refused", "charges": [{"counter": "calls", "n": 1, "spent": 1}], "targets": [{"target": "192.0.2.11:5060/udp", "label": null}], "seq": null, "refusal": {"code": "address-not-listed"}}
 ```
 
 The second call is the last one the owner approved:
@@ -184,10 +184,10 @@ The second call is the last one the owner approved:
 ```console
 $ hallpass --format json spend --to 192.0.2.10:5060/udp --pass engagement.pass.toml -- calls
 exit 0
-{"result": "allowed", "spent": 2, "remaining": 0, "seq": 2}
+{"result": "allowed", "charges": [{"counter": "calls", "spent": 2, "remaining": 0}], "seq": 2}
 $ hallpass --format json spend --to 192.0.2.10:5060/udp --pass engagement.pass.toml -- calls
 exit 2
-{"result": "refused", "spent": 2, "seq": null, "refusal": {"code": "ceiling-reached"}}
+{"result": "refused", "charges": [{"counter": "calls", "spent": 2}], "seq": null, "refusal": {"code": "ceiling-reached"}}
 ```
 
 A command line that hallpass cannot read is an error object too, never
@@ -408,7 +408,7 @@ To check several known destinations together, repeat `--to` up to 64 times.
 Attach a name to its endpoint as `--to 192.0.2.10:443/tcp@app.example.org`.
 The separate `--name` form takes exactly one target. One refused target
 refuses the whole unit and `refused_target` gives its one-based position.
-The Rust path is `permits_in` with an ordered slice of `NamedTarget` values.
+The Rust path is `Hallpass::permits` with a `PermitRequest` of ordered `NamedTarget` values.
 
 A spend error with `error.recording = "recorded"` identifies a durable debit
 by `error.ledger` and `error.seq`. With `"uncertain"`, the append or sync
@@ -440,7 +440,7 @@ debited, and the unit may be submitted again after the cause (a full disk, a
 file size limit) is fixed. [Recover from a failed write](EVIDENCE.md#recover-from-a-failed-write)
 
 A real spend can bound writer lock acquisition with `--lock-timeout-ms N`
-or `SpendRequest::lock_timeout` (also on the policy of a multi-charge request).
+or `Hallpass::lock_timeout`.
 Both locks share one monotonic deadline. Zero tries each immediately and
 omission waits indefinitely. Exit 1 with `error.code = "lock-timeout"` and
 `recording = "not-recorded"` means this attempt appended no debit. Initial
@@ -452,10 +452,10 @@ Every other command that takes the ledger lock accepts the same option with
 the same meaning: `permits`, `status`, `ledger show`, a preview, `pass capacity`,
 `pass rehearse`, `ledger receipt`, the audits, `audit manifest`, `ledger backups`,
 `ledger checkpoint`, `ledger verify`, `ledger adopt`, `ledger references` and `pass diff
---budget-impact` ([Lock wait](spec.md#lock-wait)). In Rust, a preview takes
-the limit from its request's `lock_timeout`, and every other read takes it
-from `hallpass::with_lock_wait(Some(limit), None, || ...)` around the call,
-for example around `permits_in`.
+--budget-impact` ([Lock wait](spec.md#lock-wait)). In Rust, every call of a
+`Hallpass` handle takes the limit from `Hallpass::lock_timeout`, and any
+other read (an audit) takes it from
+`hallpass::with_lock_wait(Some(limit), None, || ...)` around the call.
 
 A `witness-unavailable` error also has `recording = "not-recorded"`: the
 spend stopped before it appended a debit. The exception is `adopt` when the
@@ -478,24 +478,20 @@ reconcile must invoke zero callbacks.
 The integration suite also supplies real CLI output acquired with the
 production clock. [Fixtures](conformance/cases.json) · [Reference decoder](conformance/check.py)
 
-Build the version 3 `expected` object from the outgoing request before running
-the CLI. Record the exact pass path argument in `file`. Pin the reviewed `digest` with `--digest`, record its `pass_id`,
-and set `mode` to `scalar` for positional COUNTER or `charges` for --charge.
+Build the version 4 `expected` object from the outgoing request before running
+the CLI. Record the exact pass path argument in `file`. Pin the reviewed `digest` with `--digest`, and record its `pass_id`.
 List the ordered costs as `charges` with `counter` and positive integer `n`,
-including the scalar cost. List ordered `targets` with a canonical literal
+one entry for a positional COUNTER too. List ordered `targets` with a canonical literal
 `target` (IPv6 in brackets) and canonical `name` (lowercase, trailing dot
 removed, or null for an unnamed endpoint). Supply `record_targets` and
 any `caller_ref` or `note` from the request. A targetless unit uses an empty
-array. The decoder checks repeated scalar fields and receipt data against
-the matching array entries. The requested duration is evaluated by Hallpass
+array. The decoder reads every cost from the reply's `charges` and every
+target from its `targets`, and checks receipt data against them; a reply
+has no single `counter`, `spent` or `target` fields.
+The requested duration is evaluated by Hallpass
 and is absent from the spend reply. A sequence identifies the committed debit.
 The caller retains responsibility for correlating each subprocess with its request.
-The decoder also accepts replies from releases that omitted charges on a
-plain scalar spend or the scalar fields on --charge. It passes a targetless
-unit and shows its warning.
-
-The reference runner also runs the [version 2 scalar fixtures](conformance/cases-v2.json).
-New integrations should use version 3 for complete request checking.
+The decoder passes a targetless unit and shows its warning.
 
 For the shortest caller that applies this check, see the [minimal
 caller](minimal-caller/minimal_caller.py). For a complete caller that journals each unit, gates its callback with
@@ -523,11 +519,10 @@ charges array with counter, n, total, spent and remaining for each charge.
 A refusal has result "refused", no sequence, and unchanged balances. Text
 output shows the sequence and per-counter balances.
 
-Every spend reply has the same keys, whatever the flags. The charges array
-is always present, also for a positional COUNTER. The scalar fields counter,
-n, total, spent, remaining and projected_spent repeat the first charge, as
-target, name and label repeat the first target. When the unit charges
-several counters, read the charges array. The
+Every spend reply has the same keys, whatever the flags. Each cost is in
+the charges array and each target in the targets array, also for a
+positional COUNTER and a single --to; there are no separate fields for the
+first one. The
 receipt is null unless a committed debit retained one. Its caller_ref is
 null without --caller-ref, and each of its targets has a name, null for an
 unnamed endpoint. The [JSON field list](spec.md#json-fields) gives every key.
@@ -642,33 +637,33 @@ and matched label for each checked target.
 
 ## The library
 
-For Rust callers the same decision is `hallpass::spend` with
-`SpendRequest::target` set. Depend on the crate with
-`default-features = false` to leave out the command-line parser. The clock
-is an argument everywhere: the library never reads it.
+For Rust callers the same decision is `Hallpass::spend`: open a handle on
+the pass with `Hallpass::open`, and pass it a `SpendRequest` with the
+charge and the target. The command line makes the same call. Depend on the
+crate with `default-features = false` to leave out the command-line parser.
+The handle samples the clock (the system clock, or the one given to
+`Hallpass::clock`) after it holds the locks and has verified the ledger.
 
 ```rust,no_run
 use std::path::Path;
 
-use hallpass::time::{Duration, OffsetDateTime};
-use hallpass::{Digest, Error, SpendRequest, Target};
+use hallpass::time::Duration;
+use hallpass::{Charge, Digest, Error, Hallpass, SpendRequest, Target};
 
 /// `Ok(None)`: counted, send now. `Ok(Some(why))`: the pass refuses, do not
 /// send. `Err`: hallpass could not decide, do not send.
 fn may_send_one_call(
-    pass_file: &Path,
+    pass: &Hallpass,
     confirmed: Digest,
     to: &str,
     longest_call: Duration,
 ) -> Result<Option<String>, Error> {
     let target: Target = to.parse().map_err(Error::Usage)?;
-    let mut request = SpendRequest::new("calls", 1);
-    request.target = Some(target);
-    request.needed = longest_call;
-    request.expect_digest = Some(confirmed);
-    let outcome = hallpass::spend_with_clock_in(
-        pass_file, &request, &hallpass::StateDir::from_env(), OffsetDateTime::now_utc,
-    )?;
+    let request = SpendRequest::new(Charge::new("calls", 1))
+        .to(target)
+        .duration(longest_call)
+        .digest(confirmed);
+    let outcome = pass.spend(&request)?;
     for warning in &outcome.warnings {
         eprintln!("hallpass: {warning}");
     }
@@ -676,15 +671,10 @@ fn may_send_one_call(
 }
 
 fn main() -> Result<(), Error> {
-    let pass_file = Path::new("engagement.pass.toml");
+    let pass = Hallpass::open(Path::new("engagement.pass.toml"));
     // Once, at start: validate, show the operator, keep the digest.
-    let loaded = hallpass::load(pass_file)?;
-    match may_send_one_call(
-        pass_file,
-        loaded.digest,
-        "192.0.2.10:5060/udp",
-        Duration::minutes(2),
-    )? {
+    let loaded = pass.load()?;
+    match may_send_one_call(&pass, loaded.digest, "192.0.2.10:5060/udp", Duration::minutes(2))? {
         None => println!("send"),
         Some(why) => println!("do not send: {why}"),
     }
@@ -694,27 +684,25 @@ fn main() -> Result<(), Error> {
 
 ### Reserve a compound call without a paid prefix
 
-Use `spend_charges_batch*` when one external operation will submit several
+Use `Hallpass::spend_batch` when one external operation will submit several
 distinct requests only if all of them can be reserved. Build one
-`SpendChargesRequest` per request with exactly one `Charge { amount: 1, ..
-}`, a distinct `caller_ref`, `require_new_ref = true`, and an optional
-`policy.target` with `record_targets = true`. Pass their slice to
-`SpendChargesBatchRequest::new`. The batch accepts at most
-`MAX_DEBIT_BATCH_UNITS` (1024) units and one common counter. Its
-`lock_timeout` and `on_lock_wait` govern the one lock acquisition; per-unit
-lock settings are refused.
+`SpendRequest` per request with exactly one charge of amount 1
+(`Charge::new(counter, 1)`), a distinct `.caller_ref(..)` with
+`.require_new_ref()`, and an optional `.to(target)` with `.record_target()`.
+Pass their slice to `spend_batch`. The batch accepts at most
+`MAX_DEBIT_BATCH_UNITS` (1024) units and one common counter. The handle's
+`lock_timeout` and `on_lock_wait` govern the one lock acquisition.
 
-When several callers batch at the same time, call
-`spend_charges_batch_with_clock_in` and pass a clock function, not
-`spend_charges_batch_in` with a `now` you sampled earlier. The function
-runs after both locks are held, so each line is stamped no earlier than the
-one before it. A `now` sampled before the lock can fall a few milliseconds
-behind a line that another caller committed while you waited; the ledger
-then warns that the decision clock precedes its latest time.
+The handle calls its clock after both locks are held, so each line is
+stamped no earlier than the one before it, also when several callers batch
+at the same time. Do not give `Hallpass::at` an instant sampled before the
+call: it can fall a few milliseconds behind a line that another caller
+committed while you waited, and the ledger then warns that the decision
+clock precedes its latest time.
 
 A refusal has `units.is_empty()`, leaves the actual `spent` unchanged and
 names `refused_unit`; do not send any member. Success has one
-`SpendChargesBatchUnitOutcome` per request, in order, with a distinct
+`BatchUnitOutcome` per request, in order, with a distinct
 sequence and the exact receipt retained in the ledger. Persist the intended
 references before calling and persist those outcomes before sending. After
 any error, send nothing and reconcile every reference with
@@ -791,7 +779,7 @@ the file again.
 - **That a counted unit was sent.** A debit records admission for one unit.
   When you opt in to a receipt, it can also record a caller reference and
   the targets checked. Keep the returned `seq` and digest with your own run record.
-- **Time after the decision.** The CLI samples its spend clock under the writer locks after preparatory witness writes and immediately before evaluating policy. Status, permits and spend previews sample after evidence verification. Time between return and the end of work must still fit the approved window. Rust callers using explicit-time `spend_in` supply their own decision instant.
+- **Time after the decision.** The CLI samples its spend clock under the writer locks after preparatory witness writes and immediately before evaluating policy. Status, permits and spend previews sample after evidence verification. Time between return and the end of work must still fit the approved window. Rust callers that fix the instant with `Hallpass::at` supply their own decision instant.
 
 ## Accounting after a crash
 

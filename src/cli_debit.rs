@@ -6,12 +6,12 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use clap::Args;
-use hallpass::{
-    Charge, ChargeOutcome, DebitReceipt, Digest, Error, HostName, NamedTarget, ReferenceEvidence,
-    Refusal, SpendOutcome, SpendRequest, StateDir, capacity, stamp,
+use crate::{
+    Charge, ChargeOutcome, DebitReceipt, Digest, Error, NamedTarget, ReferenceEvidence, Refusal,
+    SpendRequest, stamp,
     time::{Duration, OffsetDateTime},
 };
+use clap::Args;
 use serde::Serialize;
 use serde_json::{Value, json};
 
@@ -33,23 +33,6 @@ pub struct ChargeReply<'a> {
     spent: u64,
     remaining: Option<u64>,
     projected_spent: Option<u64>,
-}
-
-impl<'a> ChargeReply<'a> {
-    /// The single charge of a scalar spend. A positive preview projects the
-    /// balance after the charge.
-    pub fn scalar(outcome: &'a SpendOutcome, dry_run: bool) -> Self {
-        Self {
-            counter: &outcome.counter,
-            n: outcome.amount,
-            total: outcome.total,
-            spent: outcome.spent,
-            remaining: outcome.remaining(),
-            projected_spent: (dry_run && outcome.refusal.is_none())
-                .then(|| outcome.spent.checked_add(outcome.amount))
-                .flatten(),
-        }
-    }
 }
 
 impl<'a> From<&'a ChargeOutcome> for ChargeReply<'a> {
@@ -121,13 +104,9 @@ pub struct SpendReply<'a> {
 }
 
 impl SpendReply<'_> {
-    /// The JSON reply. Every spend reply has the same keys. The scalar
-    /// counter fields repeat the first charge, as the scalar target fields
-    /// repeat the first target; a caller of a multi-charge spend reads
-    /// `charges`.
+    /// The JSON reply. Every spend reply has the same keys: each charge is
+    /// in `charges` and each target in `targets`, even for one of each.
     pub fn json(&self) -> Value {
-        let only = self.charges.first();
-        let first = self.targets.first();
         let mut warnings = self.warnings.to_vec();
         if self.refusal.is_none() && self.targets.is_empty() {
             warnings.push(NO_TARGET_CHECKED.to_owned());
@@ -141,19 +120,10 @@ impl SpendReply<'_> {
             "now": stamp(self.now),
             "test_clock": self.test_clock,
             "charges": self.charges,
-            "counter": only.map(|c| c.counter),
-            "n": only.map(|c| c.n),
-            "total": only.and_then(|c| c.total),
-            "spent": only.map(|c| c.spent),
-            "remaining": only.and_then(|c| c.remaining),
-            "projected_spent": only.and_then(|c| c.projected_spent),
             "seq": self.seq,
             "note": self.note,
             "targets": targets_json(self.targets, self.labels),
             "refused_target": self.refused_target,
-            "target": first.map(|t| t.target.to_string()),
-            "name": first.and_then(|t| t.name.as_ref()).map(HostName::as_str),
-            "label": self.labels.first(),
             "receipt": self.receipt.map(ReceiptReply::from),
             "refusal": self.refusal.map(refusal_json),
             "reference_evidence": self.reference_evidence,
@@ -199,13 +169,13 @@ where
     if text.is_empty() || !text.bytes().all(|b| b.is_ascii_digit()) {
         return Err(format!(
             "{} is not a whole number of {unit}: write digits only, with no unit letters, a number from 0 to {max}",
-            hallpass::display_quoted(text)
+            crate::display_quoted(text)
         ));
     }
     let over = || {
         format!(
             "{} is over the limit: a whole number of {unit} from 0 to {max}; write a smaller number",
-            hallpass::display_quoted(text)
+            crate::display_quoted(text)
         )
     };
     let value = text.parse::<u64>().map_err(|_| over())?;
@@ -240,8 +210,8 @@ fn parse_amount(text: &str) -> Result<u64, String> {
         text.parse::<u64>().map_err(|_| {
             format!(
                 "N must be a whole number from 1 to {}, not {}. Write an amount in that range",
-                hallpass::MAX_CEILING,
-                hallpass::display_quoted(text)
+                crate::MAX_CEILING,
+                crate::display_quoted(text)
             )
         })
     } else {
@@ -295,29 +265,27 @@ impl DebitUnit {
         Ok((digest, targets))
     }
 
-    pub fn policy<'a>(
-        &'a self,
-        digest: Option<Digest>,
-        targets: &'a [NamedTarget],
-    ) -> SpendRequest<'a> {
-        let mut request = SpendRequest::new(
-            self.counter.as_deref().unwrap_or_default(),
-            self.amount.unwrap_or(1),
-        );
-        request.expect_digest = digest;
-        request.needed = Duration::seconds(i64::from(self.duration));
-        request.target = targets.first().map(|t| t.target);
-        request.name = targets.first().and_then(|t| t.name.as_ref());
-        request.additional_targets = targets.get(1..).unwrap_or_default();
-        request
+    /// The unit as a library request: its charges, targets, digest and
+    /// duration.
+    pub fn request(&self) -> Result<SpendRequest, Error> {
+        let (digest, targets) = self.policy_inputs()?;
+        let mut charges = self.charges()?.into_iter();
+        let Some(first) = charges.next() else {
+            return Err(Error::Usage(
+                "supply COUNTER or at least one --charge COUNTER=N".to_owned(),
+            ));
+        };
+        let mut request = SpendRequest::new(first);
+        request.charges.extend(charges);
+        request.targets = targets;
+        request.digest = digest;
+        request.duration = Duration::seconds(i64::from(self.duration));
+        Ok(request)
     }
 
-    pub fn charges(&self) -> Result<Vec<Charge<'_>>, Error> {
+    fn charges(&self) -> Result<Vec<Charge>, Error> {
         if let Some(counter) = &self.counter {
-            return Ok(vec![Charge {
-                counter,
-                amount: self.amount.unwrap_or(1),
-            }]);
+            return Ok(vec![Charge::new(counter, self.amount.unwrap_or(1))]);
         }
         self.charges
             .iter()
@@ -340,7 +308,7 @@ impl DebitUnit {
                     return Err(Error::Usage(format!(
                         "--charge {} has an amount that is not a whole number: an amount is digits only, from 1 to {}. Write for example {}=100",
                         safe(charge),
-                        hallpass::MAX_CEILING,
+                        crate::MAX_CEILING,
                         safe(counter)
                     )));
                 }
@@ -348,10 +316,10 @@ impl DebitUnit {
                     Error::Usage(format!(
                         "--charge {} has an amount over the limit: an amount is a whole number from 1 to {}. Charge an amount in that range",
                         safe(charge),
-                        hallpass::MAX_CEILING
+                        crate::MAX_CEILING
                     ))
                 })?;
-                Ok(Charge { counter, amount })
+                Ok(Charge::new(counter, amount))
             })
             .collect()
     }
@@ -373,30 +341,22 @@ fn without_recording_note(mut refusal: Refusal) -> Refusal {
 pub fn order_hint(command: &str, unit: &DebitUnit) -> Option<String> {
     let counter = unit.counter.as_deref()?;
     let file = unit.file.to_str()?;
-    if unit.file.exists() || !Path::new(counter).is_file() || !hallpass::is_counter_name(file) {
+    if unit.file.exists() || !Path::new(counter).is_file() || !crate::is_counter_name(file) {
         return None;
     }
     Some(format!(
         "--pass names the pass file and COUNTER the counter: try `hallpass {command} --pass {} {}`",
-        crate::cli_short::shell_word(counter),
-        crate::cli_short::shell_word(file)
+        super::cli_short::shell_word(counter),
+        super::cli_short::shell_word(file)
     ))
 }
 
 pub fn run_capacity(unit: &DebitUnit, clock: &Clock) -> Output {
     let file = &unit.file;
     let evaluate = || {
-        let (digest, targets) = unit.policy_inputs()?;
-        let policy = unit.policy(digest, &targets);
-        let charges = unit.charges()?;
-        let decision = capacity::capacity_with_clock_in(
-            file,
-            &charges,
-            &policy,
-            &StateDir::from_env(),
-            || clock.sample(),
-        )?;
-        Ok::<_, Error>((decision, targets))
+        let request = unit.request()?;
+        let decision = clock.hallpass(file).capacity(&request)?;
+        Ok::<_, Error>((decision, request.targets))
     };
     let (outcome, targets) = match evaluate() {
         Ok(answer) => answer,

@@ -19,7 +19,7 @@
 //!   for ("If ...", "For a ledger, ..."). The rule drops explanation, never a command that is the
 //!   only way out, because `Next:` and the pointer always remain.
 
-use hallpass::{BLANK_LINE, COPY_IN_USE, CUT_SHORT, Error, LastResort, MOVED_ON_PURPOSE, NUL_LINE};
+use crate::{BLANK_LINE, COPY_IN_USE, CUT_SHORT, Error, LastResort, MOVED_ON_PURPOSE, NUL_LINE};
 
 use super::readable::{self, BULLETS};
 
@@ -36,8 +36,8 @@ pub struct Short {
 }
 
 /// The bullets of an error's short form. `detail` is the full message as
-/// lines ([`hallpass::Summary::detail`]); `next` is its next step; `resort`
-/// is the last resort [`hallpass::last_resort_for`] picked, when it read
+/// lines ([`crate::Summary::detail`]); `next` is its next step; `resort`
+/// is the last resort [`crate::last_resort_for`] picked, when it read
 /// the witness.
 pub fn error(
     error: &Error,
@@ -57,7 +57,7 @@ pub fn error(
             let mut b = vec![format!(
                 "the witness recorded sequence {} (spent: {}){seen}.",
                 m.seq,
-                hallpass::totals_text(&m.totals),
+                crate::totals_text(&m.totals),
             )];
             // One bullet: the stop condition goes with the way back.
             b.push(format!(
@@ -78,7 +78,7 @@ pub fn error(
                 "the intact ledger is {} (last logical sequence {}, spent: {}).",
                 e.live.display(),
                 e.seq,
-                hallpass::totals_text(&e.totals)
+                crate::totals_text(&e.totals)
             )];
             if let Some(n) = e.stale_seq.filter(|_| e.expected_exists) {
                 b.push(format!(
@@ -416,7 +416,7 @@ pub fn step(text: &str, keep: usize) -> String {
     kept.join(" ")
 }
 
-/// How [`hallpass::LastResort::steps`] starts.
+/// How [`crate::LastResort::steps`] starts.
 const LAST_RESORT: &str = "If no backup copy exists, the last resort is";
 
 /// The last resort in one sentence: its first command, and what it does to

@@ -1,10 +1,17 @@
-//! Local, read-only reconciliation, receipt auditing and backup comparison.
+//! Local, read-only reconciliation, receipt auditing and backup comparison,
+//! and the private archive of exact pass bytes and signature records that
+//! the audits replay against.
 pub use super::evidence_charges::{
     ChargeAudit, ChargeMismatch, ChargeMismatches, audit_charges, audit_charges_with,
 };
 pub use super::evidence_manifest::{
     MAX_MANIFEST_BYTES, MAX_MANIFEST_ROWS, ReconcileDifference, ReconcileRow, Reconciliation,
     reconcile,
+};
+pub use crate::archive::{
+    APPROVAL_NAMESPACE, ArchivedSignature, MAX_SIGNATURE_BYTES, Provenance, SignedApproval,
+    archive_pass, archive_pass_bytes, archive_provenance, archive_verified_signature,
+    retrieve_pass,
 };
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -16,9 +23,9 @@ use super::{
     exists, inspect_candidate, inspect_candidate_checkpoints, rfc3339, visit_view,
 };
 use crate::{
-    Decision, Digest, Error, HostName, LoadedPass, Pass, Problem, SignedApproval, StateDir, Target,
+    Decision, Digest, Error, HostName, LoadedPass, Pass, Problem, StateDir, Target,
     archive::read_revision,
-    display_quoted, retrieve_pass,
+    display_quoted,
     time::{Duration, OffsetDateTime},
 };
 use std::path::{Path, PathBuf};
@@ -1957,7 +1964,7 @@ mod ancestry_tests {
     use super::*;
     #[test]
     fn changed_first_duplicate_is_not_a_group_representative() {
-        use crate::{SpendRequest, ledger_path, spend_in};
+        use crate::{SpendPolicy, ledger_path, spend_in};
         use std::fs;
         let temp = tempfile::tempdir().expect("temporary directory");
         let pass = temp.path().join("approval");
@@ -1971,7 +1978,7 @@ mod ancestry_tests {
         .expect("pass");
         let state = StateDir::new(temp.path().join("state"));
         let now = time::macros::datetime!(2026-11-20 12:00 UTC);
-        spend_in(&pass, &SpendRequest::new("calls", 1), now, &state).expect("debit");
+        spend_in(&pass, &SpendPolicy::new("calls", 1), now, &state).expect("debit");
         let ledger = ledger_path(&pass);
         let copy = temp.path().join("copy");
         fs::copy(&ledger, &copy).expect("duplicate");
@@ -2002,7 +2009,7 @@ mod ancestry_tests {
                 }
             })
             .collect();
-        spend_in(&pass, &SpendRequest::new("calls", 1), now, &state).expect("advance first copy");
+        spend_in(&pass, &SpendPolicy::new("calls", 1), now, &state).expect("advance first copy");
         let mut errors = 0;
         let ancestry = analyze_ancestry(&paths, &mut candidates, &mut errors).expect("ancestry");
         assert_eq!(errors, 1);

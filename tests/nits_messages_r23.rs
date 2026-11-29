@@ -162,20 +162,6 @@ fn a_whole_second_clock_warning_keeps_plain_times() {
 }
 
 #[test]
-fn a_part_second_wait_reads_less_than_one_second() {
-    use hallpass::time::Duration as Span;
-    assert_eq!(hallpass::span_until(Span::milliseconds(1)), "less than 1 s");
-    assert_eq!(
-        hallpass::span_until(Span::milliseconds(999)),
-        "less than 1 s"
-    );
-    // A whole second, or more with a part second, still rounds up.
-    assert_eq!(hallpass::span_until(Span::milliseconds(1500)), "2 s");
-    assert_eq!(hallpass::span_until(Span::seconds(3)), "3 s");
-    assert_eq!(hallpass::span_until(Span::ZERO), "0 s");
-}
-
-#[test]
 fn a_directory_with_a_wrong_mode_is_called_a_directory() {
     let case = Case::new();
     let archive = case.path("arch");

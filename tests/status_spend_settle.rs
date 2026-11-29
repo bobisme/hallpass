@@ -138,7 +138,7 @@ fn status_on_a_revoked_earlier_pass_leads_with_the_refusal() {
 }
 
 #[test]
-fn single_counter_fields_mirror_the_first_charge() {
+fn every_charge_and_target_is_in_the_lists_only() {
     let f = Fixture::new();
     let (exit, v) = f.run(
         "spend",
@@ -153,15 +153,27 @@ fn single_counter_fields_mirror_the_first_charge() {
     );
     assert_eq!(exit, 0, "{v}");
     assert_eq!(v["charges"].as_array().expect("charges").len(), 2);
-    assert_eq!(v["counter"], "calls");
-    assert_eq!(v["n"], 2);
-    assert_eq!(v["spent"], 2);
-    assert_eq!(v["total"], 5);
-    assert_eq!(v["remaining"], 3);
-    for key in ["counter", "n", "total", "spent", "remaining"] {
-        assert_eq!(v[key], v["charges"][0][key], "{key}");
+    let first = &v["charges"][0];
+    assert_eq!(first["counter"], "calls");
+    assert_eq!(first["n"], 2);
+    assert_eq!(first["spent"], 2);
+    assert_eq!(first["total"], 5);
+    assert_eq!(first["remaining"], 3);
+    assert_eq!(v["targets"][0]["target"], TARGET);
+    // No single-charge or single-target copy beside the lists.
+    for key in [
+        "counter",
+        "n",
+        "total",
+        "spent",
+        "remaining",
+        "projected_spent",
+        "target",
+        "name",
+        "label",
+    ] {
+        assert!(v.get(key).is_none(), "{key}: {v}");
     }
-    assert_eq!(v["target"], v["targets"][0]["target"]);
 }
 
 #[test]

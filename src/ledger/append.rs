@@ -140,9 +140,9 @@ mod tests {
     use super::fault;
     use crate::files::size_limit_fault::LIMIT;
     use crate::{
-        Charge, Error, SpendChargesBatchRequest, SpendChargesRequest, SpendRequest, StateDir,
-        WitnessStatus, adopt, drop_torn_tail, ledger_path, load, preview_drop_torn_tail,
-        read_ledger, reconcile_references, spend_charges_batch_in, spend_in,
+        DebitBatchRequest, DebitRequest, Error, SpendPolicy, StateDir, UnitCharge, WitnessStatus,
+        adopt, drop_torn_tail, ledger_path, load, preview_drop_torn_tail, read_ledger,
+        reconcile_references, spend_charges_batch_in, spend_in,
     };
 
     const NOW: OffsetDateTime = datetime!(2026-11-20 09:00 UTC);
@@ -153,12 +153,12 @@ mod tests {
         fs::write(&path, crate::pass::tests::GOOD).expect("pass");
         fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).expect("chmod");
         let state = StateDir::new(dir.path().join("state"));
-        spend_in(&path, &SpendRequest::new("calls", 1), NOW, &state).expect("first spend");
+        spend_in(&path, &SpendPolicy::new("calls", 1), NOW, &state).expect("first spend");
         (dir, path, state)
     }
 
-    fn spend(path: &std::path::Path, state: &StateDir) -> Result<crate::SpendOutcome, Error> {
-        spend_in(path, &SpendRequest::new("calls", 1), NOW, state)
+    fn spend(path: &std::path::Path, state: &StateDir) -> Result<crate::ScalarOutcome, Error> {
+        spend_in(path, &SpendPolicy::new("calls", 1), NOW, state)
     }
 
     fn view(path: &std::path::Path, state: &StateDir) -> crate::LedgerView {
@@ -185,20 +185,20 @@ mod tests {
     fn a_failed_batch_write_is_rolled_back_whole() {
         let (_dir, path, state) = setup();
         let before = fs::read(ledger_path(&path)).expect("ledger");
-        let charges = [Charge {
+        let charges = [UnitCharge {
             counter: "calls",
             amount: 1,
         }];
-        let units: Vec<SpendChargesRequest<'_>> = ["unit/1", "unit/2", "unit/3"]
+        let units: Vec<DebitRequest<'_>> = ["unit/1", "unit/2", "unit/3"]
             .iter()
             .map(|reference| {
-                let mut unit = SpendChargesRequest::new(&charges);
+                let mut unit = DebitRequest::new(&charges);
                 unit.caller_ref = Some(reference);
                 unit.require_new_ref = true;
                 unit
             })
             .collect();
-        let batch = SpendChargesBatchRequest::new(&units);
+        let batch = DebitBatchRequest::new(&units);
         fault::WRITE.set(Some(150));
         let failed = spend_charges_batch_in(&path, &batch, NOW, &state).expect_err("short write");
         assert!(matches!(failed, Error::AppendRolledBack { .. }), "{failed}");
@@ -246,20 +246,20 @@ mod tests {
         let (_dir, path, state) = setup();
         let ledger = ledger_path(&path);
         let before = fs::read(&ledger).expect("ledger");
-        let charges = [Charge {
+        let charges = [UnitCharge {
             counter: "calls",
             amount: 1,
         }];
-        let units: Vec<SpendChargesRequest<'_>> = ["unit/1", "unit/2"]
+        let units: Vec<DebitRequest<'_>> = ["unit/1", "unit/2"]
             .iter()
             .map(|reference| {
-                let mut unit = SpendChargesRequest::new(&charges);
+                let mut unit = DebitRequest::new(&charges);
                 unit.caller_ref = Some(reference);
                 unit.require_new_ref = true;
                 unit
             })
             .collect();
-        let batch = SpendChargesBatchRequest::new(&units);
+        let batch = DebitBatchRequest::new(&units);
         // Measure the batch on a twin ledger, then leave room for all of it
         // but one byte: its first line would fit, the whole batch does not.
         let (_twin_dir, twin, twin_state) = setup();

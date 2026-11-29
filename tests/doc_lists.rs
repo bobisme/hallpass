@@ -7,7 +7,7 @@
 //! complete, and a new code fails this test until the spec lists it. The
 //! commands come from `hallpass help --format json`, the JSON fields from
 //! real replies, and the test-clock commands from `CLOCK_COMMANDS` in
-//! `src/main.rs`.
+//! `src/cli.rs`.
 
 use std::collections::BTreeSet;
 use std::path::PathBuf;
@@ -17,7 +17,7 @@ use hallpass::{Error, RefusalCode};
 const SPEC: &str = include_str!("../docs/spec.md");
 const DECISION_RS: &str = include_str!("../src/decision.rs");
 const ERROR_RS: &str = include_str!("../src/error.rs");
-const MAIN_RS: &str = include_str!("../src/main.rs");
+const CLI_RS: &str = include_str!("../src/cli.rs");
 
 /// The text of the spec without its fenced code blocks.
 fn prose(text: &str) -> String {
@@ -149,10 +149,10 @@ fn error_codes() -> BTreeSet<String> {
 /// The names in `CLOCK_COMMANDS`, the commands `command_clock` gives the
 /// clock to.
 fn clock_commands() -> BTreeSet<String> {
-    let start = MAIN_RS
+    let start = CLI_RS
         .find("const CLOCK_COMMANDS: &[&str] = &[\n")
-        .expect("`CLOCK_COMMANDS` in src/main.rs");
-    let body = &MAIN_RS[start..];
+        .expect("`CLOCK_COMMANDS` in src/cli.rs");
+    let body = &CLI_RS[start..];
     let lines: Vec<&str> = body[..body.find("];").expect("end of the list")]
         .lines()
         .skip(1)
@@ -174,10 +174,10 @@ fn clock_commands() -> BTreeSet<String> {
 fn command_clock_gives_the_clock_to_the_listed_commands_only() {
     let names = clock_commands();
     assert!(names.contains("spend"), "{names:?}");
-    let start = MAIN_RS
+    let start = CLI_RS
         .find("fn command_clock(")
-        .expect("`command_clock` in src/main.rs");
-    let body = &MAIN_RS[start..];
+        .expect("`command_clock` in src/cli.rs");
+    let body = &CLI_RS[start..];
     let body = &body[..body.find("\n}\n").expect("end of the function")];
     assert!(
         body.contains("CLOCK_COMMANDS.contains(&command.name())"),

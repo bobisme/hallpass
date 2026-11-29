@@ -11,9 +11,9 @@ use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use super::{OK, Output, REFUSED, error_output, quoted, safe};
-use hallpass::evidence::{AsOf, PrincipalMatch, Recheck, Reverify, SignatureToCheck, Signer};
-use hallpass::time::{OffsetDateTime, UtcOffset, format_description::well_known::Rfc3339};
-use hallpass::{APPROVAL_NAMESPACE as NAMESPACE, ArchivedSignature, Digest, Error};
+use crate::evidence::{AsOf, PrincipalMatch, Recheck, Reverify, SignatureToCheck, Signer};
+use crate::time::{OffsetDateTime, UtcOffset, format_description::well_known::Rfc3339};
+use crate::{APPROVAL_NAMESPACE as NAMESPACE, ArchivedSignature, Digest, Error};
 use serde_json::json;
 
 /// The largest trusted signers file `pass verify --archive` and the
@@ -35,9 +35,9 @@ fn read_input(path: &Path, limit: u64, trusted: bool) -> Result<Vec<u8>, Error> 
     };
     let mut bytes = Vec::new();
     let file = if trusted {
-        hallpass::open_trusted_signers(&full)?
+        crate::open_trusted_signers(&full)?
     } else {
-        hallpass::open_input(&full)?
+        crate::open_input(&full)?
     };
     file.take(limit + 1)
         .read_to_end(&mut bytes)
@@ -59,7 +59,7 @@ struct Inputs {
 impl Inputs {
     fn read(signature: &Path, trust: &Path) -> Result<Self, Error> {
         Ok(Self {
-            signature: read_input(signature, hallpass::MAX_SIGNATURE_BYTES, false)?,
+            signature: read_input(signature, crate::MAX_SIGNATURE_BYTES, false)?,
             trust: read_input(trust, MAX_TRUST_BYTES, true)?,
         })
     }
@@ -82,8 +82,8 @@ fn retain(
     key: Option<&str>,
     directory: &Path,
 ) -> Result<(Digest, ArchivedSignature), Error> {
-    let digest = hallpass::archive_pass_bytes(bytes, directory)?;
-    let record = hallpass::archive_signer_record(
+    let digest = crate::archive_pass_bytes(bytes, directory)?;
+    let record = crate::archive_signer_record(
         directory,
         digest,
         &inputs.signature,
@@ -300,7 +300,7 @@ fn verify_time_option(at: OffsetDateTime) -> Result<String, Error> {
         .ok_or_else(|| {
             Error::Usage(format!(
                 "cannot verify a signature as of {}: ssh-keygen takes a time in the years 0001 to 9999; supply a time in that range",
-                hallpass::stamp(at)
+                crate::stamp(at)
             ))
         })?;
     Ok(format!(
@@ -669,7 +669,7 @@ fn accepted(stdout: &str) -> Accepted {
     let parts = line.and_then(|line| {
         let (before, key) = line.trim_end().rsplit_once(" key ")?;
         let (_, kind) = before.rsplit_once(" with ")?;
-        hallpass::is_key_fingerprint(key).then(|| (key.to_owned(), kind.ends_with("-CERT")))
+        crate::is_key_fingerprint(key).then(|| (key.to_owned(), kind.ends_with("-CERT")))
     });
     parts.map_or(
         Accepted {
@@ -861,7 +861,7 @@ fn require_key(
 
 /// `--signer-key`: a key fingerprint.
 fn parse_signer_key(key: &str) -> Result<&str, Error> {
-    if hallpass::is_key_fingerprint(key) {
+    if crate::is_key_fingerprint(key) {
         Ok(key)
     } else {
         Err(Error::Usage(format!(
@@ -906,7 +906,7 @@ pub fn verify_approval(
         Ok(required) => required,
         Err(e) => return error_output("pass verify", Some(path), &e),
     };
-    let (loaded, bytes) = match hallpass::load_with_bytes(path) {
+    let (loaded, bytes) = match crate::load_with_bytes(path) {
         Ok(value) => value,
         Err(e) => return error_output("pass verify", Some(path), &e),
     };
@@ -917,8 +917,8 @@ pub fn verify_approval(
         Err(e) => return error_output("pass verify", Some(path), &e),
     };
     // Null: as of now, by ssh-keygen's own clock.
-    let verify_time = at.map(hallpass::rfc3339);
-    let as_of = at.map_or_else(String::new, |at| format!(" as of {}", hallpass::stamp(at)));
+    let verify_time = at.map(crate::rfc3339);
+    let as_of = at.map_or_else(String::new, |at| format!(" as of {}", crate::stamp(at)));
     match inputs
         .verify(&bytes, principal, at)
         .map(|verdict| require_key(verdict, required))

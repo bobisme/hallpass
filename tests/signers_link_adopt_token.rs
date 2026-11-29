@@ -267,16 +267,13 @@ fn a_link_that_goes_nowhere_is_refused() {
 }
 
 #[test]
-fn a_link_in_the_library_is_resolved_the_same_way() {
+fn a_pass_is_never_read_through_a_link() {
+    // Only a signers file is resolved through a link; the library reads a
+    // pass, like every other input, only as the file itself.
     let env = Env::new();
-    env.write("trust", "owner@example.org ssh-ed25519 AAAA\n");
-    symlink("trust", env.path("trust-link")).expect("link");
-    assert!(hallpass::open_trusted_signers(&env.path("trust-link")).is_ok());
-    env.chmod("trust", 0o664);
-    let refused = hallpass::open_trusted_signers(&env.path("trust-link")).expect_err("refused");
-    assert_eq!(refused.code(), "insecure-permissions");
-    // Other inputs are never read through a link.
-    let refused = hallpass::open_input(&env.path("trust-link")).expect_err("a link");
+    env.write("p.toml", "format = 1\n");
+    symlink("p.toml", env.path("pass-link")).expect("link");
+    let refused = hallpass::load(&env.path("pass-link")).expect_err("a link");
     assert_eq!(refused.code(), "symlink");
 }
 

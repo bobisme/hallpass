@@ -52,32 +52,23 @@ requests = 500
 "#;
 
 /// The keys of every spend reply, as docs/spec.md lists them.
-const REPLY_KEYS: [&str; 26] = [
+const REPLY_KEYS: [&str; 17] = [
     "advice",
     "charges",
     "command",
-    "counter",
     "digest",
     "file",
-    "label",
-    "n",
-    "name",
     "note",
     "now",
     "pass_id",
-    "projected_spent",
     "receipt",
     "reference_evidence",
     "refusal",
     "refused_target",
-    "remaining",
     "result",
     "seq",
-    "spent",
-    "target",
     "targets",
     "test_clock",
-    "total",
     "warnings",
 ];
 const CHARGE_KEYS: [&str; 6] = [
@@ -87,14 +78,6 @@ const CHARGE_KEYS: [&str; 6] = [
     "remaining",
     "spent",
     "total",
-];
-const SCALAR_KEYS: [&str; 6] = [
-    "counter",
-    "n",
-    "total",
-    "spent",
-    "remaining",
-    "projected_spent",
 ];
 const NO_TARGET: &str = "no destination was checked";
 
@@ -180,15 +163,6 @@ fn assert_reply_shape(reply: &Value, at: &str) {
         for target in reply["receipt"]["targets"].as_array().expect("targets") {
             assert_eq!(keys(target), BTreeSet::from(["label", "name", "target"]));
         }
-    }
-    // The scalar fields repeat the first charge.
-    let charges = reply["charges"].as_array().expect("charges");
-    for key in SCALAR_KEYS {
-        let expected = match charges.as_slice() {
-            [first, ..] => first[key].clone(),
-            [] => Value::Null,
-        };
-        assert_eq!(reply[key], expected, "{at}: {key}");
     }
 }
 
@@ -283,8 +257,8 @@ fn a_reply_depends_on_the_unit_not_its_spelling() {
     assert_eq!(scalar, charged);
     assert_eq!(
         (
-            scalar["counter"].as_str(),
-            scalar["projected_spent"].as_u64()
+            scalar["charges"][0]["counter"].as_str(),
+            scalar["charges"][0]["projected_spent"].as_u64()
         ),
         (Some("calls"), Some(2))
     );
@@ -299,9 +273,6 @@ fn a_reply_depends_on_the_unit_not_its_spelling() {
         "--dry-run",
     ]);
     assert_eq!(several["charges"][1]["projected_spent"], 3);
-    for key in SCALAR_KEYS {
-        assert_eq!(several[key], several["charges"][0][key], "{key}: {several}");
-    }
 }
 
 #[test]
@@ -505,8 +476,8 @@ fn the_reference_decoder_accepts_genuine_replies() {
     let real = hallpass::time::OffsetDateTime::now_utc();
     let day = hallpass::time::Duration::days(1);
     let window = PASS
-        .replace("2026-11-20T08:00:00Z", &hallpass::stamp(real - day))
-        .replace("2026-11-20T17:00:00Z", &hallpass::stamp(real + day));
+        .replace("2026-11-20T08:00:00Z", &stamp(real - day))
+        .replace("2026-11-20T17:00:00Z", &stamp(real + day));
     let p = case.pass("real.pass", &window);
     let loaded = hallpass::load(&p).expect("validated pass");
     let digest = loaded.digest.to_string();
@@ -569,4 +540,13 @@ fn the_reference_decoder_accepts_genuine_replies() {
         .write_all(&serde_json::to_vec(&samples).expect("serialize"))
         .expect("pipe genuine replies");
     assert!(reference.wait().expect("reference").success());
+}
+
+/// An instant as a pass writes one: UTC, whole seconds, RFC 3339.
+fn stamp(at: hallpass::time::OffsetDateTime) -> String {
+    at.replace_nanosecond(0)
+        .expect("whole second")
+        .to_offset(hallpass::time::UtcOffset::UTC)
+        .format(&hallpass::time::format_description::well_known::Rfc3339)
+        .expect("RFC 3339")
 }

@@ -4,7 +4,7 @@
 #![cfg(feature = "cli")]
 
 use hallpass::{
-    SpendRequest, StateDir, spend_in,
+    Charge, Hallpass, SpendRequest, StateDir,
     time::{OffsetDateTime, format_description::well_known::Rfc3339},
 };
 use serde_json::Value;
@@ -49,7 +49,11 @@ fn run(dir: &Path, json: bool, args: &[&str]) -> (i32, String) {
 fn spend(dir: &Path, file: &str) {
     let now = OffsetDateTime::parse("2026-11-20T10:00:00Z", &Rfc3339).expect("instant");
     let state = StateDir::new(dir.join("state/hallpass"));
-    spend_in(&dir.join(file), &SpendRequest::new("calls", 4), now, &state).expect("spend");
+    Hallpass::open(dir.join(file))
+        .state_dir(state)
+        .at(now)
+        .spend(&SpendRequest::new(Charge::new("calls", 4)))
+        .expect("spend");
 }
 
 /// A pass with one spend. The directory is private, as passes require.

@@ -18,12 +18,9 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::SystemTime;
 
-use hallpass::evidence::{self, AsOf, Recheck, Reverify};
+use hallpass::evidence::{self, AsOf, Recheck, Reverify, archive_verified_signature};
 use hallpass::time::{Duration, OffsetDateTime, format_description::well_known::Rfc3339};
-use hallpass::{
-    Charge, Digest, Error, SpendChargesRequest, SpendRequest, StateDir, Target,
-    archive_verified_signature,
-};
+use hallpass::{Charge, Digest, Error, Hallpass, SpendRequest, StateDir, Target};
 use serde_json::Value;
 
 const TARGET: &str = "192.0.2.30:443/tcp";
@@ -160,14 +157,13 @@ impl Env {
 
     /// The library debit of the CLI spend above, at `now`.
     fn library_spend(&self, now: OffsetDateTime) -> Result<u64, Error> {
-        let charges = [Charge {
-            counter: "requests",
-            amount: 1,
-        }];
-        let mut request = SpendChargesRequest::new(&charges);
-        request.policy.target = Some(TARGET.parse::<Target>().map_err(Error::Usage)?);
-        request.record_targets = true;
-        let outcome = hallpass::spend_charges_in(&self.pass(), &request, now, &self.state())?;
+        let request = SpendRequest::new(Charge::new("requests", 1))
+            .to(TARGET.parse::<Target>().map_err(Error::Usage)?)
+            .record_target();
+        let outcome = Hallpass::open(self.pass())
+            .state_dir(self.state())
+            .at(now)
+            .spend(&request)?;
         assert!(outcome.refusal.is_none(), "{:?}", outcome.refusal);
         Ok(outcome.seq.expect("seq"))
     }
@@ -178,7 +174,7 @@ impl Env {
         let archive = self.dir.path().join("arch");
         fs::create_dir(&archive).expect("archive");
         fs::set_permissions(&archive, fs::Permissions::from_mode(0o700)).expect("private");
-        let digest = hallpass::archive_pass(&self.pass(), &archive).expect("archive");
+        let digest = hallpass::evidence::archive_pass(&self.pass(), &archive).expect("archive");
         archive_verified_signature(
             &archive,
             digest,
@@ -312,14 +308,11 @@ fn a_test_clock_debit_is_refused_on_a_live_ledger() {
 
     // A library caller that marks its writes is refused in the same way.
     let marked = hallpass::with_test_clock(|| {
-        let mut request = SpendRequest::new("requests", 1);
-        request.target = Some(TARGET.parse().expect("target"));
-        hallpass::spend_in(
-            &env.pass(),
-            &request,
-            OffsetDateTime::now_utc(),
-            &env.state(),
-        )
+        let request = SpendRequest::new(Charge::new("requests", 1))
+            .to(TARGET.parse::<Target>().expect("target"));
+        Hallpass::open(env.pass())
+            .state_dir(env.state())
+            .spend(&request)
     });
     assert!(
         matches!(

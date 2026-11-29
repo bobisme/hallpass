@@ -39,8 +39,8 @@ use std::time::{Duration, Instant};
 use hallpass::time::format_description::well_known::Rfc3339;
 use hallpass::time::{self, OffsetDateTime};
 use hallpass::{
-    Charge, Digest, NamedTarget, SpendChargesRequest, SpendRequest, StateDir, WitnessStatus,
-    evidence, ledger_path, load, permits_in, read_summary, spend_charges_in, spend_in,
+    Charge, Digest, Hallpass, NamedTarget, PermitRequest, SpendRequest, StateDir, WitnessStatus,
+    evidence, ledger_path, load,
 };
 
 const PASS_ID: &str = "scale-bench";
@@ -127,21 +127,24 @@ fn app() -> NamedTarget {
 /// `spend --caller-ref REF --record-target --note NOTE` makes it.
 fn receipt_debit(
     f: &Fixture,
-    charges: &[Charge<'_>],
+    charges: &[Charge],
     note: &str,
     reference: &str,
     require_new: bool,
-    now: OffsetDateTime,
+    now: Option<OffsetDateTime>,
 ) -> u64 {
-    let target = app();
-    let mut request = SpendChargesRequest::new(charges);
-    request.policy.target = Some(target.target);
-    request.policy.name = target.name.as_ref();
-    request.policy.note = Some(note);
-    request.caller_ref = Some(reference);
+    let mut request = SpendRequest::new(charges[0].clone())
+        .to(app())
+        .note(note)
+        .caller_ref(reference)
+        .record_target();
+    request.charges.extend_from_slice(&charges[1..]);
     request.require_new_ref = require_new;
-    request.record_targets = true;
-    let out = spend_charges_in(&f.pass, &request, now, &f.state).expect("receipt debit");
+    let mut pass = f.hallpass();
+    if let Some(now) = now {
+        pass = pass.at(now);
+    }
+    let out = pass.spend(&request).expect("receipt debit");
     assert!(out.refusal.is_none(), "{:?}", out.refusal);
     out.seq.expect("recorded")
 }
@@ -190,13 +193,11 @@ bytes = {max}
                 fixture.write_ledger(entries, &rfc3339(now - time::Duration::hours(1)));
                 // One real spend records the witness, so every timed call sees a
                 // matching witness, as on a long-running engagement.
-                let outcome = spend_in(
-                    &fixture.pass,
-                    &SpendRequest::new("calls", 1),
-                    now,
-                    &fixture.state,
-                )
-                .expect("anchor spend");
+                let outcome = fixture
+                    .hallpass()
+                    .at(now)
+                    .spend(&SpendRequest::new(Charge::new("calls", 1)))
+                    .expect("anchor spend");
                 assert!(outcome.refusal.is_none(), "{:?}", outcome.refusal);
             }
             Mix::Receipts => fixture.write_receipts(entries, now - time::Duration::hours(1)),
@@ -245,14 +246,8 @@ bytes = {max}
     /// Receipt line `seq` as a real spend at `at`, checked against the generator.
     fn real_receipt(&self, seq: u64, at: OffsetDateTime) {
         let charges = [
-            Charge {
-                counter: "calls",
-                amount: 1,
-            },
-            Charge {
-                counter: "bytes",
-                amount: receipt_bytes(seq),
-            },
+            Charge::new("calls", 1),
+            Charge::new("bytes", receipt_bytes(seq)),
         ];
         let written = receipt_debit(
             self,
@@ -260,7 +255,7 @@ bytes = {max}
             &receipt_note(seq),
             &receipt_ref(seq),
             false,
-            at,
+            Some(at),
         );
         assert_eq!(written, seq);
         let text = fs::read_to_string(ledger_path(&self.pass)).expect("ledger");
@@ -300,8 +295,12 @@ bytes = {max}
         self.real_receipt(entries + 1, OffsetDateTime::now_utc());
     }
 
+    fn hallpass(&self) -> Hallpass {
+        Hallpass::open(&self.pass).state_dir(self.state.clone())
+    }
+
     fn summary(&self) -> hallpass::LedgerView {
-        read_summary(&load(&self.pass).expect("pass"), &self.state).expect("summary")
+        self.hallpass().status().expect("summary").ledger
     }
 
     fn cli(&self, args: &[&str]) -> Command {
@@ -449,16 +448,9 @@ fn destination(mix: Mix) -> (NamedTarget, Vec<&'static str>) {
     }
 }
 
-const CHARGES: [Charge<'static>; 2] = [
-    Charge {
-        counter: "calls",
-        amount: 1,
-    },
-    Charge {
-        counter: "bytes",
-        amount: 1200,
-    },
-];
+fn charges() -> [Charge; 2] {
+    [Charge::new("calls", 1), Charge::new("bytes", 1200)]
+}
 
 /// The calls that only read: they run first, on the ledger as built.
 fn read_rows(f: &Fixture, bench: &Bench) {
@@ -469,20 +461,14 @@ fn read_rows(f: &Fixture, bench: &Bench) {
     let cli = n.min(50);
     bench.row("floor read+sha256", n, || read_and_hash(&ledger));
     bench.row("lib permits", n, || {
-        let now = OffsetDateTime::now_utc();
-        let out = permits_in(
-            path,
-            std::slice::from_ref(&to),
-            None,
-            now,
-            time::Duration::ZERO,
-            witnesses,
-        )
-        .expect("permits");
+        let out = f
+            .hallpass()
+            .permits(&PermitRequest::new(to.clone()))
+            .expect("permits");
         assert!(out.decision.is_ok());
     });
     let status = bench.row("lib status", n, || {
-        let view = read_summary(&load(path).expect("pass"), witnesses).expect("status");
+        let view = f.hallpass().status().expect("status").ledger;
         assert_eq!(view.witness, WitnessStatus::Matches);
     });
     let lines = f.summary().tally.entries;
@@ -520,22 +506,21 @@ fn read_rows(f: &Fixture, bench: &Bench) {
 
 /// The calls that commit: each adds at most 5% (or 10 lines) to the ledger.
 fn spend_rows(f: &Fixture, bench: &Bench) {
-    let (path, witnesses, n) = (f.pass.as_path(), &f.state, bench.iterations);
+    let (path, n) = (f.pass.as_path(), bench.iterations);
     let file = path.to_str().expect("utf-8 path");
     let spends = n.min(usize::try_from(bench.entries / 20).expect("small").max(10));
     let cli = spends.min(50);
     match bench.mix {
         Mix::Plain => {
             bench.row("lib spend", spends, || {
-                let request = SpendRequest::new("calls", 1);
-                let out =
-                    spend_in(path, &request, OffsetDateTime::now_utc(), witnesses).expect("spend");
+                let request = SpendRequest::new(Charge::new("calls", 1));
+                let out = f.hallpass().spend(&request).expect("spend");
                 assert!(out.seq.is_some());
             });
             bench.row("lib debit", spends, || {
-                let request = SpendChargesRequest::new(&CHARGES);
-                let out = spend_charges_in(path, &request, OffsetDateTime::now_utc(), witnesses)
-                    .expect("debit");
+                let [first, second] = charges();
+                let request = SpendRequest::new(first).charge(second);
+                let out = f.hallpass().spend(&request).expect("debit");
                 assert!(out.seq.is_some());
             });
             bench.row("cli spend", cli, || {
@@ -547,8 +532,7 @@ fn spend_rows(f: &Fixture, bench: &Bench) {
             bench.row("lib receipt debit", spends, || {
                 k += 1;
                 let reference = format!("bench/lib-{k}");
-                let now = OffsetDateTime::now_utc();
-                receipt_debit(f, &CHARGES, "bench debit", &reference, true, now);
+                receipt_debit(f, &charges(), "bench debit", &reference, true, None);
             });
             let (_, to_text) = destination(bench.mix);
             bench.row("cli receipt spend", cli, || {
@@ -576,17 +560,15 @@ fn concurrent_spends(f: &Fixture, mix: Mix, entries: u64) {
         for worker in 0..WORKERS {
             scope.spawn(move || {
                 for k in 0..per_worker {
-                    let now = OffsetDateTime::now_utc();
                     match mix {
                         Mix::Plain => {
-                            let request = SpendRequest::new("calls", 1);
-                            let out =
-                                spend_in(&f.pass, &request, now, &f.state).expect("concurrent");
+                            let request = SpendRequest::new(Charge::new("calls", 1));
+                            let out = f.hallpass().spend(&request).expect("concurrent");
                             assert!(out.seq.is_some());
                         }
                         Mix::Receipts => {
                             let reference = format!("bench/thread-{worker}-{k}");
-                            receipt_debit(f, &CHARGES, "bench debit", &reference, true, now);
+                            receipt_debit(f, &charges(), "bench debit", &reference, true, None);
                         }
                     }
                 }

@@ -1,7 +1,7 @@
 //! Optional ledger projection for an approval revision review.
 use super::{DiffArgs, OK, Output, REFUSED, error_output, safe};
-use hallpass::time::OffsetDateTime;
-use hallpass::{Error, LoadedPass, StateDir, WitnessStatus, read_summary};
+use crate::time::OffsetDateTime;
+use crate::{Error, LoadedPass, StateDir, WitnessStatus, read_summary};
 use serde_json::json;
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
@@ -15,14 +15,14 @@ fn read_projection<'a>(
     ledger_of: &LoadedPass,
     source: &'a str,
     state: &StateDir,
-) -> Result<(hallpass::LedgerView, std::path::PathBuf, &'a str), Error> {
-    let ledger = hallpass::ledger_path(&ledger_of.path);
+) -> Result<(crate::LedgerView, std::path::PathBuf, &'a str), Error> {
+    let ledger = crate::ledger_path(&ledger_of.path);
     match read_summary(ledger_of, state) {
         Err(Error::LedgerElsewhere(elsewhere)) if source == "none" => {
             let live = elsewhere
                 .live_pass
                 .as_deref()
-                .and_then(|path| hallpass::load(path).ok())
+                .and_then(|path| crate::load(path).ok())
                 .filter(|live| live.pass.id == ledger_of.pass.id);
             let Some(live) = live else {
                 return Err(Error::Usage(format!(
@@ -32,7 +32,7 @@ fn read_projection<'a>(
                 )));
             };
             let view = read_summary(&live, state)?;
-            Ok((view, hallpass::ledger_path(&live.path), "live"))
+            Ok((view, crate::ledger_path(&live.path), "live"))
         }
         other => Ok((other?, ledger, source)),
     }
@@ -51,9 +51,9 @@ fn budget(old: &LoadedPass, proposed: &LoadedPass, out: &mut Output) -> Result<(
     // NEW is the live pass in the documented archive-get-then-diff flow, and OLD
     // an archived copy with no ledger. Read the ledger beside NEW; fall back
     // to the one beside OLD only when NEW has none.
-    let (source, ledger_of) = if hallpass::ledger_path(&proposed.path).exists() {
+    let (source, ledger_of) = if crate::ledger_path(&proposed.path).exists() {
         ("new", proposed)
-    } else if hallpass::ledger_path(&old.path).exists() {
+    } else if crate::ledger_path(&old.path).exists() {
         ("old", old)
     } else {
         ("none", proposed)
@@ -131,7 +131,7 @@ fn budget(old: &LoadedPass, proposed: &LoadedPass, out: &mut Output) -> Result<(
 /// Warn when NEW replaces ceilings with new ones: spend on a dropped counter
 /// does not count against a counter new to the pass.
 fn flag_substitution(old: &LoadedPass, proposed: &LoadedPass, out: &mut Output) {
-    let found = hallpass::review::counter_substitution(&old.pass, &proposed.pass);
+    let found = crate::review::counter_substitution(&old.pass, &proposed.pass);
     if let Some(s) = &found {
         let _ = writeln!(
             out.text,
@@ -159,11 +159,11 @@ fn amount(value: Option<u64>) -> String {
 fn render_containment(
     old: &LoadedPass,
     new: &LoadedPass,
-    at: hallpass::time::OffsetDateTime,
+    at: crate::time::OffsetDateTime,
     out: &mut Output,
 ) {
-    let report = hallpass::review::endpoint_containment(&old.pass, &new.pass, at)
-        .with_loosenings(hallpass::review::non_endpoint_loosenings(old, new));
+    let report = crate::review::endpoint_containment(&old.pass, &new.pass, at)
+        .with_loosenings(crate::review::non_endpoint_loosenings(old, new));
     let _ = writeln!(
         out.text,
         "Endpoint scope at every instant: {} ({}). Compared {} rule pairs.",
@@ -247,7 +247,7 @@ pub fn review_diff(args: &DiffArgs) -> Output {
     }
     let review_at = match at
         .as_deref()
-        .map(|s| OffsetDateTime::parse(s, &hallpass::time::format_description::well_known::Rfc3339))
+        .map(|s| OffsetDateTime::parse(s, &crate::time::format_description::well_known::Rfc3339))
         .transpose()
     {
         Ok(instant) => instant,
@@ -261,18 +261,18 @@ pub fn review_diff(args: &DiffArgs) -> Output {
             );
         }
     };
-    let (a, a_bytes) = match hallpass::load_with_bytes(old) {
+    let (a, a_bytes) = match crate::load_with_bytes(old) {
         Ok(v) => v,
         Err(e) => return error_output("pass diff", Some(old), &e),
     };
-    let (b, b_bytes) = match hallpass::load_with_bytes(new) {
+    let (b, b_bytes) = match crate::load_with_bytes(new) {
         Ok(v) => v,
         Err(e) => return error_output("pass diff", Some(new), &e),
     };
     let mut output = field_output(&a, &b, [&a_bytes, &b_bytes]);
     // NEW's window: the length needs no clock; ended or far-future windows are
     // judged at --at, the only instant diff knows.
-    let window = hallpass::review::window_warnings(&b.pass, review_at);
+    let window = crate::review::window_warnings(&b.pass, review_at);
     output.json["new_window_warnings"] = json!(window);
     if let Some(list) = output.json["warnings"].as_array_mut() {
         list.extend(
@@ -312,7 +312,7 @@ fn render_examples(
     out: &mut Output,
 ) {
     let sample =
-        hallpass::review::decision_examples_with(&old.pass, &new.pass, instant, list_refusal_codes);
+        crate::review::decision_examples_with(&old.pass, &new.pass, instant, list_refusal_codes);
     let _ = writeln!(
         out.text,
         "Sampled {} distinct requests at {}. The sample cannot establish policy equivalence.",
@@ -347,7 +347,7 @@ fn render_examples(
 
 /// One sampled request: `TARGET (NAME or unnamed): BEFORE -> AFTER`, and
 /// the destination whose names list NEW's allowance bypasses.
-fn row_line(row: &hallpass::review::DecisionExample) -> String {
+fn row_line(row: &crate::review::DecisionExample) -> String {
     let mut line = format!(
         "{} ({}): {} -> {}",
         row.target,
@@ -394,13 +394,13 @@ fn text_change_kinds(kinds: &[&str]) -> String {
 fn field_output(a: &LoadedPass, b: &LoadedPass, bytes: [&[u8]; 2]) -> Output {
     let old = &a.path;
     let new = &b.path;
-    let report = hallpass::review::diff(a, b);
+    let report = crate::review::diff(a, b);
     let same_fields = report.same_declared_fields();
     let changes = if same_fields && report.old_digest != report.new_digest {
         let [a_text, b_text] = bytes.map(|b| std::str::from_utf8(b).unwrap_or_default());
-        hallpass::review::text_changes(a_text, b_text)
+        crate::review::text_changes(a_text, b_text)
     } else {
-        hallpass::review::TextChanges::default()
+        crate::review::TextChanges::default()
     };
     let mut text = format!(
         "OLD pass {} digest: {}\nNEW pass {} digest: {}\n",

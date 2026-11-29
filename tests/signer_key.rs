@@ -21,7 +21,8 @@ use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::time::{Duration, SystemTime};
 
-use hallpass::{Digest, archive_verified_signature};
+use hallpass::Digest;
+use hallpass::evidence::archive_verified_signature;
 use serde_json::{Value, json};
 
 const NOW: &str = "2026-11-20T09:00:00Z";
@@ -421,7 +422,8 @@ fn older_records_read_and_a_forged_key_is_rejected() {
     env.write("signers", &format!("{OWNER} {owner}\n"));
     env.sign("owner");
     let bytes = fs::read(env.path("p.toml")).expect("pass");
-    let digest = hallpass::archive_pass_bytes(&bytes, &env.path("arch")).expect("archive");
+    let digest =
+        hallpass::evidence::archive_pass_bytes(&bytes, &env.path("arch")).expect("archive");
     let signature = fs::read(env.path("p.toml.sig")).expect("signature");
     let trust = Digest::of(&fs::read(env.path("signers")).expect("signers"));
     archive_verified_signature(&env.path("arch"), digest, &signature, OWNER, trust)
