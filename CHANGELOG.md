@@ -530,8 +530,30 @@ Changes since commit d70c09f.
 - `hallpass --help` ends with the quick reference instead of its steps,
   topic list and exit-code block (`--help --verbose` keeps them).
 
+- Library: one entry point, `Hallpass::open(path)` with `.state_dir`,
+  `.clock`/`.at`, `.lock_timeout`, `.on_lock_wait`, then `.load`, `.permits`,
+  `.capacity`, `.spend`, `.spend_batch`, `.status`, `.ledger`. The CLI uses
+  the same handle. Removed: `spend`, `spend_in`, `spend_with_clock_in`,
+  `spend_charges*`, `spend_charges_batch*`, `preview_spend*`, `permits_in`,
+  `permits_with_clock_in`, `capacity_in`, `capacity_with_clock_in`,
+  `SpendChargesRequest` and the batch request types. The crate root goes from
+  189 public items to 64; CLI message text, formatting helpers and recovery
+  functions are crate-private; archive functions moved to
+  `hallpass::evidence`.
+- The spend JSON reply drops `counter`, `n`, `spent`, `total`, `remaining`,
+  `projected_spent`, `target`, `name` and `label`: read `charges[]` and
+  `targets[]`. The conformance corpus is version 4; `cases-v2.json` is gone.
+- `spend --charge C=N` with one charge and no reference or receipt writes
+  a plain spend line.
+- `hallpass -h` is a short summary; `--help` keeps the quick reference.
+  Subcommand `-h` shows usage and options only. Global options sit under
+  their own heading on every page.
+
 ### Added
 
+- `SpendRequest::new(Charge::new(..)).charge(..).to(NamedTarget::new(..).named(..))`,
+  `PermitRequest`, `Status`, and a crate example run by `cargo test --doc`.
+- `pass test` accepts `ADDR:PORT/PROTO@NAME` and native TOML datetimes.
 - `hallpass tldr`: a one-shot quick reference, checked by a test that runs
   every command in it.
 - `hallpass help TOPIC` (17 concept topics) and `hallpass help topics`; a
@@ -1103,3 +1125,8 @@ Changes since commit d70c09f.
   single counter fields were null on multi-charge spends (bn-2cj4).
 - `diff` printed warnings twice; `test-pass` gave no valid codes; the
   signing namespace was undocumented in help (bn-217b).
+- Second external evaluation (Gemini, 8/10; library ergonomics 6.5): a
+  sprawling crate root and function variants (bn-13bf); `pass test` refused
+  `@NAME`; `pass capacity` needed write access; the exists error named
+  `retrieve --output`; "1 later entries" (bn-27fd); `-h` printed 104 lines
+  and global options were mixed into each command's (bn-2kj1).
