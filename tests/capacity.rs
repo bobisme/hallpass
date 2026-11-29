@@ -173,7 +173,7 @@ fn policy_refusals_have_no_usable_count_even_if_a_known_charge_is_exhausted() {
         assert_eq!(reply["refusal"]["code"], reason);
         assert!(reply["units"].is_null());
         if reason == "address-not-listed" {
-            assert_eq!(reply["refused_target"], 2);
+            assert_eq!(reply["refused_target"], 1);
         }
     }
     let reply = f.at("pass capacity", &scoped, 2, "2026-11-20T17:00:00Z");

@@ -90,7 +90,7 @@ fn s(path: &Path) -> &str {
     path.to_str().expect("utf8")
 }
 
-/// Spend one debit. `record` adds `--record-target`; the target is always passed.
+/// Spend one debit. `record` adds `--to`, which records the checked target.
 fn spend(file: &str, reference: &str, record: bool) -> String {
     let mut args = vec![
         "spend",
@@ -100,13 +100,11 @@ fn spend(file: &str, reference: &str, record: bool) -> String {
         "requests=1",
         "--charge",
         "bytes=4",
-        "--to",
-        ENDPOINT,
         "--caller-ref",
         reference,
     ];
     if record {
-        args.push("--record-target");
+        args.extend(["--to", ENDPOINT]);
     }
     let (code, out) = run(&args, Some("json"));
     let v: Value = serde_json::from_str(out.trim()).expect("json");
@@ -173,7 +171,7 @@ fn an_incomplete_row_says_targets_unrecorded_in_text() {
     assert_eq!(code, 2, "{out}");
     assert!(out.contains("incomplete"), "{out}");
     assert!(out.contains("reason targets-unrecorded:"), "{out}");
-    assert!(out.contains("without --record-target"), "{out}");
+    assert!(out.contains("without --to"), "{out}");
 }
 
 #[test]

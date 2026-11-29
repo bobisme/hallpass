@@ -100,7 +100,7 @@ $ hallpass ledger show
 hallpass: using engagement.pass.toml (found in this directory)
 Ledger of pass example-2026-11 (engagement.pass.toml.ledger)
     seq  time                  counter                 n  digest               details
-      1  2026-11-20T09:00:00Z  calls                   1  sha256:b28f258fae01  note: first call
+      1  2026-11-20T09:00:00Z  calls                   1  sha256:b28f258fae01  DEBIT of 1 counter(s) receipt: targets "192.0.2.10:5060/udp" label "sip-edge"  note: first call
 Totals:
   calls            1 spent of 6
 Ledger: logical entries after the header: 1; chain verified, the witness matches

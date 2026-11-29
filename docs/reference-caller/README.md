@@ -107,7 +107,7 @@ reference at once, one writes its intent and the others refuse. Then it:
 1. journals `intent`: the reference, the pass, the pinned ID and digest, the
    targets with their names, and the charges;
 2. runs `hallpass --format json spend` with `--digest`, `--caller-ref REF`,
-   `--require-new-ref`, `--record-target`, `--duration` and every `--to` and
+   `--require-new-ref`, `--duration` and every `--to` and
    `--charge`;
 3. passes the reply to `inspect_reply`. On a verified debit it journals
    `spend` with `"outcome": "debited"` and the `seq`, then `callback-start`,

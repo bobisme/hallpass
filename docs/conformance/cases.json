@@ -24,7 +24,6 @@
       }
     ],
     "caller_ref": "unit-42",
-    "record_targets": true,
     "file": "review.pass.toml"
   },
   "cases": [
@@ -125,7 +124,6 @@
           }
         ],
         "caller_ref": "unit-42",
-        "record_targets": true,
         "file": "review.pass.toml"
       }
     },
@@ -202,7 +200,6 @@
           }
         ],
         "caller_ref": "unit-42",
-        "record_targets": true,
         "file": "review.pass.toml"
       }
     },
@@ -222,7 +219,6 @@
           }
         ],
         "caller_ref": null,
-        "record_targets": false,
         "file": "review.pass.toml"
       },
       "warnings": [
@@ -249,7 +245,6 @@
           }
         ],
         "caller_ref": "unit-42",
-        "record_targets": true,
         "file": "review.pass.toml"
       },
       "action": "stop"
@@ -274,7 +269,6 @@
           }
         ],
         "caller_ref": "unit-43",
-        "record_targets": true,
         "file": "review.pass.toml"
       },
       "action": "proceed"

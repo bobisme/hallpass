@@ -197,7 +197,7 @@ For permits and spend, repeat `--to ADDR:PORT/PROTO[@NAME]` up to 64 times.
 IPv6 uses brackets. A separate `--name` requires exactly one target without
 a suffix. All targets use one loaded pass. One refused target refuses the
 whole unit. `targets` preserves input order and `refused_target` is a
-one-based index or null. Existing scalar target and label fields describe
+zero-based index into `targets`, or null. Existing scalar target and label fields describe
 the first endpoint.
 
 ### `spend(pass, counter, n, note, expected digest, needed, target, name, now)`
@@ -291,14 +291,14 @@ The Rust library can reserve a compound call with
 dry run: one or more charges of any amounts, no target or several, and the
 pass's required counters are checked for each unit. Each unit supplies its own
 distinct caller reference with `require_new_ref = true`, which keeps a retry
-safe; `record_target` is optional. The handle's lock-wait options apply to the
+safe; the checked targets of each unit are always recorded. The handle's lock-wait options apply to the
 batch. Invalid input is rejected before a ledger is created.
 
 Hallpass takes the witness and ledger locks once, verifies every reference,
 applies every unit's digest, window and target policy, and advances a
 prospective tally in request order, so each unit sees the charges of the
-units before it. The first refusal names its one-based unit (and the one-based
-target, for a target refusal) and records none of them. Thus an aggregate
+units before it. The first refusal names its zero-based unit (and the zero-based
+target, for a target refusal), so `units[refused_unit]` is the unit refused and records none of them. Thus an aggregate
 ceiling shortage cannot leave a paid prefix. Its refusal text keeps actual and
 prospective accounting separate: it reports the unit and the counter that
 would exceed the ceiling, the durable spend before the batch, what the earlier
@@ -1020,7 +1020,7 @@ request order. The `counters` rows include `counter`, `n`, `total`, `spent`,
 `remaining`, that counter's `units` and `remaining_after` the overall count.
 A valid unit yields `result=capacity` and exit 0, including at zero with
 `unit_refusal` describing the first exhausted budget. An invalid unit policy
-yields exit 2, `result=refused`, `units: null`, `refusal` and a one-based
+yields exit 2, `result=refused`, `units: null`, `refusal` and a zero-based
 `refused_target` when applicable. A usage or evidence error exits 1. Capacity
 writes no ledger or witness and reserves no budget.
 
@@ -1741,7 +1741,10 @@ output carries the exact text.
 Every object has `command`, a command-specific `result`, `warnings` (strings)
 and `advice` (objects with `level`, `type` and `message`, and `argv` for a
 suggested help command). Both arrays can be empty. Commands that report a
-pass path use `file`. A command that takes `--pass` also has `pass_found`:
+pass path use `file`. Every index in a reply or in a Rust outcome that points into the request
+(`refused_target`, `refused_unit`, a rehearsal step's refusal `target`) is
+zero-based, so `targets[i]` and `units[i]` work; text replies count from 1.
+A command that takes `--pass` also has `pass_discovered`:
 true when `--pass` was omitted and the pass was the one `*.pass.toml` in the
 current directory, false when it was given. A `refusal` is `{code, message}` or null.
 
@@ -1804,7 +1807,7 @@ in the same directory.
 - **permits**: `digest`, `pass_id`, `now`, `test_clock`, `targets` (list of
   `{target, name, label}` in request order, as `spend` has it: `target` and
   `name` normalized, `label` the destination that permits the target, or
-  null when refused), `refused_target` (one-based, or null), `refusal`,
+  null when refused), `refused_target` (zero-based, or null), `refusal`,
   `window`.
 - **spend**: every reply (`allowed`, `would-allow` or `refused`) has the
   same keys, whatever the flags. A failed spend replies with `result = "error"`
@@ -1818,10 +1821,10 @@ in the same directory.
   of `{target, name, label}` in request order, empty without `--to`;
   `label` is the destination that permits the target when the spend is or
   would be allowed, else null), `refused_target`
-  (one-based, or null), `receipt`
-  (`{caller_ref, targets}` retained by a committed debit that asked for
-  one, else null; `caller_ref` is null without `--caller-ref`, `targets`
-  is empty without `--record-target`, and each entry is `{target, name,
+  (zero-based, or null), `receipt`
+  (`{caller_ref, targets}` retained by a committed debit that has a
+  caller reference or targets, else null; `caller_ref` is null without
+  `--caller-ref`, `targets` is empty without `--to`, and each entry is `{target, name,
   label}` with `name` null for an unnamed endpoint), `refusal`,
   `reference_evidence` (`{caller_ref, match_count, sequences, truncated}`
   for `duplicate-reference` and `reference-inconclusive`, else null;
@@ -2104,7 +2107,7 @@ example that `cargo test --doc` runs.
 | `.spend_batch(&[SpendRequest]) -> Result<SpendBatchOutcome, Error>` | 1 to `MAX_DEBIT_BATCH_UNITS` distinct guarded caller-reference units, each one unit of the same counter with at most one retained target, decided under one lock and committed as one all-or-none ledger line (`BatchUnitOutcome` per unit) |
 | `.status() -> Result<Status, Error>` | `Status { now, loaded, ledger: LedgerView, window, refusal, warnings }`, read-only; `is_allowed()` is true when `refusal` is `None` |
 | `.ledger() -> Result<LedgerView, Error>` | every ledger record (`LedgerEntry`, `LedgerDebit` with `DebitCharge` and `DebitReceipt`, `Adoption`, `ReferenceReconciliation`), the `Tally`, the `WitnessStatus`, `tip` (`Checkpoint`), `moved_from` and `warnings`; chain verified under a shared lock |
-| `SpendRequest::new(Charge::new(counter, n))` | one unit; `.charge(..)`, `.to(target)`, `.digest(..)`, `.duration(..)`, `.note(..)`, `.caller_ref(..)`, `.require_new_ref()`, `.record_target()`, `.dry_run()`, or set the fields `charges`, `targets`, `caller_ref`, `require_new_ref`, `record_target`, `digest`, `duration`, `note`, `dry_run` |
+| `SpendRequest::new(Charge::new(counter, n))` | one unit; `.charge(..)`, `.to(target)`, `.digest(..)`, `.duration(..)`, `.note(..)`, `.caller_ref(..)`, `.require_new_ref()`, `.dry_run()`, or set the fields `charges`, `targets`, `caller_ref`, `require_new_ref`, `digest`, `duration`, `note`, `dry_run` |
 | `NamedTarget::new(target).named(host)` | a literal endpoint and the host name the request carries; `From<Target>`, and `FromStr` as `ADDR:PORT/PROTO[@NAME]` |
 | `SpendOutcome { refusal, charges, seq, digest, now, pass_id, labels, refused_target, receipt, reference_evidence, warnings }` | `refusal` is `None` and `seq` is set when recorded (`is_recorded()` is `seq.is_some()`; `is_allowed()` is `refusal.is_none()`, which a dry run also satisfies without recording, so send only when `is_recorded()`; `SpendBatchOutcome` has both too); `charges` is one `ChargeOutcome { counter, amount, total, spent, remaining, projected_spent }` per charge, in order; `labels` one per target |
 | `load(path)`, `LoadedPass { pass, digest, path, earlier_revocation }` | read (no links, mode checks), validate, digest |

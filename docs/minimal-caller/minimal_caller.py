@@ -96,7 +96,7 @@ except (ValueError, KeyError, IndexError, TypeError, AttributeError, AssertionEr
 # 2. Spend before the work. The reply must match this expected object exactly.
 expected = {"file": pass_file, "pass_id": pre["pass_id"], "digest": pre["digest"],
             "charges": [{"counter": counter, "n": 1}], "targets": [target],
-            "record_targets": False, "caller_ref": ref, "note": None}
+            "caller_ref": ref, "note": None}
 dest = target["target"] + ("@" + target["name"] if target["name"] else "")
 code, out = hallpass("spend", "--digest", pre["digest"], "--caller-ref", ref, "--require-new-ref",
                      "--to", dest, "--n", "1", f"--pass={pass_file}", "--", counter)

@@ -97,7 +97,6 @@ fn debit(file: &str, reference: &str) -> Value {
         "bytes=4",
         "--to",
         ENDPOINT,
-        "--record-target",
         "--caller-ref",
         reference,
     ]);

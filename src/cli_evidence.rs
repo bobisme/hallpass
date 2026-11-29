@@ -216,7 +216,7 @@ fn gap_meaning(reason: &str) -> &'static str {
             "recorded after another revision of this pass that the owner signed entered the archive, but the archive cannot say which of that revision and the one the line used entered first, because both entered in the same second and their entry records keep no finer order, or their entry numbers contradict their times; ask the owner which revision was meant, and archive each revision when you install it"
         }
         "targets-unrecorded" => {
-            "the line keeps no target; spend with --to and --record-target to keep endpoint evidence"
+            "the line keeps no target; spend with --to to keep endpoint evidence"
         }
         "test-clock-entry" => {
             "the line was recorded under a test clock (HALLPASS_UNSAFE_TEST_CLOCK), so it is a rehearsal and its time is not the real time; record live work with a release build, in a ledger of its own"
@@ -768,7 +768,7 @@ pub fn reconcile(file: &Path, manifest: &Path, complete: bool) -> Output {
         if let Some(reason) = row.reason {
             let _ = writeln!(
                 text,
-                "      reason {reason}: the manifest lists targets, but the debit was spent without --record-target; remove the targets from the unit to skip endpoint evidence"
+                "      reason {reason}: the manifest lists targets, but the debit was spent without --to, so the ledger keeps no target for it; remove the targets from the unit to skip endpoint evidence"
             );
         }
         if !row.reconciled_at.is_empty() {

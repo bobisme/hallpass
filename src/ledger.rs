@@ -204,7 +204,7 @@ pub struct ScalarOutcome {
     pub now: OffsetDateTime,
     /// All matched labels in order when allowed.
     pub labels: Vec<String>,
-    /// One-based index of a target-specific refusal.
+    /// Zero-based index of a target-specific refusal: `targets[i]` is the refused one.
     pub refused_target: Option<usize>,
     /// `None` when recorded; the refusal otherwise. Nothing is recorded on a
     /// refusal.

@@ -52,9 +52,7 @@ def _matches_request(reply, expected):
             return False
 
     reference = expected.get("caller_ref")
-    record = expected.get("record_targets")
-    if type(record) is not bool or (record and not targets):
-        return False
+    record = bool(targets)
     if reference is not None and (not isinstance(reference, str) or not reference):
         return False
     receipt = reply.get("receipt")

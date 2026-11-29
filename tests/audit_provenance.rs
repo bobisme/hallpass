@@ -199,7 +199,6 @@ impl Env {
                 &format!("requests={n}"),
                 "--to",
                 to,
-                "--record-target",
             ],
             0,
         )
@@ -651,7 +650,7 @@ fn signature_records_are_kept_once_and_checked_like_the_bytes() {
 }
 
 #[test]
-fn a_plain_spend_keeps_no_target_and_the_gap_says_how_to_keep_one() {
+fn a_spend_without_to_keeps_no_target_and_the_gap_says_how_to_keep_one() {
     let env = Env::new();
     env.write("p.toml", &pass());
     let archived = env.json(
@@ -667,8 +666,8 @@ fn a_plain_spend_keeps_no_target_and_the_gap_says_how_to_keep_one() {
         Digest::of(b"t"),
     )
     .expect("record");
-    // The default is unchanged: a plain spend --to keeps no target.
-    let plain = env.json(&["spend", "--pass", "p.toml", "requests", "--to", WEB], 0);
+    // A spend without --to keeps no target.
+    let plain = env.json(&["spend", "--pass", "p.toml", "requests"], 0);
     assert!(plain["receipt"].is_null(), "{plain}");
     let audit = env.json(
         &["audit", "receipts", "--pass", "p.toml", "--archive", "arch"],
@@ -684,11 +683,11 @@ fn a_plain_spend_keeps_no_target_and_the_gap_says_how_to_keep_one() {
     );
     assert!(
         text.contains(
-            "Gap targets-unrecorded 1: the line keeps no target; spend with --to and --record-target to keep endpoint evidence. Sequences [1]"
+            "Gap targets-unrecorded 1: the line keeps no target; spend with --to to keep endpoint evidence. Sequences [1]"
         ),
         "{text}"
     );
-    // With --record-target the same spend is evidence the audit replays.
+    // With --to the same spend is evidence the audit replays.
     let kept = env.cli_spend("1", WEB);
     assert_eq!(kept["receipt"]["targets"][0]["label"], "web");
     let audit = env.json(

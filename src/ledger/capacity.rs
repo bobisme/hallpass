@@ -64,7 +64,7 @@ pub struct CapacityOutcome {
     /// [`CapacityOutcome::capacity`] counts. An invalid unit (the window, a
     /// target, a missing counter) is a refusal and has no count.
     pub refusal: Option<Refusal>,
-    /// The one-based position of the refused target, when one target was
+    /// The zero-based position of the refused target (so `targets[i]` is the refused one), when one target was
     /// refused.
     pub refused_target: Option<usize>,
     /// The count, present exactly when `refusal` is `None`. Zero units is

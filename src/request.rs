@@ -123,12 +123,12 @@ impl TargetList {
     }
 }
 
-/// A policy refusal and, for a target-specific decision, its one-based position.
+/// A policy refusal and, for a target-specific decision, its zero-based position.
 #[derive(Clone, Debug)]
 pub struct TargetRefusal {
     /// Why.
     pub reason: Refusal,
-    /// The one-based position of the refused target, when one target was
+    /// The zero-based position of the refused target (so `targets[i]` is the refused one), when one target was
     /// refused; `None` when the refusal is about the whole request (the
     /// window, the digest, a revocation, a ceiling).
     pub index: Option<usize>,
@@ -146,7 +146,7 @@ pub struct PermitOutcome {
     /// `None` when every target may be touched now; otherwise the first
     /// refusal.
     pub refusal: Option<Refusal>,
-    /// The one-based position of the refused target, when one target was
+    /// The zero-based position of the refused target (so `targets[i]` is the refused one), when one target was
     /// refused; `None` when allowed or when the refusal is about the whole
     /// request (the window, the digest, a revocation).
     pub refused_target: Option<usize>,
@@ -182,7 +182,7 @@ pub fn decide_targets<'a>(
                 Decision::Allowed { label } => Ok(label),
                 Decision::Refused(reason) => Err(TargetRefusal {
                     reason,
-                    index: Some(i + 1),
+                    index: Some(i),
                 }),
             },
         )

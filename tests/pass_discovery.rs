@@ -80,13 +80,13 @@ fn one_pass_in_the_directory_is_used_and_says_so() {
 
     let (code, status) = json(dir.path(), &["status"]);
     assert_eq!(code, 0, "{status}");
-    assert_eq!(status["pass_found"], true, "{status}");
+    assert_eq!(status["pass_discovered"], true, "{status}");
     assert_eq!(status["file"], "engagement.pass.toml", "{status}");
 
     // Given with --pass, nothing was found, and the text does not say so.
     let (code, status) = json(dir.path(), &["status", "--pass", "engagement.pass.toml"]);
     assert_eq!(code, 0, "{status}");
-    assert_eq!(status["pass_found"], false, "{status}");
+    assert_eq!(status["pass_discovered"], false, "{status}");
     let out = run(dir.path(), &["status", "--pass", "engagement.pass.toml"]);
     assert!(!stderr(&out).contains("found in this directory"));
 }
@@ -117,16 +117,16 @@ fn every_kind_of_command_finds_the_pass() {
         with_json.extend(args.iter().copied());
         let out = run(d, &with_json);
         let value: Value = serde_json::from_slice(&out.stdout).expect("json");
-        assert_eq!(value["pass_found"], true, "{args:?} {value}");
+        assert_eq!(value["pass_discovered"], true, "{args:?} {value}");
         // Plain JSON has no note on standard error.
         assert!(
             !stderr(&out).contains("found in this directory"),
             "{args:?}"
         );
     }
-    // A command with no pass has no `pass_found`.
+    // A command with no pass has no `pass_discovered`.
     let (_, version) = json(d, &["version"]);
-    assert!(version.get("pass_found").is_none(), "{version}");
+    assert!(version.get("pass_discovered").is_none(), "{version}");
 }
 
 #[test]
@@ -167,7 +167,7 @@ fn no_pass_in_the_directory_is_a_usage_error() {
     assert_eq!(error["error"]["code"], "usage", "{error}");
     assert_eq!(error["error"]["recording"], "not-recorded", "{error}");
     assert_eq!(error["command"], "spend", "{error}");
-    assert!(error.get("pass_found").is_none(), "{error}");
+    assert!(error.get("pass_discovered").is_none(), "{error}");
 
     let out = Command::new(BIN)
         .env("HALLPASS_PASS", dir.path().join("engagement.pass.toml"))

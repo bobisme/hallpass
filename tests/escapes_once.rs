@@ -347,7 +347,6 @@ fn evidence_warning_quotes_the_path_once_and_escapes_controls() {
         "requests=1",
         "--to",
         WEB,
-        "--record-target",
     ]);
     assert_eq!(spend.code, 0, "{}{}", spend.out, spend.err);
     let witness = env.path(name).join("hallpass/review-example.witness");

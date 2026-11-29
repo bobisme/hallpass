@@ -407,7 +407,7 @@ def run(a):
     expected = {
         "file": a.pass_file, "pass_id": pinned["pass_id"], "digest": pinned["digest"],
         "charges": a.charge, "targets": a.to,
-        "record_targets": True, "caller_ref": a.ref, "note": None,
+        "caller_ref": a.ref, "note": None,
     }
     # The early check above is only a quick refusal. This one is the real one: it
     # is made under the journal lock, so two runs of one reference cannot both pass.
@@ -417,7 +417,7 @@ def run(a):
         fail(f"{a.ref} is already in {a.journal} (another run took it first); give every unit a new reference")
 
     args = ["spend", "--digest", pinned["digest"], "--duration", str(a.duration),
-            "--caller-ref", a.ref, "--require-new-ref", "--record-target"]
+            "--caller-ref", a.ref, "--require-new-ref"]
     for t in a.to:
         args += ["--to", t["target"] + (f"@{t['name']}" if t["name"] else "")]
     for c in a.charge:

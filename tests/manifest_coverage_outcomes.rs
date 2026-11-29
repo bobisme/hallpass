@@ -205,7 +205,7 @@ fn every_rust_outcome_has_a_refusal_and_is_allowed() {
         .permits(&PermitRequest::new(target.clone()).to(other))
         .expect("permits");
     assert!(!refused.is_allowed() && refused.labels.is_empty());
-    assert_eq!(refused.refused_target, Some(2));
+    assert_eq!(refused.refused_target, Some(1));
     assert_eq!(
         refused.refusal.expect("refused").code.as_str(),
         "address-not-listed"

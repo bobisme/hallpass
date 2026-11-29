@@ -200,7 +200,6 @@ fn a_ledger_that_holds_look_alike_references_still_reads_finds_and_reconciles() 
             "calls",
             "--to",
             "192.0.2.10:443/tcp",
-            "--record-target",
             "--caller-ref",
             &reference,
         ]);

@@ -173,8 +173,9 @@ decodes one shape whatever the flags. The ledger line keeps its compact
 encoding, which omits absent values, because the chain hashes its exact
 bytes and existing ledgers must still verify.
 
-By default the ledger omits targets. Callers can opt into a debit receipt
-with checked targets and labels using `--record-target`. The command line reports a line it cannot read as a JSON error
+A debit with targets keeps them: the ledger line holds the checked
+targets, request names and labels, so `audit receipts` can replay them.
+A debit without targets keeps none. The command line reports a line it cannot read as a JSON error
 object when `--format json` is on it, because a caller that reads JSON and
 gets empty output has to guess. What a caller may rely on is in
 [INTEGRATING.md](INTEGRATING.md).
@@ -602,7 +603,7 @@ this with two mixes of lines:
   whole-second times.
 - **Receipts** (about 490 bytes a line): every line is a debit of two
   counters with a note, a caller reference and a recorded target with a
-  request name, as `spend --caller-ref REF --record-target --note NOTE`
+  request name, as `spend --caller-ref REF --to TARGET --note NOTE`
   writes it with the real clock, so times have fractions of a second. One
   note in four has non-ASCII text and one in eight has quotation marks. The
   test checks that its lines are, byte for byte, the lines that real spends

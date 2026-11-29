@@ -94,7 +94,6 @@ fn debit(case: &Case, file: &str, reference: &str, note: Option<&str>) -> String
         "bytes=4",
         "--to",
         ENDPOINT,
-        "--record-target",
         "--caller-ref",
         reference,
     ];

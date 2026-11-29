@@ -170,8 +170,8 @@ require_target_v1 = true
 ```
 
 Omit the key to allow targetless accounting. Strict older readers reject this
-new key. Checking a destination does not store it in the ledger. The caller
-opts into retention with `spend --record-target` or `record_targets` in Rust.
+new key. The ledger keeps every destination a debit checked, so `audit receipts`
+can replay it.
 A targetless debit returns `target-required` after digest and window checks.
 
 ## `[approval]`

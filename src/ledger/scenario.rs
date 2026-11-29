@@ -161,7 +161,7 @@ pub struct StepBalance {
     pub remaining: Option<u64>,
 }
 
-/// A refusal from the live debit policy, including the one-based target index if applicable.
+/// A refusal from the live debit policy, including the zero-based target index if applicable.
 #[derive(Debug, Serialize)]
 pub struct StepRefusal {
     pub code: &'static str,

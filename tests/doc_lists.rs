@@ -476,7 +476,6 @@ bytes = 100
                 to,
                 "--caller-ref",
                 "run-1",
-                "--record-target",
             ],
         );
         assert_eq!(allowed["result"], "allowed", "{allowed}");
@@ -517,7 +516,7 @@ bytes = 100
                 "192.0.2.99:443/tcp",
             ],
         );
-        assert_eq!(permits["refused_target"], 2, "{permits}");
+        assert_eq!(permits["refused_target"], 1, "{permits}");
         assert_documented("permits", &permits);
         assert_documented("status", &hallpass(dir, &["status", "--pass", "p.toml"]));
         let exported = hallpass(dir, &["ledger", "checkpoint", "--pass", "p.toml"]);

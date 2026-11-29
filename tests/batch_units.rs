@@ -142,7 +142,7 @@ fn a_ceiling_reached_by_the_third_units_second_charge_records_nothing() {
     ]);
     let refusal = outcome.refusal.clone().expect("refused");
     assert_eq!(refusal.code, RefusalCode::CeilingReached);
-    assert_eq!(outcome.refused_unit, Some(3));
+    assert_eq!(outcome.refused_unit, Some(2));
     assert!(refusal.message.contains("unit 3"), "{}", refusal.message);
     assert!(refusal.message.contains("`bytes`"), "{}", refusal.message);
     assert!(
@@ -166,7 +166,7 @@ fn a_missing_required_counter_in_one_unit_refuses_the_batch() {
         .require_new_ref();
     let outcome = env.batch(&[unit("job/1", 1, 10), bare]);
     assert!(outcome.refusal.is_some());
-    assert_eq!(outcome.refused_unit, Some(2));
+    assert_eq!(outcome.refused_unit, Some(1));
     assert_eq!(outcome.units.len(), 0);
     assert_eq!(env.handle().ledger().expect("ledger").tally.entries, 0);
 }
@@ -176,8 +176,8 @@ fn units_may_have_no_target_one_target_or_several() {
     let env = env(5, 100);
     let outcome = env.batch(&[
         unit("job/1", 1, 1),
-        unit("job/2", 1, 1).to(web()).record_target(),
-        unit("job/3", 1, 1).to(web()).to(web()).record_target(),
+        unit("job/2", 1, 1).to(web()),
+        unit("job/3", 1, 1).to(web()).to(web()),
         unit("job/4", 1, 1).to(web()),
     ]);
     assert!(outcome.refusal.is_none(), "{:?}", outcome.refusal);
@@ -188,7 +188,7 @@ fn units_may_have_no_target_one_target_or_several() {
         .iter()
         .map(|u| u.receipt.targets.len())
         .collect();
-    assert_eq!(recorded, [0, 1, 2, 0]);
+    assert_eq!(recorded, [0, 1, 2, 1]);
     let loaded = load(&env.pass).expect("pass");
     let found = evidence::lookup_receipt(&loaded, &env.state, "job/3").expect("lookup");
     assert_eq!(found.matches[0].targets.len(), 2);
@@ -204,8 +204,8 @@ fn a_target_outside_the_pass_names_its_unit_and_target() {
             .to(named("198.51.100.9:443/tcp", "app.example.org")),
     ]);
     assert!(outcome.refusal.is_some());
-    assert_eq!(outcome.refused_unit, Some(2));
-    assert_eq!(outcome.refused_target, Some(2));
+    assert_eq!(outcome.refused_unit, Some(1));
+    assert_eq!(outcome.refused_target, Some(1));
     assert_eq!(env.handle().ledger().expect("ledger").tally.entries, 0);
 }
 
@@ -258,6 +258,6 @@ fn a_reference_in_an_earlier_batch_is_refused_in_a_later_one() {
     assert!(env.batch(&[unit("job/1", 1, 1)]).refusal.is_none());
     let again = env.batch(&[unit("job/2", 1, 1), unit("job/1", 1, 1)]);
     assert!(again.refusal.is_some());
-    assert_eq!(again.refused_unit, Some(2));
+    assert_eq!(again.refused_unit, Some(1));
     assert!(again.reference_evidence.is_some());
 }

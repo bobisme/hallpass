@@ -343,7 +343,6 @@ mod cli {
                     "requests=1",
                     "--to",
                     WEB,
-                    "--record-target",
                 ],
                 0,
                 false,
@@ -547,7 +546,7 @@ exit $status
         env.signed(false);
         // The shim spends on the same pass while the audit waits for it.
         env.shim(&format!(
-            "{FIND_INPUTS}\"$SHIM_HALLPASS\" --format json spend --pass p.toml --charge requests=1 --to '{WEB}' --record-target --lock-timeout-ms 2000 > \"$SHIM_LOG/spend\" 2>&1
+            "{FIND_INPUTS}\"$SHIM_HALLPASS\" --format json spend --pass p.toml --charge requests=1 --to '{WEB}' --lock-timeout-ms 2000 > \"$SHIM_LOG/spend\" 2>&1
 printf '%s\\n' $? >> \"$SHIM_LOG/spends\"
 exec \"$SHIM_REAL\" \"$@\"
 "

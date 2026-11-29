@@ -146,7 +146,6 @@ impl Env {
                 "requests",
                 "--to",
                 TARGET,
-                "--record-target",
                 "--caller-ref",
                 reference,
             ],
@@ -158,8 +157,7 @@ impl Env {
     /// The library debit of the CLI spend above, at `now`.
     fn library_spend(&self, now: OffsetDateTime) -> Result<u64, Error> {
         let request = SpendRequest::new(Charge::new("requests", 1))
-            .to(TARGET.parse::<Target>().map_err(Error::Usage)?)
-            .record_target();
+            .to(TARGET.parse::<Target>().map_err(Error::Usage)?);
         let outcome = Hallpass::open(self.pass())
             .state_dir(self.state())
             .at(now)

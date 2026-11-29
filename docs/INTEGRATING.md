@@ -23,7 +23,7 @@ Each call verifies the whole ledger: for many small units, see [Cost per call
 and batching](#cost-per-call-and-batching).
 
 ```text
-hallpass --format json spend --pass PASS --to ADDRESS:PORT/PROTOCOL [--name HOSTNAME] [--n N] [--duration SECONDS] [--digest DIGEST] [--note TEXT] [--record-target] -- COUNTER
+hallpass --format json spend --pass PASS --to ADDRESS:PORT/PROTOCOL [--name HOSTNAME] [--n N] [--duration SECONDS] [--digest DIGEST] [--note TEXT] -- COUNTER
 ```
 
 Before sending, require exit 0 and a production `spend` response with
@@ -59,15 +59,14 @@ for every destination itself before a targetless debit. Such a debit, and
 its `--dry-run`, has a warning in `warnings` that no destination was
 checked.
 
-`spend --to` checks the target but does not keep it. When the endpoints will
-be audited later, add `--record-target`: the debit then keeps each checked
+`spend --to` checks the target and keeps it: the debit holds each checked
 target, its request name and the matched destination label, and
-`audit receipts` can replay them. Without it, the audit can only report the
-debit as a `targets-unrecorded` gap
+`audit receipts` can replay them. A spend without `--to` keeps none, and the
+audit can only report that debit as a `targets-unrecorded` gap
 ([Replay historical endpoint decisions](EVIDENCE.md#replay-historical-endpoint-decisions)).
 The kept targets are readable by anyone who can read the ledger and its
-copies. With `--record-target` the reply's `receipt` holds the targets, so
-record the flag with the request when your wrapper checks the reply.
+copies. The reply's `receipt` holds the targets of every spend that had
+`--to`.
 
 | Exit | `result` | Meaning | What the caller does |
 |---|---|---|---|
@@ -407,7 +406,7 @@ reduce what fits before execution. Submit a live spend for each real unit.
 To check several known destinations together, repeat `--to` up to 64 times.
 Attach a name to its endpoint as `--to 192.0.2.10:443/tcp@app.example.org`.
 The separate `--name` form takes exactly one target. One refused target
-refuses the whole unit and `refused_target` gives its one-based position.
+refuses the whole unit and `refused_target` gives its zero-based position in `targets`.
 The Rust path is `Hallpass::permits` with a `PermitRequest` of ordered `NamedTarget` values.
 
 A spend error with `error.recording = "recorded"` identifies a durable debit
@@ -483,8 +482,7 @@ the CLI. Record the exact pass path argument in `file`. Pin the reviewed `digest
 List the ordered costs as `charges` with `counter` and positive integer `n`,
 one entry for a positional COUNTER too. List ordered `targets` with a canonical literal
 `target` (IPv6 in brackets) and canonical `name` (lowercase, trailing dot
-removed, or null for an unnamed endpoint). Supply `record_targets` and
-any `caller_ref` or `note` from the request. A targetless unit uses an empty
+removed, or null for an unnamed endpoint). Supply any `caller_ref` or `note` from the request. A targetless unit uses an empty
 array. The decoder reads every cost from the reply's `charges` and every
 target from its `targets`, and checks receipt data against them; a reply
 has no single `counter`, `spent` or `target` fields.
@@ -588,7 +586,7 @@ spend() {
         --charge requests=1 --charge "bytes=$1" \
         --to 192.0.2.10:5060/udp@sip.example.net \
         --to '[2001:db8::1]:443/tcp@edge.example.net' --digest "$digest" \
-        --caller-ref "$2" --record-target
+        --caller-ref "$2"
 }
 # A preview observes the current balances without reserving them.
 "$hallpass_bin" --format json spend "$pass" --dry-run \
@@ -630,10 +628,9 @@ successful 100-byte request leaves both counters at zero remaining. After
 adoption the ledger records both charges as witness carry-forward. The
 caller reference correlates the ledger receipt with a caller-run record.
 The caller should include the pass id when references can span passes.
-References are correlation data rather than idempotency keys. Before
-opting in to --record-target, take into account who can read the ledger
-and its exports. The option stores the literal, canonical request name
-and matched label for each checked target.
+References are correlation data rather than idempotency keys. Take into
+account who can read the ledger and its exports: a debit stores the
+literal, canonical request name and matched label for each checked target.
 
 ## The library
 
@@ -710,7 +707,7 @@ distinct requests only if all of them can be reserved. Build one
 charges of any amounts (`.charge(..)` adds more), any targets (`.to(..)`),
 every counter the pass requires, and a distinct `.caller_ref(..)` with
 `.require_new_ref()` (a batch refuses a unit without one, because that is what
-makes a retry safe). `.record_target()` is optional. A dry run is not allowed.
+makes a retry safe). A dry run is not allowed.
 Pass the slice to `spend_batch`. The batch accepts at most
 `MAX_DEBIT_BATCH_UNITS` (1024) units. The handle's
 `lock_timeout` and `on_lock_wait` govern the one lock acquisition.
@@ -723,7 +720,7 @@ committed while you waited, and the ledger then warns that the decision
 clock precedes its latest time.
 
 A refusal has `units.is_empty()`, leaves the actual `spent` unchanged and
-names `refused_unit` (and `refused_target` for a target); do not send any
+names `refused_unit` (and `refused_target` for a target), both zero-based: `units[refused_unit]` is the unit that was refused; do not send any
 member. The outcome's `charges` list each counter the batch charges, with the
 recorded `spent`. Success has one `BatchUnitOutcome` per request, in order,
 with a distinct sequence, its charges and the exact receipt retained in the

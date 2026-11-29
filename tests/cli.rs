@@ -1945,7 +1945,7 @@ fn a_planned_unit_then_a_pinned_followup_uses_one_debit() {
         Some(NOW),
     );
     assert_eq!(denied.0, 2);
-    assert_eq!(denied.1["refused_target"], 2);
+    assert_eq!(denied.1["refused_target"], 1);
     assert_eq!(denied.1["refusal"]["code"], "name-required");
     assert_eq!(
         json(
@@ -2081,13 +2081,13 @@ fn caller_kit_consumes_genuine_production_decisions() {
             }
         }
         if with_receipt {
-            args.extend(["--record-target", "--caller-ref", "run-A"]);
+            args.extend(["--caller-ref", "run-A"]);
         }
         let output = run(&args, None);
         let expected = serde_json::json!({
             "file":s(&p), "pass_id": loaded.pass.id, "digest": digest, "mode":mode, "targets":targets,
             "charges":charges.iter().map(|(c,n)| serde_json::json!({"counter":c,"n":n})).collect::<Vec<_>>(),
-            "caller_ref":with_receipt.then_some("run-A"), "record_targets":with_receipt
+            "caller_ref":with_receipt.then_some("run-A")
         });
         let stdout = String::from_utf8(output.stdout.clone()).expect("utf8");
         samples.push(serde_json::json!({"id":mode,"expected":expected,"exit":code(&output),"stdout":stdout,"action":action}));
@@ -2166,7 +2166,6 @@ fn atomic_charges_race_filter_and_carry_forward() {
                 "192.0.2.10:5060/udp",
                 "--name",
                 "SIP.EXAMPLE.NET.",
-                "--record-target",
                 "--caller-ref",
             ])
             .arg(format!("run \"{idx}\" \\"))
@@ -2252,7 +2251,6 @@ fn invalid_multi_charge_and_receipt_arguments_leave_no_ledger() {
         vec!["--charge", "requests=18446744073709551616"],
         vec!["requests", "--caller-ref", &too_long],
         vec!["requests", "--caller-ref", "bad\nline"],
-        vec!["requests", "--record-target"],
     ] {
         let (status, _) = json(
             &[&["spend", "--pass", s(&path)][..], &suffix].concat(),
@@ -2296,15 +2294,7 @@ fn charged_unit_preview_and_receipt_bind_every_target_in_order() {
     ];
     let first = "192.0.2.10:5060/udp";
     let second = "[2001:db8::1]:443/tcp@EDGE.EXAMPLE.";
-    let options = [
-        "--to",
-        first,
-        "--to",
-        second,
-        "--record-target",
-        "--caller-ref",
-        "job-24",
-    ];
+    let options = ["--to", first, "--to", second, "--caller-ref", "job-24"];
     let allowed = [&unit[..], &options].concat();
 
     let (code, preview) = json(&[&allowed[..], &["--dry-run"]].concat(), Some(NOW));
@@ -2329,7 +2319,7 @@ fn charged_unit_preview_and_receipt_bind_every_target_in_order() {
     denied[10] = "[2001:db8::1]:443/tcp@wrong.example";
     let (code, preview) = json(&[&denied[..], &["--dry-run"]].concat(), Some(NOW));
     assert_eq!(code, 2, "{preview}");
-    assert_eq!(preview["refused_target"], 2);
+    assert_eq!(preview["refused_target"], 1);
     assert!(preview["seq"].is_null());
     assert!(!ledger.exists());
     assert!(!case.state().exists());

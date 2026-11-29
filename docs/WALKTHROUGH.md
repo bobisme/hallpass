@@ -190,7 +190,7 @@ The caller did this, in order:
 1. It journaled the intent: the reference, the pinned digest, the target
    and name, and the charges.
 2. It ran `hallpass --format json spend` with `--digest`, `--caller-ref`,
-   `--require-new-ref` and `--record-target`.
+   `--require-new-ref`.
 3. It checked the reply with `inspect_reply` from
    [the reference decoder](conformance/check.py). Only a verified debit
    reaches the callback.

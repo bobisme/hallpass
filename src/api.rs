@@ -181,7 +181,7 @@ impl Hallpass {
     /// How many units like `request` fit the remaining budgets now? Each
     /// unit is all of the request's charges, under its targets, digest and
     /// duration. It reserves nothing; `caller_ref`, `require_new_ref`,
-    /// `record_target`, `note` and `dry_run` do not apply.
+    /// `note` and `dry_run` do not apply.
     ///
     /// # Errors
     ///
@@ -250,8 +250,8 @@ impl Hallpass {
     /// (any charges of any amounts, any number of targets, a digest, a
     /// duration and a note), except a dry run. A pass's required counters
     /// are checked for each unit. Every unit has its own `caller_ref` with
-    /// `require_new_ref`, which keeps a retry safe; `record_target` is
-    /// optional. There are 1 to [`crate::MAX_DEBIT_BATCH_UNITS`] units.
+    /// `require_new_ref`, which keeps a retry safe; the checked
+    /// targets of each unit are always recorded. There are 1 to [`crate::MAX_DEBIT_BATCH_UNITS`] units.
     /// All references, targets, required counters and ceilings are checked
     /// under one lock, in unit order, and each unit sees the charges of the
     /// units before it. A refusal names the first refused unit
@@ -455,9 +455,6 @@ pub struct SpendRequest {
     /// Refuse when `caller_ref` is already in this pass's verified history,
     /// or when its absence cannot be shown.
     pub require_new_ref: bool,
-    /// Keep each target, its request name and the matching destination
-    /// label in the ledger's receipt.
-    pub record_target: bool,
     /// Refuse unless the pass on disk still has this digest.
     pub digest: Option<Digest>,
     /// Refuse unless the window stays open at least this long: the longest
@@ -480,7 +477,6 @@ impl SpendRequest {
             targets: Vec::new(),
             caller_ref: None,
             require_new_ref: false,
-            record_target: false,
             digest: None,
             duration: Duration::ZERO,
             note: None,
@@ -537,13 +533,6 @@ impl SpendRequest {
         self
     }
 
-    /// Keep the targets in the ledger's receipt.
-    #[must_use]
-    pub const fn record_target(mut self) -> Self {
-        self.record_target = true;
-        self
-    }
-
     /// Decide only; record nothing.
     #[must_use]
     pub const fn dry_run(mut self) -> Self {
@@ -557,7 +546,7 @@ impl SpendRequest {
         self.charges.len() == 1
             && self.caller_ref.is_none()
             && !self.require_new_ref
-            && !self.record_target
+            && self.targets.is_empty()
     }
 
     fn unit_charges(&self) -> Vec<UnitCharge<'_>> {
@@ -596,7 +585,6 @@ impl SpendRequest {
         debit.policy = policy;
         debit.caller_ref = self.caller_ref.as_deref();
         debit.require_new_ref = self.require_new_ref;
-        debit.record_targets = self.record_target;
         debit.dry_run = self.dry_run;
         debit
     }

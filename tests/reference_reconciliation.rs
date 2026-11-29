@@ -630,17 +630,7 @@ fn every_reader_reads_a_ledger_with_a_reconciliation() {
     e.recorded("unit-1", 1);
     e.lose_and_adopt();
     e.reconcile(1, &["unit-1"]);
-    let mut spend = e.command(
-        "spend",
-        &[
-            "calls",
-            "--to",
-            TO,
-            "--caller-ref",
-            "unit-2",
-            "--record-target",
-        ],
-    );
+    let mut spend = e.command("spend", &["calls", "--to", TO, "--caller-ref", "unit-2"]);
     assert_eq!(reply(&spend.output().expect("spend"), 0)["seq"], 3);
     let archive = e.path("archive");
     fs::create_dir(&archive).expect("archive");

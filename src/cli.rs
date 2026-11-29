@@ -151,9 +151,6 @@ enum Command {
         /// Refuse a caller reference the ledger already holds. It also refuses one whose absence is inconclusive.
         #[arg(long, requires = "caller_ref")]
         require_new_ref: bool,
-        /// Keep the checked target in the ledger, for `audit receipts`. It keeps the literal target, request name and matched destination label: the endpoint evidence that `audit receipts` replays.
-        #[arg(long, requires = "to")]
-        record_target: bool,
         /// Assess what would fit without recording anything or reserving budget, and check that the ledger and state directory are writable.
         #[arg(long)]
         dry_run: bool,
@@ -1914,7 +1911,6 @@ struct SpendArgs<'a> {
     lock_timeout_ms: Option<u64>,
     caller_ref: Option<&'a str>,
     require_new_ref: bool,
-    record_target: bool,
     dry_run: bool,
     note: Option<&'a str>,
 }
@@ -1953,7 +1949,6 @@ fn spend(args: &SpendArgs<'_>, clock: &Clock) -> Output {
     request.note = args.note.map(str::to_owned);
     request.caller_ref = args.caller_ref.map(str::to_owned);
     request.require_new_ref = args.require_new_ref;
-    request.record_target = args.record_target;
     request.dry_run = args.dry_run;
     let mut pass = clock.hallpass(file).on_lock_wait(announce_lock_wait);
     if let Some(ms) = args.lock_timeout_ms {
@@ -1967,7 +1962,7 @@ fn spend(args: &SpendArgs<'_>, clock: &Clock) -> Output {
         }
     };
     // `spend COUNTER` reads as one sentence; `--charge` lists each charge.
-    let one_line = args.unit.counter.is_some() && args.caller_ref.is_none() && !args.record_target;
+    let one_line = args.unit.counter.is_some() && args.caller_ref.is_none();
     let mut more = None;
     let (result, code, mut text) = match (&outcome.refusal, outcome.seq) {
         (Some(r), _) => {
@@ -2009,7 +2004,8 @@ fn spend(args: &SpendArgs<'_>, clock: &Clock) -> Output {
             );
         }
     }
-    if let Some(receipt) = &outcome.receipt {
+    // The one-sentence form already names the checked target and its label.
+    if let Some(receipt) = outcome.receipt.as_ref().filter(|_| !one_line) {
         let _ = writeln!(text, "  receipt {}", debit_receipt_text(receipt));
     }
     if let Some(more) = &more {
@@ -3426,7 +3422,6 @@ fn dispatch(cli: &Cli, format: Format) -> Output {
             lock_timeout_ms,
             caller_ref,
             require_new_ref,
-            record_target,
             dry_run,
             note,
         } => spend(
@@ -3435,7 +3430,6 @@ fn dispatch(cli: &Cli, format: Format) -> Output {
                 lock_timeout_ms: *lock_timeout_ms,
                 caller_ref: caller_ref.as_deref(),
                 require_new_ref: *require_new_ref,
-                record_target: *record_target,
                 dry_run: *dry_run,
                 note: note.as_deref(),
             },
@@ -4150,7 +4144,7 @@ fn add_warning(output: &mut Output, warning: &str) {
 }
 
 /// Find an omitted `--pass`, run the command, and say whether the pass was
-/// found: `pass_found` in the reply, and a note on standard error in text.
+/// found: `pass_discovered` in the reply, and a note on standard error in text.
 fn run_with_pass(cli: &mut Cli, format: Format) -> Output {
     let origin = match cli.command.resolve_pass() {
         Ok(origin) => origin,
@@ -4160,9 +4154,9 @@ fn run_with_pass(cli: &mut Cli, format: Format) -> Output {
     let mut output = run(cli, format);
     match origin {
         PassOrigin::NoPass => {}
-        PassOrigin::Given => output.json["pass_found"] = json!(false),
+        PassOrigin::Given => output.json["pass_discovered"] = json!(false),
         PassOrigin::Found(file) => {
-            output.json["pass_found"] = json!(true);
+            output.json["pass_discovered"] = json!(true);
             if format != Format::Json {
                 stderr_line(&readable::paths(&format!(
                     "hallpass: using {} (found in this directory)",

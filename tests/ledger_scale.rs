@@ -14,7 +14,7 @@
 //!   times (about 300 bytes a line).
 //! - `receipts`: every line is what `spend --charge calls=1 --charge
 //!   bytes=N --to 192.0.2.20:443/tcp --name app.example.org --caller-ref REF
-//!   --record-target --note NOTE` writes with the real clock (about 470
+//!   --note NOTE` writes with the real clock (about 470
 //!   bytes a line). Times carry fractions of a second, one note in four has
 //!   non-ASCII text and one in eight has quotation marks. The first lines
 //!   and the last line are real spends through the library, and the fixture
@@ -124,7 +124,7 @@ fn app() -> NamedTarget {
 }
 
 /// A debit with a note, a caller reference and a recorded named target, as
-/// `spend --caller-ref REF --record-target --note NOTE` makes it.
+/// `spend --caller-ref REF --note NOTE` makes it.
 fn receipt_debit(
     f: &Fixture,
     charges: &[Charge],
@@ -136,8 +136,7 @@ fn receipt_debit(
     let mut request = SpendRequest::new(charges[0].clone())
         .to(app())
         .note(note)
-        .caller_ref(reference)
-        .record_target();
+        .caller_ref(reference);
     request.charges.extend_from_slice(&charges[1..]);
     request.require_new_ref = require_new;
     let mut pass = f.hallpass();
@@ -542,7 +541,7 @@ fn spend_rows(f: &Fixture, bench: &Bench) {
                 args.extend(["--charge", "bytes=1200"]);
                 args.extend(&to_text);
                 args.extend(["--caller-ref", &reference, "--require-new-ref"]);
-                args.extend(["--record-target", "--note", "bench debit"]);
+                args.extend(["--note", "bench debit"]);
                 run_ok(f.cli(&args));
             });
         }

@@ -438,7 +438,6 @@ fn a_ledger_written_earlier_with_each_class_still_reads_shows_it_escaped_and_fin
             "calls",
             "--to",
             TARGET,
-            "--record-target",
             "--caller-ref",
             &reference,
             "--note",

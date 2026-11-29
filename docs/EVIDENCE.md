@@ -28,7 +28,7 @@ These commands read local files under shared ledger locks. They produce historic
 
 ## Reconcile a lost spend response
 
-Before submitting a counted unit, persist its unique reference, reviewed pass digest, expected charges and endpoint list in your own durable run record. For example, suppose run `batch-42` records one request and four bytes to `192.0.2.10:443/tcp@app.example.com`. Its state is `debit-submitted`, and the caller has no spend response. The original spend used `--caller-ref batch-42 --record-target`. Find the debit using the current revision of the same pass.
+Before submitting a counted unit, persist its unique reference, reviewed pass digest, expected charges and endpoint list in your own durable run record. For example, suppose run `batch-42` records one request and four bytes to `192.0.2.10:443/tcp@app.example.com`. Its state is `debit-submitted`, and the caller has no spend response. The original spend used `--caller-ref batch-42`. Find the debit using the current revision of the same pass.
 
 ```sh
 hallpass --json ledger receipt --pass engagement.toml --caller-ref batch-42
@@ -59,7 +59,7 @@ and reference before submitting the guarded spend.
 ```sh
 hallpass --format json spend --pass engagement.toml \
   --charge requests=1 --charge bytes=4 \
-  --to 192.0.2.10:443/tcp@app.example.com --record-target \
+  --to 192.0.2.10:443/tcp@app.example.com \
   --digest "$digest" --caller-ref batch-42 --require-new-ref
 ```
 
@@ -206,18 +206,16 @@ mkdir -m 700 approval-archive
 hallpass --json pass verify --pass engagement.toml --signature engagement.toml.sig \
   --allowed-signers trusted_signers --principal owner@example.org --archive approval-archive
 hallpass --json spend --pass engagement.toml --charge requests=1 \
-  --to 192.0.2.10:443/tcp@app.example.com --record-target
+  --to 192.0.2.10:443/tcp@app.example.com
 hallpass --json audit receipts --pass engagement.toml --archive approval-archive \
   --allowed-signers trusted_signers --principal owner@example.org
 ```
 
-A plain `spend --to` checks its target but does not keep it, so the audit can
-only count that debit as a `targets-unrecorded` gap. Add `--record-target` to
-every spend whose endpoint you want to audit. It is not the default: a
-wrapper that checks replies expects no `receipt` from a spend that did not ask
-for one, a debit line with a target is longer than a scalar spend line and
-every call verifies the whole ledger, and the kept endpoints and request names
-can be read by anyone who can read the ledger and its copies.
+Every `spend --to` keeps the targets it checked, so the audit can replay them.
+A spend without `--to` keeps none, and the audit can only count it as a
+`targets-unrecorded` gap. The kept endpoints and request names can be read by
+anyone who can read the ledger and its copies, and a debit line with targets is
+longer than a line without them.
 
 For each debit that retained targets, the audit reads the archived bytes for its digest, checks the pass ID and evaluates each ordered literal endpoint and optional request name at the stored instant with zero duration. Corroboration requires an allowed decision with the same destination label. Each detail has a ledger sequence, a one-based endpoint index and the `provenance` of the revision it was replayed against. The current revision can have different labels, windows or revocation status.
 
@@ -279,7 +277,7 @@ The `gaps` object groups affected lines by reason. Counts include every endpoint
 
 | Gap | Lines | To close it next time |
 | --- | --- | --- |
-| `targets-unrecorded` | A spend or debit line that kept no target: a scalar spend line, which has no field for one, or a debit without `--record-target`. | Spend with `--to` and `--record-target`. |
+| `targets-unrecorded` | A spend or debit line that kept no target: a scalar spend line, which has no field for one, or a debit without `--to`. | Spend with `--to`. |
 | `archive-missing` | A debit with targets whose revision is not in the archive. | Archive each revision before spending under it. |
 | `revision-unparsable` | A debit with targets (`audit receipts`), or a spend or debit line (`audit charges`), whose archived revision matches its digest but breaks a pass rule that this hallpass has and the one that recorded the work did not. The audit cannot replay it. | Nothing in the archive: never edit archived bytes. Run the audit with the hallpass version that recorded the work, or accept the gap. |
 | `approval-unverified` | A spend or debit line decided under a revision with no signature record in the archive (`unsigned` or `missing`). | Have the owner sign that revision, and record it with `pass verify --archive`. |
@@ -802,7 +800,7 @@ Create a JSON manifest with the pass ID and the reviewed digest returned by
 ```
 
 ```sh
-hallpass spend --pass engagement.toml --charge requests=1 --to 192.0.2.10:443/tcp@app.example.com --record-target --caller-ref run-42
+hallpass spend --pass engagement.toml --charge requests=1 --to 192.0.2.10:443/tcp@app.example.com --caller-ref run-42
 hallpass audit manifest --pass engagement.toml manifest.json
 hallpass --json audit manifest --pass engagement.toml manifest.json
 hallpass audit manifest --pass engagement.toml --complete manifest.json

@@ -227,7 +227,6 @@ fn receipt_text_lists_each_debit_like_the_ledger() {
             &digest,
             "--to",
             "192.0.2.10:443/tcp",
-            "--record-target",
             "--caller-ref",
             "run-42",
             "--charge",

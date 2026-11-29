@@ -64,8 +64,8 @@ must carry one (name-required, name-not-listed).
 Repeat --to for every address one unit sends to. With require_target_v1 =
 true in the pass, a debit without --to is refused as target-required.
 Without it, a debit without --to checks no destination and warns.
-The ledger keeps the checked target only with --record-target; audit
-receipts can replay only retained targets.
+The ledger keeps every checked target; audit receipts replay them. A
+debit without --to keeps none.
 Refusals: address-not-listed, port-not-listed, embedded-ipv4 (an IPv4
 address hidden in IPv6) and network-or-broadcast. Do not touch the target.
 See also: pass-file, archive.",
@@ -401,6 +401,10 @@ verification gap, 1 a usage, file or accounting error.
   3. Error with error.recording recorded or uncertain, or no reply at all:
      do not retry; reconcile with ledger receipt and your run record.
   4. Show warnings to the operator. Run doctor when anything is wrong.
+Every index in a reply (refused_target, and refused_unit in a batch) is
+zero-based: targets[refused_target] is the target that was refused. Text
+replies count from 1. A reply that read the pass found by itself has
+pass_discovered true.
 Give literal addresses, put options before -- and the pass path, never
 build the command line through a shell, and keep XDG_STATE_HOME stable.
 See also: references, counters, locks.",

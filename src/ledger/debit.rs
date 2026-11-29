@@ -408,8 +408,6 @@ pub struct DebitRequest<'a> {
     pub caller_ref: Option<&'a str>,
     /// Refuse a reference already in this pass's verified history or whose absence is inconclusive.
     pub require_new_ref: bool,
-    /// Retain the target, request name and matching label on disk.
-    pub record_targets: bool,
     /// Evaluate current policy and balances without modifying ledger or witness.
     pub dry_run: bool,
 }
@@ -427,7 +425,6 @@ impl<'a> DebitRequest<'a> {
             policy: SpendPolicy::new(counter, amount),
             caller_ref: None,
             require_new_ref: false,
-            record_targets: false,
             dry_run: false,
         }
     }
@@ -435,9 +432,6 @@ impl<'a> DebitRequest<'a> {
     fn validate(&self) -> Result<(), Error> {
         let usage = |message| Error::Usage(format!("{message}; nothing was recorded"));
         validate_unit(self.charges, &self.policy)?;
-        if self.policy.target.is_none() && self.record_targets {
-            return Err(usage("recording a target requires a target"));
-        }
         if self.require_new_ref && self.caller_ref.is_none() {
             return Err(usage(
                 "requiring a new reference also requires a caller reference",
@@ -511,7 +505,7 @@ pub struct SpendOutcome {
     pub pass_id: String,
     /// Matched destination labels in request order, when all charges fit.
     pub labels: Vec<String>,
-    /// One-based index of a target-specific refusal.
+    /// Zero-based index of a target-specific refusal: `targets[i]` is the refused one.
     pub refused_target: Option<usize>,
     /// Provenance retained by a successful commit.
     pub receipt: Option<DebitReceipt>,
@@ -598,9 +592,9 @@ pub struct BatchUnitOutcome {
 pub struct SpendBatchOutcome {
     /// The first refusal in unit order. A refusal records no unit.
     pub refusal: Option<Refusal>,
-    /// One-based index of the refused unit.
+    /// Zero-based index of the refused unit: `units[i]` is the one the policy refused.
     pub refused_unit: Option<usize>,
-    /// One-based index of a target-specific refusal within the refused unit.
+    /// Zero-based index of the refused target within the refused unit's targets (`units[refused_unit].targets[i]`).
     pub refused_target: Option<usize>,
     /// Historical evidence for a duplicate or inconclusive caller reference.
     pub reference_evidence: Option<ReferenceEvidence>,
@@ -785,7 +779,7 @@ fn spend_batch_using(
             }
             return Ok(SpendBatchOutcome {
                 refusal: Some(refusal),
-                refused_unit: Some(index + 1),
+                refused_unit: Some(index),
                 refused_target: outcome.refused_target,
                 reference_evidence: outcome.reference_evidence,
                 charges: balances(&projected, false),
@@ -1123,22 +1117,20 @@ pub(super) fn decide_debit(
 }
 
 fn make_receipt(request: &DebitRequest<'_>, labels: &[String]) -> Option<DebitReceipt> {
-    if request.caller_ref.is_none() && !request.record_targets {
+    // The checked targets are always kept: a debit with targets is
+    // evidence `audit receipts` can replay.
+    let targets: Vec<RecordedTarget> = request
+        .policy
+        .targets()
+        .zip(labels)
+        .map(|((target, name), label)| RecordedTarget {
+            target: target.to_string(),
+            name: name.map(ToString::to_string),
+            label: label.clone(),
+        })
+        .collect();
+    if request.caller_ref.is_none() && targets.is_empty() {
         return None;
-    }
-    let mut targets = Vec::new();
-    if request.record_targets {
-        targets.extend(
-            request
-                .policy
-                .targets()
-                .zip(labels)
-                .map(|((target, name), label)| RecordedTarget {
-                    target: target.to_string(),
-                    name: name.map(ToString::to_string),
-                    label: label.clone(),
-                }),
-        );
     }
     Some(DebitReceipt {
         caller_ref: request.caller_ref.map(str::to_owned),
@@ -1358,7 +1350,7 @@ mod tests {
         let charges = costs(100);
         let mut request = DebitRequest::new(&charges);
         request.caller_ref = Some("run \"unit\" \\ 01");
-        request.record_targets = true;
+
         request.policy.target = Some("192.0.2.10:5060/udp".parse().expect("target"));
         let name = HostName::canonical("sip.example.net").expect("name");
         request.policy.name = Some(&name);
@@ -1487,7 +1479,6 @@ mod tests {
         let references = ["race/1", "race/2", "race/3"];
         let mut units = batch_units(&charges, &references);
         units[1].policy.target = Some("192.0.2.10:5060/udp".parse().expect("target"));
-        units[1].record_targets = true;
 
         let outcome = spend_charges_batch_in(&path, &DebitBatchRequest::new(&units), NOW, &state)
             .expect("batch decision");
@@ -1595,7 +1586,7 @@ mod tests {
         let units = batch_units(&charges, &references);
         let ceiling = spend_charges_batch_in(&path, &DebitBatchRequest::new(&units), NOW, &state)
             .expect("ceiling decision");
-        assert_eq!(ceiling.refused_unit, Some(3));
+        assert_eq!(ceiling.refused_unit, Some(2));
         let refusal = ceiling.refusal.as_ref().expect("refusal");
         assert_eq!(refusal.code, RefusalCode::CeilingReached);
         assert_eq!(
@@ -1618,10 +1609,10 @@ mod tests {
         fs::write(&path, pass).expect("pass");
         let mut units = batch_units(&charges, &references);
         units[1].policy.target = Some("192.0.2.99:5060/udp".parse().expect("target"));
-        units[1].record_targets = true;
+
         let policy = spend_charges_batch_in(&path, &DebitBatchRequest::new(&units), NOW, &state)
             .expect("policy decision");
-        assert_eq!(policy.refused_unit, Some(2));
+        assert_eq!(policy.refused_unit, Some(1));
         assert!(policy.refusal.is_some());
         assert_eq!(policy.charges[0].spent, 0);
         assert_eq!(policy.units.len(), 0);
@@ -1658,7 +1649,7 @@ mod tests {
 
         let outcome = spend_charges_batch_in(&path, &DebitBatchRequest::new(&units), NOW, &state)
             .expect("ceiling decision");
-        assert_eq!(outcome.refused_unit, Some(2));
+        assert_eq!(outcome.refused_unit, Some(1));
         assert_eq!(outcome.charges[0].spent, 2);
         assert_eq!(outcome.charges[0].remaining, Some(1));
         assert_eq!(outcome.units, Vec::new());
@@ -1697,7 +1688,7 @@ mod tests {
         let units = batch_units(&charges, &references);
         let duplicate = spend_charges_batch_in(&path, &DebitBatchRequest::new(&units), NOW, &state)
             .expect("duplicate decision");
-        assert_eq!(duplicate.refused_unit, Some(2));
+        assert_eq!(duplicate.refused_unit, Some(1));
         assert_eq!(
             duplicate.refusal.expect("refusal").code,
             RefusalCode::DuplicateReference

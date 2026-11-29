@@ -250,7 +250,7 @@ fn rehearsal_uses_exclusive_expiry_duration_target_and_required_counter_rules() 
         let refusal = &out["steps"][index]["refusal"];
         assert_eq!(refusal["code"], code.as_str(), "{out}");
         if code == RefusalCode::NameNotListed {
-            assert_eq!(refusal["target"], 1);
+            assert_eq!(refusal["target"], 0);
         }
     }
 }

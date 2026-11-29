@@ -42,7 +42,7 @@ fn target_term_is_strict_and_optional() {
 }
 
 #[test]
-fn rust_debit_shapes_share_target_policy_and_keep_targets_private() {
+fn rust_debit_shapes_share_target_policy_and_record_targets() {
     let dir = tempfile::tempdir().expect("directory");
     let file = dir.path().join("pass");
     let state = StateDir::new(dir.path().join("state"));
@@ -104,16 +104,16 @@ fn rust_debit_shapes_share_target_policy_and_keep_targets_private() {
         denied.refusal.expect("outside scope").code,
         RefusalCode::AddressNotListed
     );
-    assert_eq!(denied.refused_target, Some(2));
+    assert_eq!(denied.refused_target, Some(1));
     assert_eq!(fs::read(&ledger).expect("ledger"), before);
 
     request.targets = vec![target];
     let accepted = at(NOW).spend(&request).expect("decision");
     assert_eq!(accepted.seq, Some(2));
     assert_eq!(accepted.labels, ["web"]);
-    assert_eq!(accepted.receipt, None);
+    assert_eq!(accepted.receipt.expect("receipt").targets.len(), 1);
     assert!(
-        !fs::read_to_string(&ledger)
+        fs::read_to_string(&ledger)
             .expect("ledger")
             .contains("192.0.2.10")
     );
@@ -167,7 +167,7 @@ fn cli_refuses_targetless_units_and_rehearsal_stops_at_the_first_missing_target(
     let mut args = vec!["spend", "--pass", path, "--to", WEB, "--to", OTHER];
     args.extend(charges);
     let reply = cli(&args, 2);
-    assert_eq!(reply["refused_target"], 2);
+    assert_eq!(reply["refused_target"], 1);
     assert_eq!(reply["refusal"]["code"], "address-not-listed");
     let reply = cli(
         &[
@@ -242,5 +242,8 @@ fn cli_refuses_targetless_units_and_rehearsal_stops_at_the_first_missing_target(
     args.extend(charges);
     let reply = cli(&args, 0);
     assert_eq!(reply["seq"], 1);
-    assert!(reply["receipt"].is_null());
+    assert_eq!(
+        reply["receipt"]["targets"].as_array().map(Vec::len),
+        Some(1)
+    );
 }

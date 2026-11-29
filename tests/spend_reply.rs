@@ -60,7 +60,7 @@ const REPLY_KEYS: [&str; 18] = [
     "file",
     "note",
     "now",
-    "pass_found",
+    "pass_discovered",
     "pass_id",
     "receipt",
     "reference_evidence",
@@ -178,7 +178,7 @@ fn every_spend_reply_has_the_same_keys() {
         "--to",
         "[2001:db8::1]:443/tcp",
     ];
-    let receipt = [&to[..], &["--record-target", "--caller-ref", "run-1"]].concat();
+    let receipt = [&to[..], &["--caller-ref", "run-1"]].concat();
     let variants: Vec<(&str, Vec<&str>, i32)> = vec![
         ("scalar", vec!["calls"], 0),
         (
@@ -300,7 +300,6 @@ fn receipt_names_are_explicit_and_new_ledger_lines_are_unchanged() {
         "calls=1",
         "--caller-ref",
         "run-7",
-        "--record-target",
         "--to",
         "192.0.2.10:5060/udp@SIP.example.net.",
         "--to",
@@ -311,7 +310,6 @@ fn receipt_names_are_explicit_and_new_ledger_lines_are_unchanged() {
         "--pass",
         file,
         "calls",
-        "--record-target",
         "--to",
         "[2001:db8::1]:443/tcp",
     ]);
@@ -517,7 +515,7 @@ fn the_reference_decoder_accepts_genuine_replies() {
         let expected = json!({
             "file": s(&p), "pass_id": loaded.pass.id, "digest": digest, "mode": mode,
             "targets": targets, "charges": [{"counter": "calls", "n": 1}],
-            "caller_ref": null, "record_targets": false,
+            "caller_ref": null,
         });
         samples.push(json!({
             "id": format!("{mode} {args:?}"), "expected": expected, "exit": output.status.code(),

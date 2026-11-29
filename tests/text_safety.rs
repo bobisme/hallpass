@@ -173,7 +173,6 @@ fn spend_ledger_and_receipt_text_show_one_rendering_of_a_reference() {
             "calls",
             "--to",
             TARGET,
-            "--record-target",
             "--caller-ref",
             reference,
         ]);
@@ -244,7 +243,6 @@ fn reconcile_and_reference_reconciliation_text_quote_references_once() {
         "calls",
         "--to",
         TARGET,
-        "--record-target",
         "--caller-ref",
         CRAFTED,
     ]);
@@ -530,7 +528,6 @@ fn a_ledger_written_earlier_with_format_characters_still_reads_and_shows_them() 
         "calls",
         "--to",
         TARGET,
-        "--record-target",
         "--caller-ref",
         "REF",
         "--note",
