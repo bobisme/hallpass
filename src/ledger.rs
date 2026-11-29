@@ -3187,6 +3187,18 @@ fn preview_snapshot(path: &Path, state: &StateDir) -> Result<(LoadedPass, Ledger
     visit_preview_snapshot(path, state, &mut |_| Ok(()))
 }
 
+/// The snapshot a read-only preflight (`capacity`) decides from: verified
+/// and witnessed, like a preview, but it needs no write access to the state
+/// directory or the ledger, as `permits` and `rehearse` need none.
+fn read_preflight_snapshot(
+    path: &Path,
+    state: &StateDir,
+) -> Result<(LoadedPass, LedgerView), Error> {
+    let (loaded, view) = visit_verified_snapshot(path, state, &mut |_| Ok(()))?;
+    view.check_witnessed(path, &loaded.pass.id)?;
+    Ok((loaded, view))
+}
+
 fn visit_preview_snapshot(
     path: &Path,
     state: &StateDir,

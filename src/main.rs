@@ -3273,8 +3273,9 @@ fn verify_checkpoint(ledger: &Path, checkpoint: &Path) -> Output {
                 } else {
                     format!(", relation {relation}")
                 };
+                let noun = if added == 1 { "entry" } else { "entries" };
                 format!(
-                    "Checkpoint verification: {name}{detail} ({added} later entries). Trust input: supplied checkpoint.\n"
+                    "Checkpoint verification: {name}{detail} ({added} later {noun}). Trust input: supplied checkpoint.\n"
                 )
             };
             let mut text = why.map_or_else(count_line, |why| {

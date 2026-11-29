@@ -464,7 +464,7 @@ fn a_ledger_that_holds_the_checkpointed_line_is_healthy_and_has_nothing_to_adopt
     let (rc, doctor) = case.doctor();
     assert_eq!(rc, 0, "{doctor}");
     let holds = doctor["findings"].to_string();
-    assert!(holds.contains("followed by 1 later entries"), "{holds}");
+    assert!(holds.contains("followed by 1 later entry"), "{holds}");
 
     let (rc, preview) = case.json(&[
         "ledger",

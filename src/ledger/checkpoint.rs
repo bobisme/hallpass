@@ -703,10 +703,10 @@ impl Given {
             CheckpointCover::Holds { added } => Err(refuse(format!(
                 "{ledger} holds the line the checkpoint commits to (sequence {}){}, so nothing it records is missing and there is nothing to adopt from it; nothing was recorded. Run `hallpass doctor --pass {pass}` to see whether anything else needs an adoption",
                 cp.seq,
-                if added == 0 {
-                    String::new()
-                } else {
-                    format!(" and {added} later entries")
+                match added {
+                    0 => String::new(),
+                    1 => " and 1 later entry".to_owned(),
+                    _ => format!(" and {added} later entries"),
                 }
             ))),
             CheckpointCover::Adopted { seq } => Err(refuse(format!(

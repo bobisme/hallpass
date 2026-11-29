@@ -32,10 +32,10 @@ pub(super) fn findings(
             format!(
                 "the ledger holds the line the checkpoint {named} commits to (sequence {}){}, so nothing it records is missing",
                 cp.seq,
-                if added == 0 {
-                    String::new()
-                } else {
-                    format!(", followed by {added} later entries")
+                match added {
+                    0 => String::new(),
+                    1 => ", followed by 1 later entry".to_owned(),
+                    _ => format!(", followed by {added} later entries"),
                 }
             ),
         ),

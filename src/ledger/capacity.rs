@@ -8,7 +8,8 @@ use time::OffsetDateTime;
 use super::{
     check_clock,
     debit::{decide_debit_policy, validate_unit},
-    decide_ceiling, declared_ceiling, preview_snapshot, warn_clock_rollback, warn_left_counters,
+    decide_ceiling, declared_ceiling, read_preflight_snapshot, warn_clock_rollback,
+    warn_left_counters,
 };
 use crate::{Charge, Digest, Error, Refusal, SpendRequest, StateDir, TargetRefusal};
 
@@ -88,7 +89,7 @@ pub fn capacity_with_clock_in(
     validate_unit(charges, policy)?;
     let (loaded, mut view) =
         crate::files::with_requested_wait(policy.lock_timeout, policy.on_lock_wait, || {
-            preview_snapshot(path, state)
+            read_preflight_snapshot(path, state)
         })?;
     view.check_clock_kind()?;
     let now = clock();

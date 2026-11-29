@@ -1,7 +1,9 @@
 //! Read-only approval review helpers. These intentionally make no ledger or
 //! authorization changes: review output is evidence for an owner, never a
 //! permission to spend.
-use crate::{Decision, Destination, HostName, LoadedPass, Pass, Problem, Target, stamp};
+use crate::{
+    Decision, Destination, HostName, LoadedPass, NamedTarget, Pass, Problem, Target, stamp,
+};
 use serde::Serialize;
 use sha2::{Digest as ShaDigest, Sha256};
 use std::collections::BTreeSet;
@@ -1147,18 +1149,31 @@ fn parse_cases(text: &str) -> Result<Vec<ReviewCase>, String> {
             .get("to")
             .and_then(Value::as_str)
             .ok_or("case.to missing")?;
-        let target: Target = to.parse()?;
-        let name = match t.get("name") {
-            None => None,
-            Some(Value::String(s)) => Some(s.parse()?),
-            Some(_) => return Err("case.name must be a string".into()),
+        let NamedTarget {
+            target,
+            name: to_name,
+        } = to.parse()?;
+        let name = match (t.get("name"), to_name) {
+            (None, to_name) => to_name,
+            (Some(Value::String(_)), Some(_)) => {
+                return Err("case.to already names a host with `@`, and case.name is also set; keep one of them".into());
+            }
+            (Some(Value::String(s)), None) => Some(s.parse()?),
+            (Some(_), _) => return Err("case.name must be a string".into()),
         };
-        let at = t
-            .get("at")
-            .and_then(Value::as_str)
-            .ok_or("case.at missing")?;
-        let now = OffsetDateTime::parse(at, &time::format_description::well_known::Rfc3339)
-            .map_err(|e| e.to_string())?;
+        let now = match t.get("at") {
+            None => return Err("case.at missing".into()),
+            Some(Value::Datetime(dt)) => crate::pass::from_toml_datetime(dt)?,
+            Some(Value::String(text)) => {
+                OffsetDateTime::parse(text, &time::format_description::well_known::Rfc3339)
+                    .map_err(|e| e.to_string())?
+            }
+            Some(_) => {
+                return Err(
+                    "case.at must be a date and time, for example 2026-11-20T08:00:00Z".into(),
+                );
+            }
+        };
         let duration = t.get("duration").map_or(Ok(0i64), |v| {
             v.as_integer().ok_or("case.duration must be an integer")
         })?;

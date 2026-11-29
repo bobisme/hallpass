@@ -358,7 +358,7 @@ fn leap_second_message(shown: &str) -> String {
     )
 }
 
-fn from_toml_datetime(dt: &toml::value::Datetime) -> Result<OffsetDateTime, String> {
+pub fn from_toml_datetime(dt: &toml::value::Datetime) -> Result<OffsetDateTime, String> {
     let (Some(d), Some(t)) = (dt.date, dt.time) else {
         return Err(format!(
             "`{dt}` is not a full date and time; write for example 2026-11-20T08:00:00Z"

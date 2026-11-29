@@ -106,7 +106,7 @@ fn directory(dir: &Path) -> Result<fs::File, Error> {
 }
 
 /// Check that `dir` is an existing real, private archive directory, with the
-/// same checks `retrieve` and `archive` make.
+/// same checks `archive get` and `archive list` make.
 ///
 /// # Errors
 /// If the path is missing, is not a directory, or is not private.

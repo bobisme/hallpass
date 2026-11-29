@@ -48,7 +48,7 @@ fn budget(old: &LoadedPass, proposed: &LoadedPass, out: &mut Output) -> Result<(
         return Ok(());
     }
     let state = StateDir::from_env();
-    // NEW is the live pass in the documented retrieve-then-diff flow, and OLD
+    // NEW is the live pass in the documented archive-get-then-diff flow, and OLD
     // an archived copy with no ledger. Read the ledger beside NEW; fall back
     // to the one beside OLD only when NEW has none.
     let (source, ledger_of) = if hallpass::ledger_path(&proposed.path).exists() {

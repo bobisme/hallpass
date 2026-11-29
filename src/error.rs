@@ -233,8 +233,8 @@ pub enum Error {
     /// read and recorded nothing.
     #[error("timed out waiting for the lock on {}, which another process holds; this command recorded nothing. Retry, or find and stop the process holding it (`fuser {}`). The lock is released automatically when its holder exits or crashes, so a stale lock does not need removing.", path.display(), path.display())]
     LockTimeout { path: PathBuf },
-    /// The file already exists (`init` and `retrieve --output` never overwrite).
-    #[error("{} already exists; hallpass never overwrites a file or follows a link (`init`, `retrieve --output`). Choose another path.", path.display())]
+    /// The file already exists (`init` and `archive get --output` never overwrite).
+    #[error("{} already exists; hallpass never overwrites a file or follows a link (`init`, `archive get --output`). Choose another path.", path.display())]
     Exists {
         /// The file.
         path: PathBuf,
