@@ -580,8 +580,26 @@ Changes since commit d70c09f.
 - `audit receipts` text summarises corroborated entries; `--verbose` lists
   each one. `pass rehearse` text reads `Simulation: ...`.
 
+- One state file per pass: `<pass id>.state` holds the witness and every
+  note and is replaced atomically, beside `<pass id>.lock`. The older
+  `.witness`, `.recorded`, `.revisions`, `.pass-file`, `.revoked`, `.forks`
+  and `.witness-damage` files are not read; `doctor` names them for removal
+  (`old-state-files`), and their ledgers need `ledger adopt` once. A lost
+  state file makes the ledger an arrival (`ledger-unwitnessed`).
+- A damaged witness beside a verifying ledger is recovered with `ledger
+  adopt`, which rewrites only the witness and keeps the revocation, revision
+  and fork notes. Only a state file that does not read is moved aside, and
+  the message says the revocation history goes with it.
+- A spend refused before any debit leaves the disk as it was: no ledger,
+  witness or notes (except the revocation note of a revoked pass), and an
+  existing ledger and its notes byte-identical.
+- `Target` fields are private (`ip()`, `port()`, `protocol()`);
+  `StateDir::witness_path` is `state_path`.
+
 ### Added
 
+- `Hallpass::receipt`, `Target::new`, `Target::tcp`, `Target::udp`,
+  `SpendRequest::charges`.
 - `hallpass spend --batch FILE|-`: one JSON unit per line (`charges`,
   `caller_ref`, optional `to` and `note`), recorded all or none, one reply
   with each unit's seq, charges, targets and receipt. Up to 1024 units;
@@ -1191,3 +1209,11 @@ Changes since commit d70c09f.
   check and doctor chmod advice disagreeing, doctor duplicates, adopt
   preview without its token command, "Simulation simulated", uppercase
   protocol refused, noisy receipts (bn-2896).
+- Fifth external evaluation (Gemini, 8.5/10; simplicity 7): a refused
+  spend created a ledger and five state files; `--dry-run` called a
+  read-only filesystem a permission problem; no receipt lookup on the
+  handle; `Target` allowed port 0; `audit manifest --complete` led with
+  "match"; `check` repeated its count; `permits` on link-local advised adding
+  it to the pass; rehearse help said `at` must be quoted (bn-3nyo); five to
+  seven state files per pass (bn-3808). `src/ledger.rs` and `src/cli.rs`
+  are split into modules (bn-36cv).

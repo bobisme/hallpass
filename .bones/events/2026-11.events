@@ -981,3 +981,6 @@
 1796002565117000	hallpass-dev	itc:AQ		item.assign	bn-3808	{"action":"assign","agent":"hallpass-dev"}	blake3:YBvkESujWenrGz9jG-guE3GGHJwqTHzZrNF484ctmkc
 1796005466587903	hallpass-dev	itc:AQ		item.move	bn-36cv	{"state":"doing"}	blake3:FUarAdXlaSRG8sYQkU22zyYIYPvzMtq0SkurN489my4
 1796005466603681	hallpass-dev	itc:AQ		item.assign	bn-36cv	{"action":"assign","agent":"hallpass-dev"}	blake3:GFne5fkmQChGvs7WumeYSRMGh2CSXRqwtDvoq7AGUYg
+1796006070829665	hallpass-dev	itc:AQ		item.move	bn-3nyo	{"state":"done"}	blake3:EKzyGENl7qk7pCBHl9lOJIpv7onu3Wc-I7A_jTcAt9s
+1796006070865016	hallpass-dev	itc:AQ		item.move	bn-3808	{"state":"done"}	blake3:7CHmPYNk7h2xSVWKbP3CDLHJ56RJupjjAHj_B2-IhhQ
+1796006070889649	hallpass-dev	itc:AQ		item.move	bn-36cv	{"state":"done"}	blake3:QbrAGGCjl07uGHLPAQ37fE8uGwDW4xvMkNdYQ3sOPpc
