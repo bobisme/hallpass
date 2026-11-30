@@ -93,7 +93,7 @@ impl Case {
     }
 
     fn witness(&self) -> PathBuf {
-        self.path(&format!("home/state/hallpass/{ID}.witness"))
+        self.path(&format!("home/state/hallpass/{ID}.state"))
     }
 
     fn command(&self, program: &str, args: &[String]) -> Command {
@@ -414,15 +414,11 @@ fn an_edited_witness_sequence_blames_the_witness() {
     let (_, reply) = case.json(&["ledger", "backups", "--pass", "c/p.toml", "c/p.toml.ledger"]);
     assert_eq!(last_resort(&reply), None, "{reply}");
     let steps = follow(&case);
-    assert!(
-        steps[0].starts_with("mv ") && steps[0].ends_with(".witness.damaged"),
-        "{steps:#?}"
-    );
     assert_eq!(
-        steps[1], "hallpass ledger adopt --pass c/p.toml --preview",
+        steps[0], "hallpass ledger adopt --pass c/p.toml --preview",
         "{steps:#?}"
     );
-    assert_eq!(steps.len(), 2, "{steps:#?}");
+    assert_eq!(steps.len(), 1, "{steps:#?}");
     assert_recovered(&case);
 }
 

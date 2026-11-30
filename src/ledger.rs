@@ -1458,7 +1458,7 @@ fn compare(
     state: &StateDir,
     pass_id: &str,
 ) -> Result<(WitnessStatus, Option<String>), Error> {
-    let witness_file = state.witness_path(pass_id).unwrap_or_default();
+    let witness_file = state.state_path(pass_id).unwrap_or_default();
     match (parsed, witness) {
         (None, None) => Ok((WitnessStatus::Fresh, None)),
         (None, Some(w)) if w.seq == 0 => Ok((WitnessStatus::Fresh, None)),
@@ -1899,7 +1899,7 @@ fn refuse_fork(
             pass_path,
             ledger,
             w,
-            state.witness_path(pass_id).unwrap_or_default(),
+            state.state_path(pass_id).unwrap_or_default(),
             pass_id,
             live,
         )),
@@ -2522,7 +2522,7 @@ fn refused_spend(code: RefusalCode, mut message: String) -> Refusal {
 /// A ledger opened for writing under both locks.
 struct Locked {
     /// The witness lock (held until dropped).
-    _witness_lock: fs::File,
+    _witness_lock: crate::witness::StateLock,
     /// The ledger, locked exclusively.
     file: fs::File,
     path: PathBuf,
@@ -2602,14 +2602,20 @@ fn lock_for_writing_inner(
     let id = earlier.pass.id.clone();
     let wait = LockBudget::requested(lock_timeout, on_wait);
     let witness_lock = state.lock(&id, wait.clone())?;
-    // An adoption acts on a lost witness's copy; everything else refuses.
-    let witness = state.read_with_copy(&id, adopting.is_some())?;
-    if let Some(flags) = adopting {
+    let beside = exists(&ledger_path(pass_path))?;
+    // An adoption beside a ledger replaces a damaged witness and keeps the
+    // notes; everything else refuses it.
+    let witness = if adopting.is_some() && beside {
+        state.read_for_adoption(&id)?
+    } else {
+        state.read(&id)?
+    };
+    if let Some(flags) = adopting
+        && !beside
+    {
         // Before anything is created: a refused adoption leaves no ledger.
         let raised = noted_totals(state, &id, witness.as_ref(), flags.carry_noted, pass_path)?;
-        if !exists(&ledger_path(pass_path))? {
-            rehearsal_totals(witness.as_ref(), flags, raised.is_some(), pass_path, &id)?;
-        }
+        rehearsal_totals(witness.as_ref(), flags, raised.is_some(), pass_path, &id)?;
     }
     if let Some(expected) = guard {
         let flags = adopting.cloned().unwrap_or_default();
@@ -3357,12 +3363,8 @@ fn commit_prepared(
     locked: &Locked,
     witness: Option<&Witnessed>,
 ) -> Result<(), Error> {
-    state.note_revision(&locked.loaded);
-    let _ = state.observe_pass_file(&locked.loaded);
-    if let Some(witness) = witness {
-        state.write(&locked.loaded.pass.id, witness)?;
-    }
-    Ok(())
+    // One replace of the state file: the notes and the witness together.
+    state.commit(&locked.loaded, witness)
 }
 
 /// The result of an adoption.
@@ -3920,7 +3922,11 @@ fn preview_adopt_flags(
     } else {
         None
     };
-    let (witness, lost) = state.read_or_copy(id)?;
+    let witness = if file.is_some() {
+        state.read_for_adoption(id)?
+    } else {
+        state.read(id)?
+    };
     let parsed = file
         .as_ref()
         .map(|f| {
@@ -3954,18 +3960,19 @@ fn preview_adopt_flags(
         }
         Ok((WitnessStatus::Missing, _)) => AdoptCase::NoWitness,
         Ok(_) if flags.checkpoint.is_some() => AdoptCase::CheckpointBehind,
-        // The witness was lost, and the ledger holds what its copy recorded.
-        Ok(_) if lost => AdoptCase::NoWitness,
         Ok(_) => return Err(nothing_to_adopt(&path, pass_path)),
+        // The verified ledger beside the pass contradicts the witness: the
+        // ledger holds the count, and the adoption replaces the witness.
+        Err(e) if state.is_damage(id, &e) => AdoptCase::NoWitness,
         Err(e) => return Err(e),
     };
     if let (Some(given), Some(gap), Some(parsed)) = (&flags.checkpoint, &gap, &parsed) {
         given.still_behind(gap, parsed, pass_path)?;
     }
     check_preview_write_access(pass_path, &path, parsed.is_some(), state, id)?;
-    // The token covers a lost witness's copy; the adoption acts on it only
-    // when the ledger does not hold its line.
-    let copy = witness.clone();
+    // The token covers a damaged witness; the adoption carries nothing from
+    // it.
+    let read = witness.clone();
     let witness = if case == AdoptCase::NoWitness {
         None
     } else {
@@ -3997,7 +4004,7 @@ fn preview_adopt_flags(
         &loaded,
         &path,
         parsed.as_ref(),
-        copy.as_ref(),
+        read.as_ref(),
         flags.checkpoint(),
     );
     let last_seen_unchecked = match (&case, &witness) {
@@ -4082,8 +4089,8 @@ fn locked_adopt_case(
         }
         Ok((WitnessStatus::Missing, _)) => Ok(AdoptCase::NoWitness),
         Ok(_) if checkpoint => Ok(AdoptCase::CheckpointBehind),
-        Ok(_) if state.witness_lost(id) => Ok(AdoptCase::NoWitness),
         Ok(_) => Err(nothing_to_adopt(&locked.path, pass_path)),
+        Err(e) if state.is_damage(id, &e) => Ok(AdoptCase::NoWitness),
         Err(e) => Err(e),
     }
 }
@@ -4280,8 +4287,8 @@ fn adopt_flags(
     let here = ledger_identity(&locked.path);
     let case = locked_adopt_case(pass_path, &locked, state, &id, flags.checkpoint.is_some())?;
     if case == AdoptCase::NoWitness {
-        // A lost witness's copy whose line the ledger holds: adopted as a
-        // ledger without a witness (the token above covered the copy).
+        // A damaged witness beside a verified ledger: replaced, carrying
+        // nothing (the token above covered it).
         locked.witness = None;
     }
     if let (Some(given), Some(gap)) = (&flags.checkpoint, &gap) {
@@ -4438,7 +4445,7 @@ mod tests {
                 return NOW;
             }
             assert!(
-                state.witness_path("acme-2026-11").expect("path").exists()
+                state.state_path("acme-2026-11").expect("path").exists()
                     || ledger_path(&path).exists()
             );
             let held = fs::File::open(ledger_path(&path)).expect("created");
@@ -4511,7 +4518,7 @@ mod tests {
         let (_dir, path, state) = setup();
         let req = request("calls", 1);
         spend_in(&path, &req, NOW, &state).expect("baseline");
-        let witness = state.witness_path("acme-2026-11").expect("witness");
+        let witness = state.state_path("acme-2026-11").expect("witness");
         let saved = witness.with_extension("saved");
         let result = spend_with_clock_in(&path, &req, &state, || {
             fs::rename(&witness, &saved).expect("save witness");
@@ -4546,7 +4553,7 @@ mod tests {
         let approval = GOOD.split_once("[ceilings]").expect("ceilings").0;
         let id = load(&path).expect("pass").pass.id;
         let ledger = ledger_path(&path);
-        let witness_path = state.witness_path(&id).expect("witness");
+        let witness_path = state.state_path(&id).expect("witness");
         let mut older_ledger = Vec::new();
         for revision in 0..22 {
             let mut pass = format!("{approval}[ceilings]\n");
@@ -4571,12 +4578,12 @@ mod tests {
                 older_ledger = fs::read(&ledger).expect("initial ledger");
             }
         }
-        // The unchanged version 1 encoding matches the writer from before
-        // the read-limit change, including a terminal newline.
+        // The version 1 state file holds a witness above the old 64 KiB
+        // read limit, with a terminal newline.
         let version_one = fs::read(&witness_path).expect("old encoding");
         assert!(version_one.len() > 64 * 1024);
         assert_eq!(
-            serde_json::from_slice::<serde_json::Value>(&version_one).expect("JSON")["hallpass_witness"],
+            serde_json::from_slice::<serde_json::Value>(&version_one).expect("JSON")["hallpass_state"],
             1
         );
         assert_eq!(
@@ -4623,7 +4630,7 @@ mod tests {
         let loaded = load(&path).expect("pass");
         let id = &loaded.pass.id;
         let ledger = ledger_path(&path);
-        let witness_path = state.witness_path(id).expect("witness");
+        let witness_path = state.state_path(id).expect("witness");
         let fixture_lock = state.lock(id, LockBudget::default()).expect("lock");
         let mut witness = Witnessed {
             ledger: ledger_identity(&ledger),
@@ -4658,7 +4665,7 @@ mod tests {
         state
             .write(id, &witness)
             .expect("witness just below the limit");
-        let witness_before = fs::read(&witness_path).expect("witness");
+        let witness_before = state.read(id).expect("witness");
         drop(fixture_lock);
 
         let bytes = format!("{header}{baseline}\n");
@@ -4693,10 +4700,7 @@ mod tests {
                 fs::read(&ledger).expect("unchanged ledger"),
                 bytes.as_bytes()
             );
-            assert_eq!(
-                fs::read(&witness_path).expect("unchanged witness"),
-                witness_before
-            );
+            assert_eq!(state.read(id).expect("unchanged witness"), witness_before);
         }
 
         record.carried.clear();
@@ -4715,10 +4719,7 @@ mod tests {
             fs::read(&ledger).expect("unchanged ledger"),
             divergent.as_bytes()
         );
-        assert_eq!(
-            fs::read(&witness_path).expect("unchanged witness"),
-            witness_before
-        );
+        assert_eq!(state.read(id).expect("unchanged witness"), witness_before);
     }
 
     fn request(counter: &str, amount: u64) -> SpendPolicy<'_> {
@@ -4808,9 +4809,7 @@ mod tests {
         )
         .expect("edit");
         ok(&path, &state, "calls", 2);
-        let witness_path = state
-            .witness_path(&checkpoint.pass_id)
-            .expect("witness path");
+        let witness_path = state.state_path(&checkpoint.pass_id).expect("witness path");
         let before = fs::read(&witness_path).expect("witness");
         assert_eq!(
             verify_checkpoint(&ledger, &checkpoint).expect("verify"),
@@ -4896,7 +4895,7 @@ mod tests {
         ok(&path, &state, "calls", 1);
         assert!(preview_adopt(&path, &state).is_err());
         let id = load(&path).expect("pass").pass.id;
-        let witness_path = state.witness_path(&id).expect("witness");
+        let witness_path = state.state_path(&id).expect("witness");
         let earlier_witness = fs::read(&witness_path).expect("witness");
         let earlier_ledger = fs::read(&ledger).expect("ledger");
         ok(&path, &state, "calls", 1);
@@ -4972,7 +4971,7 @@ mod tests {
         let old = fs::read(&ledger).expect("ledger");
         ok(&path, &state, "calls", 1);
         fs::write(&ledger, &old).expect("restore");
-        let witness = state.witness_path("acme-2026-11").expect("witness");
+        let witness = state.state_path("acme-2026-11").expect("witness");
         let witness_bytes = fs::read(&witness).expect("witness");
         let state_path = state.path().expect("path");
         fs::set_permissions(state_path, fs::Permissions::from_mode(0o500)).expect("mode");
@@ -5780,7 +5779,7 @@ mod tests {
     fn a_crash_between_ledger_and_witness_neither_locks_out_nor_loses_a_spend() {
         let (_dir, path, state) = setup();
         ok(&path, &state, "calls", 1);
-        let witness = state.witness_path("acme-2026-11").expect("path");
+        let witness = state.state_path("acme-2026-11").expect("path");
         let before = fs::read(&witness).expect("read");
         ok(&path, &state, "calls", 1);
         // As if the process died after syncing the ledger line and before

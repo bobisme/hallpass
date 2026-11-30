@@ -161,38 +161,16 @@ witness totals. The receipts in the moved ledger are not in the new chain. See
 
 ### A lost witness
 
-Each time hallpass writes the witness, it also writes a copy of it,
-`<pass id>.recorded`, in the same state directory. If the witness is missing
-but the copy is there, the witness was lost from this state directory (a
-cleanup, a partial restore). It is not a pass arriving from another machine,
-user or state directory. A spend is then refused with
-`error.code = "witness-unavailable"`, and the message names both files.
-Without this refusal, an older copy of the ledger put back with it would
-count less than was spent. `status`, `permits` and `ledger` still answer,
-with the witness `not-checked`.
-
-If a backup of the state directory holds the witness, put it back. If not,
-run `hallpass doctor --pass engagement.toml`: it names
-`hallpass ledger adopt --pass engagement.toml --preview`. The adoption checks the ledger
-against the copy:
-
-- The ledger holds the line the copy records: the case is `no-witness`. The
-  adoption carries nothing and keeps every line, and guarded spends go on.
-- The ledger does not hold that line (an older copy): the case is
-  `ledger-changed`. The adoption carries what the copy records beyond the
-  ledger, so the count is not lowered, and it may have lost lines: guarded
-  spends are `reference-inconclusive` until you reconcile the references.
-- The ledger is missing too: the case is `ledger-missing`, and the adoption
-  starts a new ledger that carries the copy's totals.
-
-A state directory where the pass was only checked (`permits`, `status`, a
-spend refused as `ledger-unwitnessed`) holds `<pass id>.pass-file` and
-`<pass id>.lock` but no copy, so a ledger there is still an arrival: every
-spend on it is refused as `ledger-unwitnessed` until `hallpass ledger adopt`
-records the arrival as an adoption line. A copy
-that does not read as one (damaged, or for another pass id) is ignored. A
-state directory last written by an earlier release has no copy until the
-next write of the witness.
+The witness and its notes are one file, `<pass id>.state`, in the state
+directory, replaced as a whole. They cannot be lost apart. A state
+directory without that file shows nothing about the pass, as if it never
+saw it, so a ledger with entries there is an arrival: every spend on it is
+refused as `ledger-unwitnessed` until `hallpass ledger adopt` records the
+arrival as an adoption line. If a backup of the state directory holds the
+state file, put it back first: the adoption cannot know what a lost
+witness recorded beyond the ledger. A state directory where the pass was
+only checked (`permits`, `status`) may hold a state file with notes and
+no witness; a ledger there is an arrival too.
 
 ## Replay historical endpoint decisions
 
@@ -372,7 +350,7 @@ it with the time of the bytes file. An entry record that cannot be read is
 named in `warnings`, and the file times order the revision.
 
 The archive finds this afterwards. A state directory also remembers a
-revocation it read (`<pass id>.revoked`, see [Changing a
+revocation it read (the `revoked` note of `<pass id>.state`, see [Changing a
 pass](PASS-FORMAT.md#revoking-a-pass-and-putting-old-bytes-back)) and refuses
 the old bytes at spend as `revoked-earlier`, so such a line is not recorded
 by that state directory. A line recorded elsewhere or before is still found

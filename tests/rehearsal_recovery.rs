@@ -106,7 +106,7 @@ impl Env {
     }
 
     fn witness(&self) -> Value {
-        let path = self.state().witness_path("live-pass").expect("path");
+        let path = self.state().state_path("live-pass").expect("path");
         serde_json::from_slice(&fs::read(path).expect("witness")).expect("JSON")
     }
 
@@ -233,7 +233,7 @@ fn the_witness_of_a_rehearsal_is_marked_and_a_live_one_is_not() {
 
     // A witness from before the marker reads as before; `false` is not a
     // spelling hallpass writes, so such a witness is damaged.
-    let path = live.state().witness_path("live-pass").expect("path");
+    let path = live.state().state_path("live-pass").expect("path");
     let mut edited = witness;
     edited["test_clock"] = json!(false);
     fs::write(&path, format!("{edited}\n")).expect("edit");
@@ -549,7 +549,7 @@ fn a_live_witness_edited_to_look_like_a_rehearsal_is_never_dropped() {
         let (code, live) = env.spend(unit, None);
         assert_eq!(code, 0, "{live}");
     }
-    let path = env.state().witness_path("live-pass").expect("path");
+    let path = env.state().state_path("live-pass").expect("path");
     let mut forged = env.witness();
     forged["test_clock"] = json!(true);
     fs::write(&path, format!("{forged}\n")).expect("forge");

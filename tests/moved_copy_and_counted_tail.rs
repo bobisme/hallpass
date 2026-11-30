@@ -89,8 +89,8 @@ fn the_moved_warning_does_not_promise_a_refusal_for_another_witness() {
     fs::set_permissions(state_b.join("hallpass"), fs::Permissions::from_mode(0o700))
         .expect("chmod");
     fs::copy(
-        state_a.join("hallpass/moves-2026-11.witness"),
-        state_b.join("hallpass/moves-2026-11.witness"),
+        state_a.join("hallpass/moves-2026-11.state"),
+        state_b.join("hallpass/moves-2026-11.state"),
     )
     .expect("witness");
     let (rc, v) = run(&b, &state_b, &["spend", "--pass", "p.toml", "calls"]);

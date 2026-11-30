@@ -428,7 +428,7 @@ impl Env {
 
     /// What the witness says was spent: it holds the count throughout.
     fn witnessed(&self) -> Value {
-        let path = self.path(&format!("state/hallpass/{ID}.witness"));
+        let path = self.path(&format!("state/hallpass/{ID}.state"));
         let witness: Value =
             serde_json::from_str(&fs::read_to_string(path).expect("witness")).expect("JSON");
         witness["totals"]["requests"].clone()

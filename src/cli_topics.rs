@@ -41,6 +41,8 @@ To change a pass in use, write the new version beside it, check it, then
 replace it in one step, so that no command reads it half-saved:
   cp engagement.pass.toml new.toml; $EDITOR new.toml; chmod 600 new.toml
   hallpass check --pass new.toml && mv new.toml engagement.pass.toml
+hallpass notes the pass file it read in <id>.state (see witness) and
+warns when the same file was rewritten in place.
 A new id starts a new ledger at zero; the same id keeps the count.
 See also: targets, windows, counters, digest.",
     },
@@ -160,9 +162,11 @@ See also: signatures, archive, containment.",
         name: "witness",
         summary: "the record that notices a lost, replaced or rewound ledger",
         body: "\
-The ledger beside the pass is the count. The witness is a small file in
-~/.local/state/hallpass (or $XDG_STATE_HOME/hallpass) with the ledger's last
-sequence, hash and totals. It is outside the engagement directory, so
+The ledger beside the pass is the count. The witness is the ledger's last
+sequence, hash and totals, kept in one small file per pass, <id>.state, in
+~/.local/state/hallpass (or $XDG_STATE_HOME/hallpass), with notes such as
+the revisions read. Each change replaces the whole file. <id>.lock beside
+it is never replaced. Both are outside the engagement directory, so
 whatever removes or replaces that directory leaves the witness.
 
 It catches: a ledger lost (ledger-missing), an older copy put back or an

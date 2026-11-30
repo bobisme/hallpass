@@ -303,9 +303,8 @@ fn anything_but_a_blank_tail_after_the_witnessed_line_is_refused() {
     let case = Case::new();
     case.spend(2);
     case.append(b"\n");
-    fs::remove_file(case.path("home/state/hallpass/blank-tail-2026-11.witness")).expect("rm");
+    fs::remove_file(case.path("home/state/hallpass/blank-tail-2026-11.state")).expect("rm");
     // And its copy: a state directory that never recorded one.
-    fs::remove_file(case.path("home/state/hallpass/blank-tail-2026-11.recorded")).expect("rm");
     let (rc, v) = case.json(&[
         "ledger",
         "repair",

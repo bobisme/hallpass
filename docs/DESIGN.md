@@ -259,12 +259,32 @@ ledger left behind when the pass is copied or moved, a `git clean`, a
 restore from yesterday's backup, an editor that rewrote the file. The
 witness catches them.
 
-- **What**: one small JSON file per pass id,
-  `$XDG_STATE_HOME/hallpass/<id>.witness` (default
-  `~/.local/state/hallpass/`), with the ledger's last sequence number, the
-  SHA-256 of its last line, the totals, the ledger's resolved path and the
-  time. It lives outside the engagement directory on purpose: whatever
-  removes or replaces that directory leaves the witness.
+- **What**: the ledger's last sequence number, the SHA-256 of its last
+  line, the totals, the ledger's resolved path and the time, in one small
+  JSON file per pass id, `$XDG_STATE_HOME/hallpass/<id>.state` (default
+  `~/.local/state/hallpass/`). It lives outside the engagement directory on
+  purpose: whatever removes or replaces that directory leaves the witness.
+- **One state file, one lock.** The state file holds the witness and every
+  note hallpass keeps about the pass (the pass file last read, the
+  revisions read, a revocation, adoptions that started a new history,
+  damage proved). Earlier these were up to seven files, which a crash or a
+  partial restore could leave disagreeing. Every change now rewrites the
+  whole file (temporary file, sync, rename, directory sync) under the
+  writer lock, from the file as it is under the lock, so a note never
+  undoes a witness and the two cannot disagree. A spend that records
+  writes it once, notes and witness together. The lock, `<id>.lock`, stays
+  a separate file that is never replaced: `flock` locks an inode, and a
+  lock on a file renamed over would lock nothing. A reader that writes a
+  note takes the lock briefly and gives the note up if it is busy for long
+  (a reader can hold the ledger lock a writer waits for). Each note is
+  bounded (64 KiB; the revision lists keep the latest 256 digests, forks
+  the latest 16), so the file does not grow with the ledger: about 700
+  bytes for the README pass after one spend and after 10,000. Files of
+  earlier releases are not read; `doctor` names them for removal.
+  Recovery never drops a note that reads: a damaged witness beside its
+  ledger is replaced by an adoption that rewrites only the witness fields.
+  Moving the whole file aside, which loses the revocation history, is the
+  step only for a file that does not read, and doctor says what it loses.
 - **The rule** is that the ledger must extend what the witness saw: line
   `seq` must hash to the witnessed hash. Lines after it are accepted (with
   a warning) because a ledger only grows: extra lines can only raise the
@@ -333,12 +353,11 @@ witness catches them.
   costs one `adopt --preview` and one `adopt`, and the adoption line shows
   it in `ledger`, `receipt` and the audits. A ledger with no entries yet
   has nothing to lose, so its first spend still starts the witness.
-- **A witness lost from its own state directory** is not an arrival. Each
-  witness write also writes a copy, `<id>.recorded`; while the witness is
-  missing and the copy is there, `spend` refuses (`witness-unavailable`),
-  and `adopt` checks the ledger against the copy and carries what it
-  records beyond the ledger. The copy is not synced: it only adds a
-  refusal, and a missing or damaged copy gives the arrival above.
+- **A lost state file** is an arrival. Until the state file, a copy of the
+  witness (`<id>.recorded`) told a witness lost from a partly cleaned
+  state directory from an arrival. One file cannot be lost in part, so the
+  copy is gone: without the state file, the directory shows nothing about
+  the pass, as when the whole state directory is removed.
 - **Adoption** (`hallpass ledger adopt --pass FILE --reason TEXT`, with `--token` from
   `--preview` when it carries totals or may lose lines) is the one way past
   `ledger-missing` and `ledger-changed`. It writes an `adopt` line into the

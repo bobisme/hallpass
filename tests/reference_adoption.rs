@@ -56,7 +56,7 @@ impl Engagement {
 
     fn witness(&self) -> PathBuf {
         hallpass::StateDir::new(self.state.join("hallpass"))
-            .witness_path("review-example")
+            .state_path("review-example")
             .expect("witness path")
     }
 
@@ -190,7 +190,7 @@ fn a_moved_ledger_adopted_as_it_stands_checks_new_references_again() {
         assert!(message.contains(&adopt), "{message}");
         assert!(message.contains("two budgets"), "{message}");
         assert_eq!(fs::read(moved.ledger()).expect("ledger"), before);
-        assert!(!moved.witness().exists());
+        assert!(!witnessed(&moved.witness()));
     }
 
     let adopted = moved.adopt("moved with the pass from the lab");
@@ -266,7 +266,6 @@ fn an_adoption_that_carried_lost_totals_keeps_new_references_inconclusive() {
     // A later adoption that loses nothing does not bring the lost
     // references back.
     fs::remove_file(e.witness()).expect("a fresh state directory");
-    fs::remove_file(e.witness().with_extension("recorded")).expect("and its copy");
     assert_eq!(e.adopt("new state directory")["case"], "no-witness");
     let message = inconclusive(&mut e.guarded("unit-4"), "unit-4");
     assert!(
@@ -353,7 +352,6 @@ fn a_preview_and_a_spend_agree_on_an_unwitnessed_ledger_of_adoptions_only() {
     // Without a witness again, the one line could be the start of a longer
     // ledger, whatever kind of line it is.
     fs::remove_file(e.witness()).expect("a fresh state directory");
-    fs::remove_file(e.witness().with_extension("recorded")).expect("and its copy");
     for flags in [&["--dry-run"][..], &[]] {
         unwitnessed(e.guarded("unit-1").args(flags));
     }
@@ -457,4 +455,13 @@ fn the_reference_caller_sends_again_after_a_moved_ledger_is_adopted() {
         sent.iter().map(|s| s["ref"].clone()).collect::<Vec<_>>(),
         [json!("unit-1"), json!("unit-3")]
     );
+}
+
+/// Whether the state file at `path` holds a witness (a state file can hold
+/// only notes, such as the revisions a command read).
+fn witnessed(path: &std::path::Path) -> bool {
+    std::fs::read(path)
+        .ok()
+        .and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok())
+        .is_some_and(|v| v.get("seq").is_some())
 }

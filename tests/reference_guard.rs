@@ -59,7 +59,7 @@ impl Fixture {
 
     fn witness(&self) -> PathBuf {
         hallpass::StateDir::new(self.dir.path().join("state/hallpass"))
-            .witness_path("review-example")
+            .state_path("review-example")
             .expect("witness path")
     }
 }
@@ -198,7 +198,6 @@ fn unknown_references_are_refused_without_an_anchor_until_adopted() {
     let ledger = f.ledger();
     let witness = f.witness();
     fs::remove_file(&witness).expect("remove fixture witness");
-    fs::remove_file(witness.with_extension("recorded")).expect("and its copy");
     let before = fs::read(&ledger).expect("ledger");
     // A ledger with entries and no witness is refused before the guard is
     // reached, for a new reference and a known one alike (bn-2t02).
@@ -216,7 +215,7 @@ fn unknown_references_are_refused_without_an_anchor_until_adopted() {
         );
         assert_eq!(value["error"]["code"], "ledger-unwitnessed");
         assert_eq!(fs::read(&ledger).expect("ledger"), before);
-        assert!(!witness.exists());
+        assert!(!witnessed(&witness));
     }
 
     reply(
@@ -237,4 +236,13 @@ fn unknown_references_are_refused_without_an_anchor_until_adopted() {
     // reference: the guard checks new ones again.
     let new = reply(&f.guarded("after-adoption").output().expect("new"), 0);
     assert_eq!(new["seq"], 3);
+}
+
+/// Whether the state file at `path` holds a witness (a state file can hold
+/// only notes, such as the revisions a command read).
+fn witnessed(path: &std::path::Path) -> bool {
+    std::fs::read(path)
+        .ok()
+        .and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok())
+        .is_some_and(|v| v.get("seq").is_some())
 }

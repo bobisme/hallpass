@@ -381,10 +381,22 @@ impl Error {
                     _ => text,
                 }
             }
-            Self::WitnessUnavailable { .. } => text.replace(
-                "; move it aside and run `hallpass ledger adopt` to record a new one",
-                "; this command only reads and changed nothing",
-            ),
+            Self::WitnessUnavailable { .. } => text
+                .replace(
+                    &format!(
+                        "; move it aside and run `hallpass ledger adopt` to record a new one. {}",
+                        crate::witness::UNREADABLE_LOSS
+                    ),
+                    "; this command only reads and changed nothing",
+                )
+                .replace(
+                    "; move it aside and run `hallpass ledger adopt` to record a new one",
+                    "; this command only reads and changed nothing",
+                )
+                .replace(
+                    &format!("; {}", crate::witness::DAMAGED_STEP),
+                    "; this command only reads and changed nothing",
+                ),
             _ => text,
         }
     }
@@ -1126,8 +1138,8 @@ fn witness_advice(detail: &str) -> &'static str {
         "ask for a larger quota",
         "is a symbolic link; hallpass does not follow",
         "--carry-noted-totals",
-        "so the witness was lost,",
         "move it aside and run `hallpass ledger adopt`",
+        "to record a new witness from it, keeping the notes",
         "run `chmod ",
         "ask the approval owner",
         "run `hallpass ledger adopt` again",

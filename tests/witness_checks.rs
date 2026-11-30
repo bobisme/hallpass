@@ -80,7 +80,7 @@ impl Case {
     }
 
     fn witness(&self) -> PathBuf {
-        self.state().join("hallpass/acme-2026-11.witness")
+        self.state().join("hallpass/acme-2026-11.state")
     }
 
     fn ledger(&self) -> PathBuf {
@@ -154,7 +154,7 @@ fn assert_damaged(case: &Case, recorded: &str, verified: &str) {
     assert_eq!(rc, 0, "{status}");
     assert_eq!(status["ledger"]["witness"], "not-checked", "{status}");
     let why = format!(
-        "is damaged (it records spent: {recorded} at sequence 3, but the verified ledger has spent: {verified} there); move it aside and run `hallpass ledger adopt` to record a new one"
+        "is damaged (it records spent: {recorded} at sequence 3, but the verified ledger has spent: {verified} there); the ledger beside the pass holds the count: run `hallpass ledger adopt` (with --preview first) to record a new witness from it, keeping the notes in the state file"
     );
     assert!(all_text(&status).contains(&why), "{status}");
     let (rc, out) = case.spend();
@@ -300,7 +300,14 @@ fn a_shorter_ledger_from_before_an_adoption_is_named_a_different_history() {
     assert_eq!((rc, error_code(&out)), (1, "ledger-changed"), "{out}");
 
     // Without the note, hallpass cannot tell, and says what it said before.
-    fs::remove_file(case.state().join("hallpass/acme-2026-11.forks")).expect("note");
+    let path = case.state().join("hallpass/acme-2026-11.state");
+    let mut state: Value = serde_json::from_slice(&fs::read(&path).expect("state")).expect("JSON");
+    state
+        .as_object_mut()
+        .expect("object")
+        .remove("forks")
+        .expect("note");
+    fs::write(&path, format!("{state}\n")).expect("note removed");
     let (_, out) = case.json(&["status", "--pass", "p.toml"]);
     let message = out["error"]["message"].as_str().expect("message");
     assert!(message.contains("or this is an older copy"), "{message}");

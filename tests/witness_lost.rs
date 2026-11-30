@@ -1,19 +1,20 @@
-//! A witness lost from the state directory that recorded it (bn-15w3).
+//! A witness lost from the state directory that recorded it (bn-15w3,
+//! bn-3808).
 //!
-//! Every write of the witness also writes a copy of it,
-//! `<pass id>.recorded`. While the witness is missing and that copy is
-//! there, the witness was lost here (a cleaned or partly restored state
-//! directory). It is not a pass arriving from another machine, user or
-//! state directory, so a spend is refused as `witness-unavailable` instead
-//! of taking an older copy of the ledger as the count. The adoption checks
-//! the ledger against the copy and never lowers the count. A state
-//! directory that never recorded a witness for the pass (one where the
-//! pass was only checked, or a guarded spend was refused) still takes the
-//! ledger as an arrival.
+//! Until bn-3808 every write of the witness also wrote a copy,
+//! `<pass id>.recorded`, so that a witness lost while the copy stayed (a
+//! partly cleaned or restored state directory) was refused as
+//! `witness-unavailable`. The witness and its notes are now one file,
+//! `<pass id>.state`, replaced as a whole, so they cannot be lost apart: a
+//! state directory without the state file shows nothing about the pass,
+//! the same as one that never saw it. The ledger is then an arrival,
+//! refused as `ledger-unwitnessed` until an adoption records it. As before
+//! for a whole state directory removed, the adoption cannot know what the
+//! lost witness recorded.
 
 use std::fs::{self, File};
 use std::os::unix::fs::PermissionsExt;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::{Command, Output};
 use std::time::{Duration, SystemTime};
 
@@ -75,11 +76,7 @@ impl Case {
     }
 
     fn witness(&self) -> PathBuf {
-        self.state().join(format!("{ID}.witness"))
-    }
-
-    fn copy(&self) -> PathBuf {
-        self.state().join(format!("{ID}.recorded"))
+        self.state().join(format!("{ID}.state"))
     }
 
     fn ledger(&self) -> PathBuf {
@@ -147,33 +144,26 @@ impl Case {
     }
 }
 
-fn error_message(v: &Value) -> &str {
-    v["error"]["message"].as_str().expect("error message")
+/// Whether the state file holds a witness (not only notes).
+fn witnessed(case: &Case) -> bool {
+    fs::read(case.witness())
+        .ok()
+        .and_then(|b| serde_json::from_slice::<Value>(&b).ok())
+        .is_some_and(|v| v.get("seq").is_some())
 }
 
-/// The copy says the witness was lost.
-fn assert_lost(v: &Value) {
-    assert_eq!(v["error"]["code"], "witness-unavailable", "{v}");
-    let message = error_message(v);
-    assert!(
-        message.contains("is missing, but")
-            && message.contains(&format!("{ID}.recorded"))
-            && message.contains("so the witness was lost")
-            && message.contains("hallpass ledger adopt"),
-        "{message}"
-    );
-    assert!(!message.contains("Make that directory exist"), "{message}");
+/// A lost state file makes the ledger an arrival.
+fn assert_arrival(v: &Value) {
+    assert_eq!(v["error"]["code"], "ledger-unwitnessed", "{v}");
+    let message = v["error"]["message"].as_str().expect("error message");
+    assert!(message.contains("hallpass ledger adopt"), "{message}");
 }
 
-fn assert_recorded(v: &Value) {
-    assert_eq!(v["result"], "allowed", "{v}");
-}
-
-/// The evaluation's case: spend 3 of 3, lose the witness, put back the
-/// ledger as it was after the first spend. Before, the next spend took the
-/// old ledger as an arrival and recorded a fourth call on a ceiling of 3.
+/// Spend 3 of 3, lose the state file, put back the ledger as it was after
+/// the first spend: nothing is recorded on it until it is adopted, and the
+/// adoption takes it as the whole history.
 #[test]
-fn a_lost_witness_and_an_older_ledger_are_refused_and_adoption_keeps_the_count() {
+fn a_lost_state_file_and_an_older_ledger_are_refused_until_adopted() {
     let case = Case::new();
     let (rc, v) = case.spend(&[]);
     assert_eq!(rc, 0, "{v}");
@@ -182,119 +172,68 @@ fn a_lost_witness_and_an_older_ledger_are_refused_and_adoption_keeps_the_count()
         let (rc, v) = case.spend(&[]);
         assert_eq!(rc, 0, "{v}");
     }
-    assert!(case.copy().is_file());
-    fs::remove_file(case.witness()).expect("lose the witness");
+    fs::remove_file(case.witness()).expect("lose the state file");
     fs::write(case.ledger(), &old).expect("put back an older ledger");
-
-    let (rc, v) = case.spend(&[]);
-    assert_eq!(rc, 1, "{v}");
-    assert_lost(&v);
-    let (rc, v) = case.spend(&["--caller-ref", "r9", "--require-new-ref"]);
-    assert_eq!(rc, 1, "{v}");
-    assert_lost(&v);
+    for args in [&[][..], &["--caller-ref", "r9", "--require-new-ref"]] {
+        let (rc, v) = case.spend(args);
+        assert_eq!(rc, 1, "{v}");
+        assert_arrival(&v);
+    }
     assert_eq!(
         fs::read(case.ledger()).expect("ledger"),
         old,
         "nothing recorded"
     );
-    assert!(!case.witness().exists(), "no witness recorded");
-
-    // A read answers, with the witness not checked.
-    let (rc, v) = case.json(&["status", "--pass", "p.toml"]);
-    assert_eq!(rc, 0, "{v}");
-    assert_eq!(v["ledger"]["witness"], "not-checked", "{v}");
-
-    // Doctor blocks and names the adoption preview.
+    assert!(!witnessed(&case), "no witness recorded");
     let (rc, v) = case.json(&["doctor", "--pass", "p.toml"]);
     assert_eq!(rc, 2, "{v}");
-    assert_eq!(v["problem"], "witness-unavailable", "{v}");
-    assert_eq!(
-        v["next"],
-        serde_json::json!([
-            "hallpass",
-            "ledger",
-            "adopt",
-            "--pass",
-            "p.toml",
-            "--preview"
-        ]),
-        "{v}"
-    );
-    let step = v["next_step"].as_str().expect("step");
-    assert!(step.contains("backup of the state directory"), "{step}");
-    assert!(step.contains("--token TOKEN"), "{step}");
-
-    // The adoption carries what the copy recorded beyond the old ledger.
-    let preview = case.adopt("ledger-changed");
-    assert_eq!(
-        preview["carried"],
-        serde_json::json!({"calls": 2}),
-        "{preview}"
-    );
-    assert_eq!(case.spent(), 3);
-    let (rc, v) = case.spend(&[]);
-    assert_eq!(rc, 2, "{v}");
-    assert_eq!(v["refusal"]["code"], "ceiling-reached", "{v}");
-    // Lines were lost, so a guarded spend cannot show that a reference is new.
-    let (_, doctor) = case.json(&["doctor", "--pass", "p.toml"]);
-    assert!(
-        doctor.to_string().contains("reference-inconclusive"),
-        "{doctor}"
-    );
+    assert_eq!(v["problem"], "ledger-unwitnessed", "{v}");
+    let preview = case.adopt("no-witness");
+    assert_eq!(preview["carried"], serde_json::json!({}), "{preview}");
+    assert_eq!(case.spent(), 1);
 }
 
-/// The witness is lost but the ledger is the one it recorded: the spend is
-/// still refused (hallpass cannot tell that without the adoption's check),
-/// and the adoption keeps every line, carries nothing and leaves guarded
-/// spends working.
+/// The state file lost, the ledger intact: refused until adopted, and the
+/// adoption keeps every line.
 #[test]
-fn a_lost_witness_with_its_ledger_intact_is_adopted_without_loss() {
+fn a_lost_state_file_with_its_ledger_intact_is_adopted_without_loss() {
     let case = Case::new();
     for _ in 0..2 {
         let (rc, v) = case.spend(&["--caller-ref", "r1"]);
         assert_eq!(rc, 0, "{v}");
     }
-    fs::remove_file(case.witness()).expect("lose the witness");
+    fs::remove_file(case.witness()).expect("lose the state file");
     let (rc, v) = case.spend(&[]);
     assert_eq!(rc, 1, "{v}");
-    assert_lost(&v);
-    let preview = case.adopt("no-witness");
-    assert_eq!(preview["carried"], serde_json::json!({}), "{preview}");
+    assert_arrival(&v);
+    case.adopt("no-witness");
     assert_eq!(case.spent(), 2);
     let (rc, v) = case.spend(&["--caller-ref", "r2", "--require-new-ref"]);
     assert_eq!(rc, 0, "{v}");
-    assert_recorded(&v);
-    assert!(case.witness().is_file());
+    assert_eq!(v["result"], "allowed", "{v}");
+    assert!(witnessed(&case));
 }
 
-/// The witness and the ledger both lost, the copy left: not a fresh pass.
-/// The adoption starts a new ledger carrying the copy's totals.
+/// The state file and the ledger both lost: nothing shows the pass was
+/// spent here, so it starts as a fresh pass, as when the whole state
+/// directory was removed.
 #[test]
-fn a_lost_witness_and_ledger_do_not_restart_the_count() {
+fn a_lost_state_file_and_ledger_are_a_fresh_pass() {
     let case = Case::new();
     for _ in 0..2 {
         let (rc, v) = case.spend(&[]);
         assert_eq!(rc, 0, "{v}");
     }
-    fs::remove_file(case.witness()).expect("lose the witness");
+    fs::remove_file(case.witness()).expect("lose the state file");
     fs::remove_file(case.ledger()).expect("lose the ledger");
     let (rc, v) = case.spend(&[]);
-    assert_eq!(rc, 1, "{v}");
-    assert_lost(&v);
-    assert!(!case.ledger().exists(), "no ledger started");
-    let preview = case.adopt("ledger-missing");
-    assert_eq!(
-        preview["carried"],
-        serde_json::json!({"calls": 2}),
-        "{preview}"
-    );
-    assert_eq!(case.spent(), 2);
+    assert_eq!(rc, 0, "{v}");
+    assert_eq!(case.spent(), 1);
 }
 
-/// A state directory that only checked the pass (`permits`, `status`, a
-/// guarded spend refused for want of a witness) may write `.pass-file` and
-/// `.lock`, but records no witness and no copy: the ledger is an arrival,
-/// and a plain spend records the witness, as before.
+/// A state directory that only checked the pass (`permits`, `status`) may
+/// hold a state file with notes and `.lock`, but no witness: the ledger is
+/// an arrival, and a plain spend records the witness after the adoption.
 #[test]
 fn a_state_directory_that_only_checked_the_pass_still_takes_an_arrival() {
     let case = Case::new();
@@ -302,11 +241,8 @@ fn a_state_directory_that_only_checked_the_pass_still_takes_an_arrival() {
         let (rc, v) = case.spend(&[]);
         assert_eq!(rc, 0, "{v}");
     }
-    // Another account: a state directory of its own.
     let state = case.path("home/state");
     fs::rename(&state, case.path("home/elsewhere")).expect("move the state aside");
-    // An arrival: refused as ledger-unwitnessed (not witness-unavailable)
-    // until it is adopted (bn-2t02).
     let (rc, v) = case.json(&["permits", "--pass", "p.toml", "--to", TO]);
     assert_eq!(
         (rc, &v["error"]["code"]),
@@ -323,8 +259,7 @@ fn a_state_directory_that_only_checked_the_pass_still_takes_an_arrival() {
             "{v}"
         );
     }
-    assert!(case.state().join(format!("{ID}.lock")).is_file());
-    assert!(!case.copy().exists());
+    assert!(!witnessed(&case));
     let (rc, v) = case.json(&[
         "ledger",
         "adopt",
@@ -336,57 +271,15 @@ fn a_state_directory_that_only_checked_the_pass_still_takes_an_arrival() {
     assert_eq!((rc, &v["case"]), (0, &"no-witness".into()), "{v}");
     let (rc, v) = case.spend(&[]);
     assert_eq!(rc, 0, "{v}");
-    assert_recorded(&v);
-    assert!(case.witness().is_file() && case.copy().is_file());
-    assert_eq!(case.spent(), 3);
-}
-
-/// The copy is only evidence while it reads as one: a damaged copy, or one
-/// for another pass id, gives the behaviour of earlier releases.
-#[test]
-fn a_damaged_or_foreign_copy_is_not_evidence() {
-    for bad in [
-        "not json\n".to_owned(),
-        fs::read_to_string(Path::new("/dev/null")).expect("empty"),
-        format!(
-            "{{\"hallpass_recorded\":1,\"pass_id\":\"other\",\"ledger\":\"/x\",\"seq\":2,\"tail\":\"sha256:{}\",\"totals\":{{\"calls\":2}},\"updated\":\"{NOW}\"}}\n",
-            "0".repeat(64)
-        ),
-    ] {
-        let case = Case::new();
-        let (rc, v) = case.spend(&[]);
-        assert_eq!(rc, 0, "{v}");
-        fs::remove_file(case.witness()).expect("lose the witness");
-        fs::write(case.copy(), &bad).expect("damage the copy");
-        // Taken as an arrival: refused until it is adopted (bn-2t02).
-        let (rc, v) = case.spend(&[]);
-        assert_eq!(rc, 1, "{bad}: {v}");
-        assert_eq!(v["error"]["code"], "ledger-unwitnessed", "{bad}: {v}");
-    }
-}
-
-/// The copy follows each write of the witness, so it records the latest
-/// line, and a rewind past the latest spend is caught.
-#[test]
-fn the_copy_follows_the_witness() {
-    let case = Case::new();
-    let (rc, v) = case.spend(&[]);
-    assert_eq!(rc, 0, "{v}");
-    let (rc, v) = case.spend(&[]);
-    assert_eq!(rc, 0, "{v}");
-    let witness: Value =
-        serde_json::from_slice(&fs::read(case.witness()).expect("witness")).expect("json");
-    let copy: Value = serde_json::from_slice(&fs::read(case.copy()).expect("copy")).expect("json");
-    assert_eq!(copy["hallpass_recorded"], 1, "{copy}");
-    for key in ["pass_id", "ledger", "seq", "tail", "totals", "updated"] {
-        assert_eq!(copy[key], witness[key], "{key}: {copy} / {witness}");
-    }
+    assert_eq!(v["result"], "allowed", "{v}");
+    assert!(witnessed(&case));
     assert_eq!(
-        fs::metadata(case.copy())
-            .expect("copy")
+        fs::metadata(case.witness())
+            .expect("state")
             .permissions()
             .mode()
             & 0o777,
         0o600
     );
+    assert_eq!(case.spent(), 3);
 }

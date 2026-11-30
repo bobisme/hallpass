@@ -67,7 +67,7 @@ impl Case {
     }
 
     fn witness(&self) -> PathBuf {
-        self.path("home/state/hallpass/nul-tail-2026-11.witness")
+        self.path("home/state/hallpass/nul-tail-2026-11.state")
     }
 
     fn run(&self, args: &[&str]) -> (i32, String) {

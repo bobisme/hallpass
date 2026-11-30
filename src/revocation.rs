@@ -1,12 +1,12 @@
 //! The state directory remembers a revocation.
 //!
-//! Two small notes beside the witness, both advisory in the sense of
-//! `witness.rs` (a missing or damaged note gives the behaviour of earlier
-//! releases) and both written atomically with mode 0600:
+//! Two notes in the state file (`<pass id>.state`, see `witness.rs`), both
+//! advisory: a state file without them gives the behaviour of a state
+//! directory that never read the pass.
 //!
-//! - `<pass id>.revisions`: the digests of the pass files `spend`, `permits`,
+//! - `revisions`: the digests of the pass files `spend`, `permits`,
 //!   `capacity` and `status` have read, oldest first (the latest 256).
-//! - `<pass id>.revoked`: written when one of those commands reads a pass with
+//! - `revoked`: written when one of those commands reads a pass with
 //!   `revoked = true`. It holds the revoked digest, the reason, the time, and
 //!   the digests read before that (`before`). It is replaced only by a later
 //!   revocation, which keeps the earlier `before` digests.
@@ -86,22 +86,20 @@ impl EarlierRevocation {
     }
 }
 
-#[derive(Default, Serialize, Deserialize)]
+/// The `revisions` note of the state file.
+#[derive(Clone, Default, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct RevisionsNote {
-    hallpass_revisions: u32,
-    pass_id: String,
+pub struct RevisionsNote {
     digests: Vec<String>,
     /// The declared-field digests of those revisions.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     declared: Vec<String>,
 }
 
-#[derive(Serialize, Deserialize)]
+/// The `revoked` note of the state file.
+#[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct RevokedNote {
-    hallpass_revoked: u32,
-    pass_id: String,
+pub struct RevokedNote {
     digest: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     reason: Option<String>,
@@ -159,74 +157,82 @@ impl StateDir {
     /// The notes' reading of `loaded`; with `write` false, no note is
     /// written.
     fn observe(&self, loaded: &LoadedPass, write: bool) -> Option<EarlierRevocation> {
-        let id = loaded.pass.id.clone();
-        let digest = loaded.digest.to_string();
-        let declared = declared_digest(&loaded.pass);
-        let note = self
-            .read_note::<RevisionsNote>(&id, "revisions")
-            .filter(|n| n.hallpass_revisions == 1 && n.pass_id == id);
-        let (mut seen, mut seen_declared) =
-            note.map_or_else(|| (Vec::new(), Vec::new()), |n| (n.digests, n.declared));
-        if let Some(last) = self.last_pass_file_digest(&id) {
-            push_latest(&mut seen, &last);
+        if write {
+            self.update_revisions(&loaded.pass.id, |state, last| {
+                observe_in(state, last, loaded)
+            })
+        } else {
+            self.peek_notes(&loaded.pass.id, |state, last| {
+                observe_in(state, last, loaded).1
+            })
         }
-        let noted = self
-            .read_note::<RevokedNote>(&id, "revoked")
-            .filter(|n| n.hallpass_revoked == 1 && n.pass_id == id);
-        if loaded.pass.approval.revoked {
-            if write
-                && noted
-                    .as_ref()
-                    .is_none_or(|n| n.digest != digest || !n.before_declared.contains(&declared))
-            {
-                let (mut before, mut before_declared) = noted.map_or_else(
-                    || (Vec::new(), Vec::new()),
-                    |n| (n.before, n.before_declared),
-                );
-                for d in &seen {
-                    push_latest(&mut before, d);
-                }
-                for d in &seen_declared {
-                    push_latest(&mut before_declared, d);
-                }
-                push_latest(&mut before_declared, &declared);
-                self.write_state_note(
-                    &id,
-                    "revoked",
-                    &RevokedNote {
-                        hallpass_revoked: 1,
-                        pass_id: id.clone(),
-                        digest: digest.clone(),
-                        reason: loaded.pass.approval.revoked_reason.clone(),
-                        time: stamp(OffsetDateTime::now_utc()),
-                        before,
-                        before_declared,
-                    },
-                );
-            }
-        } else if let Some(n) = noted
-            && (n.before.contains(&digest) || n.before_declared.contains(&declared))
-        {
-            return Some(EarlierRevocation {
-                digest: n.digest,
-                reason: n.reason,
-                time: n.time,
-            });
-        }
-        let new_digest = push_latest(&mut seen, &digest);
-        let new_declared = push_latest(&mut seen_declared, &declared);
-        if write && (new_digest || new_declared) {
-            self.write_state_note(
-                &id,
-                "revisions",
-                &RevisionsNote {
-                    hallpass_revisions: 1,
-                    pass_id: id.clone(),
-                    digests: seen,
-                    declared: seen_declared,
-                },
-            );
-        }
-        None
     }
+}
+
+/// Note the revision `loaded` in `state`, whose `pass_file` note last saw
+/// the digest `last`: whether the notes changed, and the revocation it
+/// shows when `loaded` is a revision read before one.
+pub fn observe_in(
+    state: &mut crate::witness::StateFile,
+    last: Option<String>,
+    loaded: &LoadedPass,
+) -> (bool, Option<EarlierRevocation>) {
+    let digest = loaded.digest.to_string();
+    let declared = declared_digest(&loaded.pass);
+    let RevisionsNote {
+        digests: mut seen,
+        declared: mut seen_declared,
+    } = state.revisions.clone().unwrap_or_default();
+    if let Some(last) = last {
+        push_latest(&mut seen, &last);
+    }
+    let mut changed = false;
+    if loaded.pass.approval.revoked {
+        let noted = state.revoked.take();
+        if noted
+            .as_ref()
+            .is_none_or(|n| n.digest != digest || !n.before_declared.contains(&declared))
+        {
+            let (mut before, mut before_declared) = noted.map_or_else(
+                || (Vec::new(), Vec::new()),
+                |n| (n.before, n.before_declared),
+            );
+            for d in &seen {
+                push_latest(&mut before, d);
+            }
+            for d in &seen_declared {
+                push_latest(&mut before_declared, d);
+            }
+            push_latest(&mut before_declared, &declared);
+            state.revoked = Some(RevokedNote {
+                digest: digest.clone(),
+                reason: loaded.pass.approval.revoked_reason.clone(),
+                time: stamp(OffsetDateTime::now_utc()),
+                before,
+                before_declared,
+            });
+            changed = true;
+        } else {
+            state.revoked = noted;
+        }
+    } else if let Some(n) = &state.revoked
+        && (n.before.contains(&digest) || n.before_declared.contains(&declared))
+    {
+        let earlier = EarlierRevocation {
+            digest: n.digest.clone(),
+            reason: n.reason.clone(),
+            time: n.time.clone(),
+        };
+        return (false, Some(earlier));
+    }
+    let new_digest = push_latest(&mut seen, &digest);
+    let new_declared = push_latest(&mut seen_declared, &declared);
+    if new_digest || new_declared {
+        state.revisions = Some(RevisionsNote {
+            digests: seen,
+            declared: seen_declared,
+        });
+        changed = true;
+    }
+    (changed, None)
 }

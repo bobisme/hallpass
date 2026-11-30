@@ -879,7 +879,7 @@ fn spend_two_concurrent_spenders_never_exceed_total() {
     let ledger = fs::read_to_string(case.path("p.toml.ledger")).expect("ledger");
     assert_eq!(ledger.lines().count(), 34, "header and 33 entries");
     let witness: Value = serde_json::from_slice(
-        &fs::read(case.state().join("example-2026-11.witness")).expect("witness"),
+        &fs::read(case.state().join("example-2026-11.state")).expect("witness"),
     )
     .expect("json");
     assert_eq!(witness["seq"], 33);
@@ -1175,7 +1175,7 @@ fn notes_cannot_forge_output_lines_or_control_the_terminal() {
         json(&["ledger", "show", "--pass", s(&file)], None).1["error"]["code"],
         "ledger-changed"
     );
-    fs::remove_file(case.state().join("example-2026-11.witness")).expect("forget witness");
+    fs::remove_file(case.state().join("example-2026-11.state")).expect("forget witness");
     let shown = run(&["ledger", "show", "--pass", s(&file)], None);
     assert_eq!(code(&shown), 0, "{shown:?}");
     let stdout = String::from_utf8(shown.stdout).expect("utf8");
@@ -1476,13 +1476,13 @@ fn an_unusable_state_directory_fails_closed_for_spends() {
     let (rc, out) = with_state(Some(Path::new("relative/state")), Some(&home), &spend_args);
     assert_eq!(rc, 0, "{out}");
     let state = home.join(".local/state/hallpass");
-    assert!(state.join("example-2026-11.witness").is_file());
+    assert!(state.join("example-2026-11.state").is_file());
     assert_eq!(
         fs::metadata(&state).expect("meta").permissions().mode() & 0o777,
         0o700
     );
     assert_eq!(
-        fs::metadata(state.join("example-2026-11.witness"))
+        fs::metadata(state.join("example-2026-11.state"))
             .expect("meta")
             .permissions()
             .mode()
@@ -2405,10 +2405,9 @@ fn read_only_witness_policies_match_the_caller_contract() {
     }
     assert!(!case.state().exists());
     assert_eq!(json(&spend, Some(NOW)).0, 0);
-    let witness = case.state().join("example-2026-11.witness");
+    let witness = case.state().join("example-2026-11.state");
     let bytes = fs::read(&witness).expect("known witness");
     fs::remove_file(&witness).expect("remove witness from fixture");
-    fs::remove_file(witness.with_extension("recorded")).expect("and its copy");
     // A ledger with entries and no witness: the readers answer with a
     // warning, and the preflights refuse it as a spend does.
     for query in [&status[..], &ledger] {
@@ -2421,7 +2420,7 @@ fn read_only_witness_policies_match_the_caller_contract() {
         assert_eq!(rc, 1, "{reply}");
         assert_eq!(reply["error"]["code"], "ledger-unwitnessed");
     }
-    assert!(!witness.exists());
+    assert!(!witnessed(&witness));
     fs::write(&witness, b"invalid").expect("damaged witness fixture");
     fs::set_permissions(&witness, fs::Permissions::from_mode(0o600)).expect("private");
     for query in [&permits[..], &status, &ledger] {
@@ -2713,4 +2712,13 @@ fn stamp(at: hallpass::time::OffsetDateTime) -> String {
         .to_offset(hallpass::time::UtcOffset::UTC)
         .format(&hallpass::time::format_description::well_known::Rfc3339)
         .expect("RFC 3339")
+}
+
+/// Whether the state file at `path` holds a witness (a state file can hold
+/// only notes, such as the revisions a command read).
+fn witnessed(path: &std::path::Path) -> bool {
+    std::fs::read(path)
+        .ok()
+        .and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok())
+        .is_some_and(|v| v.get("seq").is_some())
 }

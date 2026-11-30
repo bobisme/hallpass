@@ -343,7 +343,7 @@ fn amendment_projects_only_current_history_including_adoption() {
     ];
     command(dir, &adopt, 0);
     let saved = fs::read(&ledger).expect("snapshot");
-    let witness = state.witness_path("review-example").expect("path");
+    let witness = state.state_path("review-example").expect("path");
     let witness_before = fs::read(&witness).expect("witness");
     for (limit, remaining, over) in [(6, 0, 2), (8, 0, 0), (12, 4, 0)] {
         write_pass(

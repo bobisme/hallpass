@@ -189,7 +189,7 @@ fn cumulative_projection_matches_live_and_creates_no_evidence() {
 fn historical_and_adopted_balances_are_read_without_modification() {
     let f = fixture();
     let ledger = ledger_path(&f.pass);
-    let witness = f.state.witness_path("metered-example").expect("witness");
+    let witness = f.state.state_path("metered-example").expect("witness");
     assert_eq!(commit(&f.pass, &f.state, 10, NOW, false).seq, Some(1));
     let first = fs::read(&ledger).expect("first commit");
     assert_eq!(commit(&f.pass, &f.state, 15, NOW, false).seq, Some(2));

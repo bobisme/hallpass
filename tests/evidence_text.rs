@@ -41,7 +41,7 @@ impl Case {
         path
     }
     fn witness(&self) -> PathBuf {
-        self.path("home/state/hallpass/review-example.witness")
+        self.path("home/state/hallpass/review-example.state")
     }
 }
 

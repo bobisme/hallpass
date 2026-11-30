@@ -10,9 +10,9 @@
 //! line. A ledger with no entries yet (only its header, or none) still
 //! starts a witness on its first spend: there is no history to lose.
 //!
-//! A witness lost from the state directory that recorded it is another
-//! case: its copy (`<pass id>.recorded`) proves it, and a spend is refused
-//! as `witness-unavailable` (see `tests/witness_lost.rs`).
+//! A state file lost from the state directory that recorded it is the
+//! same case: the witness and its notes are one file, so nothing shows that
+//! a witness was recorded here (see `tests/witness_lost.rs`).
 
 use std::path::Path;
 

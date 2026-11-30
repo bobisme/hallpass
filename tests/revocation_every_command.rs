@@ -99,8 +99,20 @@ fn revoked() -> String {
     )
 }
 
+/// Whether `dir` holds the file `name`, or, for a note of earlier releases
+/// (`<pass id>.revoked`, `.revisions`, `.pass-file`), whether the state file
+/// `<pass id>.state` holds that note.
 fn exists(dir: &Path, name: &str) -> bool {
-    dir.join(name).exists()
+    if dir.join(name).exists() {
+        return true;
+    }
+    let Some((id, note)) = name.rsplit_once('.') else {
+        return false;
+    };
+    fs::read(dir.join(format!("{id}.state")))
+        .ok()
+        .and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok())
+        .is_some_and(|v| v.get(note.replace('-', "_")).is_some())
 }
 
 /// Spend under the old revision, then revoke it, run only `command`, put the
@@ -244,12 +256,15 @@ fn an_old_revoked_note_without_declared_digests_still_refuses_its_digests() {
     let digest = v["digest"].as_str().expect("digest").to_owned();
     f.put(&revoked());
     assert_eq!(code(&f.spend().1), "revoked");
-    let old = format!(
-        "{{\"hallpass_revoked\":1,\"pass_id\":\"rv-7\",\"digest\":\"sha256:{}\",\"time\":\"2026-11-20T09:00:00Z\",\"before\":[\"{digest}\"]}}\n",
-        "0".repeat(64)
-    );
-    let note = f.state().join("rv-7.revoked");
-    fs::write(&note, old).expect("note");
+    let note = f.state().join("rv-7.state");
+    let mut state: serde_json::Value =
+        serde_json::from_slice(&fs::read(&note).expect("state")).expect("JSON");
+    state["revoked"] = serde_json::json!({
+        "digest": format!("sha256:{}", "0".repeat(64)),
+        "time": "2026-11-20T09:00:00Z",
+        "before": [digest],
+    });
+    fs::write(&note, format!("{state}\n")).expect("note");
     fs::set_permissions(&note, fs::Permissions::from_mode(0o600)).expect("mode");
     f.put(PASS);
     assert_eq!(code(&f.spend().1), "revoked-earlier");

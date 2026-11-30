@@ -67,9 +67,7 @@ impl Case {
     }
 
     fn witness(&self) -> PathBuf {
-        self.state_home
-            .join("hallpass")
-            .join("acme-2026-11.witness")
+        self.state_home.join("hallpass").join("acme-2026-11.state")
     }
 
     fn run(&self, args: &[&str]) -> Output {

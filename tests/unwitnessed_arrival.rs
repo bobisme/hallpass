@@ -80,7 +80,7 @@ impl Site {
     }
 
     fn witness(&self) -> PathBuf {
-        self.state.join(format!("hallpass/{ID}.witness"))
+        self.state.join(format!("hallpass/{ID}.state"))
     }
 
     fn run(&self, args: &[&str]) -> Output {
@@ -184,7 +184,7 @@ fn a_copied_old_backup_is_refused_until_it_is_adopted() {
         assert_eq!(rc, 1, "{what}: {reply}");
         assert_unwitnessed(&reply, what);
         assert_eq!(fs::read(b.ledger()).expect("ledger"), before, "{what}");
-        assert!(!b.witness().exists(), "{what} recorded a witness");
+        assert!(!witnessed(&b.witness()), "{what} recorded a witness");
     }
 
     // The preflights agree with spend.
@@ -235,7 +235,7 @@ fn a_copied_old_backup_is_refused_until_it_is_adopted() {
         step.contains("moved to another account on purpose"),
         "{step}"
     );
-    assert!(!b.witness().exists(), "doctor recorded a witness");
+    assert!(!witnessed(&b.witness()), "doctor recorded a witness");
 
     // The adoption records the arrival as a line; then spends go on.
     let (rc, preview) = b.json(&["ledger", "adopt", "--pass", "p.toml", "--preview"]);
@@ -412,15 +412,16 @@ fn a_ledger_with_no_entries_still_starts_a_witness() {
 }
 
 #[test]
-fn a_lost_or_damaged_witness_is_still_witness_unavailable() {
+fn a_lost_state_file_is_an_arrival_and_a_damaged_one_is_witness_unavailable() {
     let root = tempfile::tempdir().expect("tempdir");
-    // Lost: the copy (`.recorded`) proves a witness was recorded here.
+    // Lost: the state file held the witness and every note, so nothing in
+    // the state directory shows a witness was recorded here: an arrival.
     let lost = Site::new(root.path(), "lost");
     assert_eq!(lost.spend(&[]).0, 0);
     fs::remove_file(lost.witness()).expect("lose the witness");
     let (rc, reply) = lost.spend(&[]);
     assert_eq!(rc, 1, "{reply}");
-    assert_eq!(reply["error"]["code"], "witness-unavailable", "{reply}");
+    assert_eq!(reply["error"]["code"], "ledger-unwitnessed", "{reply}");
 
     // Damaged in place.
     let damaged = Site::new(root.path(), "damaged");
@@ -429,4 +430,13 @@ fn a_lost_or_damaged_witness_is_still_witness_unavailable() {
     let (rc, reply) = damaged.spend(&[]);
     assert_eq!(rc, 1, "{reply}");
     assert_eq!(reply["error"]["code"], "witness-unavailable", "{reply}");
+}
+
+/// Whether the state file at `path` holds a witness (a state file can hold
+/// only notes, such as the revisions a command read).
+fn witnessed(path: &std::path::Path) -> bool {
+    std::fs::read(path)
+        .ok()
+        .and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok())
+        .is_some_and(|v| v.get("seq").is_some())
 }

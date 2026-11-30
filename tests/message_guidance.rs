@@ -201,7 +201,7 @@ fn a_symlinked_witness_message_has_one_full_stop() {
     let case = Case::new();
     let spent = case.run(&["spend", "--pass", "p.toml", "calls", "--to", TO]);
     assert_eq!(spent.status.code(), Some(0));
-    let witness = case.path("home/state/hallpass/acme-2026-11.witness");
+    let witness = case.path("home/state/hallpass/acme-2026-11.state");
     let real = case.path("real.witness");
     fs::rename(&witness, &real).expect("move witness");
     std::os::unix::fs::symlink(&real, &witness).expect("link");

@@ -62,7 +62,7 @@ impl Case {
     fn witness(&self) -> PathBuf {
         self.dir
             .path()
-            .join("home/state/hallpass/newline-2026-11.witness")
+            .join("home/state/hallpass/newline-2026-11.state")
     }
 
     fn json(&self, args: &[&str]) -> (i32, Value) {
@@ -264,7 +264,6 @@ fn no_witness_a_cut_line_and_a_damaged_chain_are_refused() {
     whole.pop();
     fs::write(case.ledger(), &whole).expect("write");
     fs::remove_file(case.witness()).expect("remove witness");
-    fs::remove_file(case.witness().with_extension("recorded")).expect("and its copy");
     let (rc, v) = case.preview();
     assert_eq!(rc, 1, "{v}");
     assert!(message(&v).contains("no witness"), "{v}");

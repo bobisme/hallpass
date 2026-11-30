@@ -63,7 +63,7 @@ the same questions.
   notice a lost, replaced or rewound ledger.
 - **State directory**: `$XDG_STATE_HOME/hallpass/`, or
   `$HOME/.local/state/hallpass/` when `XDG_STATE_HOME` is unset, empty or
-  not an absolute path. A relative `XDG_STATE_HOME` is ignored with a warning that names it and the directory used instead. Created mode 0700; witness and lock files 0600.
+  not an absolute path. A relative `XDG_STATE_HOME` is ignored with a warning that names it and the directory used instead. Created mode 0700; state and lock files 0600. Per pass id it holds two files: `<pass id>.state` (the witness and its notes, see "The witness") and `<pass id>.lock`.
 - **Adoption**: an operator's recorded acknowledgment, with a reason, of a
   ledger that was lost, changed outside hallpass, or had no witness.
 - **Reference reconciliation**: an operator's recorded statement, with a
@@ -497,6 +497,25 @@ or `on_lock_wait` is set uses that instead.
 
 ### The witness
 
+The state directory keeps one state file per pass id, `<pass id>.state`
+(mode 0600): a JSON object with `hallpass_state` (the format version, 1),
+`pass_id`, the witness fields (`ledger`, `seq`, `tail`, `totals`,
+`updated`, and `test_clock` when true; all present or all absent), and the
+notes below (`pass_file`, `revisions`, `revoked`, `forks`,
+`witness_damage`), each present only when there is something to note.
+Every change writes the whole file to a temporary file, syncs it, renames
+it over the state file and syncs the directory, under the writer lock, so
+the witness and its notes never disagree and a crash leaves the previous
+file. The lock, `<pass id>.lock`, is a separate file that is never
+replaced: `flock` locks one inode, so a lock on a replaced file would lock
+nothing. A state file that only holds notes (a pass that was only checked
+here) holds no witness. Each note is kept within 64 KiB (one that would
+grow past it is dropped) and the witness within 1 MiB, so the file stays
+within 1.5 MiB however long the ledger grows. Files of releases before
+the state file (`<pass id>.witness`, `.recorded`, `.revisions`,
+`.pass-file`, `.revoked`, `.forks`, `.witness-damage`) are not read;
+`doctor` names them (`old-state-files`) so they can be removed.
+
 After every recorded spend, adoption or reference reconciliation the
 witness for the pass id holds the ledger's last sequence number, the
 SHA-256 of its last line, the totals per counter, the ledger's resolved
@@ -508,9 +527,8 @@ path and the time. Every command that reads the ledger (`status`,
 | missing | none, or no lines recorded | nothing spent (`fresh`) |
 | missing | records lines | **error `ledger-missing`**, naming the witnessed totals, where the ledger was last seen and when, and what to do |
 | missing | records lines, and the ledger where the witness last saw it is another file that is intact (it holds the witnessed line, with or without entries after it) | **error `ledger-elsewhere`**, naming that ledger, its current totals and the pass file beside it, and how to apply a revision |
-| present, header only | none, and no copy (`<pass id>.recorded`) | accepted (`missing`); `spend` records a witness |
-| present, with entries | none, and no copy (`<pass id>.recorded`) | an arrival (`missing`): `spend`, `permits`, `capacity`: **error `ledger-unwitnessed`**, until `adopt` records it. `status`, `ledger`: answered, with a warning |
-| present or missing | none, but its copy records lines | the witness was lost here: as for a witness that could not be read (the last row), with the adoption described below |
+| present, header only | none | accepted (`missing`); `spend` records a witness |
+| present, with entries | none | an arrival (`missing`): `spend`, `permits`, `capacity`: **error `ledger-unwitnessed`**, until `adopt` records it. `status`, `ledger`: answered, with a warning |
 | present | its line `seq` hashes to the witnessed hash, and nothing follows | `matches` |
 | present | the witnessed line is there, and `k` entries follow | accepted with a warning (`extended`): a run stopped between the ledger and the witness, or a hallpass without witnesses added entries; they count |
 | present | the witnessed line is not there (a different line at that position, or fewer lines) | **error `ledger-changed`**, saying which, and naming another ledger of the same id if one exists where the witness saw it |
@@ -524,7 +542,7 @@ The same evidence, by command:
 |---|---|---|---|
 | Fresh pass, no previous spend | evaluate policy | report fresh | evaluate policy |
 | Ledger with entries and without a witness | error `ledger-unwitnessed` | report missing witness | error `ledger-unwitnessed`; only `adopt` establishes the witness, with an adoption line |
-| Unusable witness state, or a lost one (its copy is there) | evaluate with warning | report not-checked | error |
+| Unusable witness state | evaluate with warning | report not-checked | error |
 | Missing or divergent witnessed history | error | error | error |
 
 The totals are compared at the witnessed sequence, not at the end of the
@@ -532,24 +550,24 @@ ledger, so a ledger ahead of its witness (a crash between the append and
 the witness update) is still checked. `ledger backups` warns when a
 candidate holds the witnessed line with other totals.
 
-Beside the witness, hallpass keeps two notes that only choose words and
-never decide a count or a refusal, and two that only add a refusal. A missing or damaged note changes only a
-message, or gives the behaviour of earlier releases. `<pass id>.forks` records where an adoption that replaced the
+Beside the witness, in the same state file, hallpass keeps two notes that only choose words and
+never decide a count or a refusal, and two that only add a refusal. A missing note changes only a
+message, or gives the behaviour of earlier releases. `forks` records where an adoption that replaced the
 witnessed history put its line (`ledger-missing` and `ledger-changed`
 adoptions; the latest 16). A ledger that holds the line before such an
 adoption and a different line where it is, is `ledger-changed` with "a
 different history from sequence N" instead of "an older copy".
-`<pass id>.pass-file` is described under "When the pass is edited", and
-`<pass id>.witness-damage` (which does decide a refusal: an adoption from a
+`pass_file` is described under "When the pass is edited", and
+`witness_damage` (which does decide a refusal: an adoption from a
 witness it names) under `adopt`.
 
-`<pass id>.revisions` lists the digests, and the digests of the declared
+`revisions` lists the digests, and the digests of the declared
 fields (all fields except `revoked` and `revoked_reason`), of the pass files
 read (the latest 256). Every command that reads a pass and knows its state
 directory writes it (`spend`, `permits`, `capacity`, `status`, `doctor`,
 `check`, `lint`, `pass test`, `pass coverage`, `digest`, `ledger`,
 `rehearse`, `archive`, `checkpoint`), `doctor` included although it writes
-nothing else. `<pass id>.revoked` is written when a pass with `revoked = true`
+nothing else. `revoked` is written when a pass with `revoked = true`
 is read: the revoked digest, reason, time, the digests read before and their
 declared-field digests (and the revoked revision's). It is replaced only by a
 later revocation, which keeps the earlier digests. A pass that is not revoked
@@ -557,29 +575,14 @@ and whose digest, or declared-field digest, is in those lists is refused as
 `revoked-earlier` by `spend`, `permits`, `capacity` and `--dry-run`, before
 the window is judged, and `doctor` blocks with `revoked-earlier`; `status`
 warns. A comment or spacing change does not make a new revision; a declared
-change such as a new `approval.reference` does. A missing or damaged note gives the earlier behaviour.
+change such as a new `approval.reference` does. A missing note gives the earlier behaviour.
 
-`<pass id>.recorded` is a copy of the witness, written (private, not
-synced) after each write of the witness. It differs from the witness only in
-its version key (`hallpass_recorded`), so that it is never read as one.
-While the witness file is missing and the copy reads as a copy for this pass
-id that records at least one line, the witness was lost from this state
-directory: it is not an arrival. `spend`, `repair`, `checkpoint` and
-`ledger references` refuse with `witness-unavailable`, naming both files;
-`status`, `permits` and `ledger` answer with `not-checked`. Nothing else in
-the state directory shows a spend from it: `<pass id>.pass-file` is also
-written by `permits` and `status`, and `<pass id>.lock` by a spend refused
-as `ledger-unwitnessed`, which records nothing. A missing, damaged or
-foreign copy is ignored, and a ledger without a witness is then an arrival
-(`ledger-unwitnessed` until it is adopted); a state directory last written by an earlier release has no copy
-until its next witness write. `adopt` reads the copy in place of the lost
-witness: a ledger that holds the copy's line is adopted as a ledger without
-a witness (`no-witness`, carrying nothing, keeping references conclusive);
-a ledger that does not is `ledger-changed`, and a missing one
-`ledger-missing`, each carrying what the copy records beyond the ledger,
-with the copy as the adoption's previous witness, so guarded spends are
-`reference-inconclusive` until the references are reconciled. Doctor names
-the adoption preview.
+Until the state file, a copy of the witness, `<pass id>.recorded`, showed
+that a witness missing from a state directory had been lost there. The
+witness and its notes are now one file and cannot be lost apart: a state
+directory without the state file shows nothing about the pass, so a
+ledger with entries there is an arrival (`ledger-unwitnessed` until it is
+adopted), as in a state directory removed as a whole.
 
 The path in the witness is informational: identity is the hash chain. A
 pass moved with its ledger is accepted with a warning and the witness
@@ -646,10 +649,14 @@ ledger is missing, or it does not hold the witnessed line. They come from
 the witness alone. `adopt --preview` says so in `warnings` when it would
 carry an amount. A witness edited, or damaged without becoming unreadable,
 while its ledger was still there is refused by every command that compares
-them (see "The witness"). The command that finds it notes what it saw in
-`<pass id>.witness-damage`: the digest of the witness file's bytes, the
+them (see "The witness"). With the ledger beside the pass, `adopt`
+(preview and token, case `no-witness`) records a new witness from the
+ledger, carries nothing from the damaged one, and keeps every note of the
+state file. A witness whose fields do not read, in a state file that
+does, is adopted the same way. The command that finds it notes what it saw in
+the state file's `witness_damage` note: the digest of the witness fields, the
 witnessed sequence, and both sets of totals. While the witness still has
-those bytes, `adopt` and `adopt --preview` refuse (`witness-unavailable`)
+those fields, `adopt` and `adopt --preview` refuse (`witness-unavailable`)
 to carry its totals, and advise putting the ledger or a backup back. If no
 copy is left, `adopt --carry-noted-totals` carries, per counter, the higher
 of the witness's total and the verified total noted, so the note never
@@ -913,8 +920,8 @@ and says that a newer hallpass may have written it.
   same directory, `chmod 600` it, and `mv` it over the old one, so that no
   command reads a save in progress. `spend`, `permits` and `status` note the
   pass file they read (device, inode, birth time where the file system
-  records one, and the digest) in `<pass id>.pass-file` in an existing state
-  directory. When a later one reads the same file with other contents, it
+  records one, and the digest) in the `pass_file` note of the state file in
+  an existing state directory. When a later one reads the same file with other contents, it
   warns that the pass was changed in place and recommends `mv` and
   `--digest`. It warns once per change and never refuses. A touch (same
   contents) and a replacement by `mv` (a new file) are not warned about. The
@@ -1646,8 +1653,13 @@ doctor reports `blocked` with `ledger-unwitnessed` and names `adopt
 --preview`, for a ledger that is the complete history, with the stop
 conditions of a copy still in use elsewhere and a ledger moved away on
 purpose. A damaged
-witness beside a verifying ledger names the `mv` of the witness aside, and
-then that adoption. Doctor checks that a spend can write the state
+witness beside a verifying ledger, in a state file that still reads, names
+`adopt --preview`: the adoption replaces only the witness fields and keeps
+the notes, so a revocation survives the recovery. Only a state file that
+does not read at all is moved aside (`mv -n`, then that adoption), and
+doctor says that the revocation and revision history in it goes with it,
+so a revoked pass must be kept revoked by hand or by keeping the moved
+file. Doctor checks that a spend can write the state
 directory, its lock file and the ledger (or the directory a first spend
 creates the ledger in): a directory with the probe, a file with
 `access(2)`. It judges by the real error. When one cannot be written for

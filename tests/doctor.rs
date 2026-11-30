@@ -87,7 +87,7 @@ impl Case {
     }
 
     fn witness(&self) -> PathBuf {
-        self.state().join(format!("{ID}.witness"))
+        self.state().join(format!("{ID}.state"))
     }
 
     fn command(&self, args: &[&str], now: &str) -> Command {
@@ -140,11 +140,13 @@ impl Case {
             && reply["message"]
                 .as_str()
                 .is_some_and(|m| m.starts_with("there is no witness"));
-        let lost_witness = reply["problem"] == "witness-unavailable"
+        // A damaged witness beside its ledger is replaced by an adoption
+        // that keeps the notes of the state file.
+        let damaged_witness = reply["problem"] == "witness-unavailable"
             && reply["message"]
                 .as_str()
-                .is_some_and(|m| m.contains("so the witness was lost,"));
-        if reply["problem"] != "ledger-missing" && !no_witness && !lost_witness {
+                .is_some_and(|m| m.contains(" is damaged ("));
+        if reply["problem"] != "ledger-missing" && !no_witness && !damaged_witness {
             assert!(
                 !next.iter().any(|w| w == "adopt"),
                 "doctor named adopt for {}: {reply}",
@@ -186,11 +188,16 @@ fn tree(root: &Path) -> BTreeMap<PathBuf, (u32, u64, SystemTime)> {
                 meta.modified().expect("mtime")
             };
             // The revocation notes are state-directory metadata that doctor
-            // does write (bn-3hq5); the rest of the tree must not change.
-            let note = path
-                .extension()
-                .is_some_and(|e| e == "revisions" || e == "revoked");
-            if !note {
+            // does write (bn-3hq5); the rest of the tree must not change. They
+            // are in the state file, so of it only its witness counts.
+            if path.extension().is_some_and(|e| e == "state") {
+                if let Some(witness) = witness_fields(&path) {
+                    out.insert(
+                        path.clone(),
+                        (meta.permissions().mode(), witness, SystemTime::UNIX_EPOCH),
+                    );
+                }
+            } else {
                 out.insert(
                     path.clone(),
                     (meta.permissions().mode(), meta.len(), modified),
@@ -202,6 +209,34 @@ fn tree(root: &Path) -> BTreeMap<PathBuf, (u32, u64, SystemTime)> {
         }
     }
     out
+}
+
+/// A hash of the witness fields of the state file at `path`: `None` when it
+/// holds none (only notes). A file that is not JSON hashes as it is.
+fn witness_fields(path: &Path) -> Option<u64> {
+    use std::hash::{Hash, Hasher};
+    let bytes = fs::read(path).ok()?;
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    match serde_json::from_slice::<Value>(&bytes) {
+        Ok(Value::Object(mut map)) => {
+            map.retain(|key, _| {
+                [
+                    "pass_id",
+                    "ledger",
+                    "seq",
+                    "tail",
+                    "totals",
+                    "updated",
+                    "test_clock",
+                ]
+                .contains(&key.as_str())
+            });
+            map.get("seq")?;
+            Value::Object(map).to_string().hash(&mut hasher);
+        }
+        _ => bytes.hash(&mut hasher),
+    }
+    Some(hasher.finish())
 }
 
 fn next(reply: &Value) -> Vec<String> {
@@ -473,7 +508,7 @@ fn a_lagging_witness_beside_its_ledger_needs_nothing() {
 }
 
 #[test]
-fn damaged_witness_totals_name_moving_the_witness_aside_and_note_nothing() {
+fn damaged_witness_totals_name_the_adoption_and_note_nothing() {
     let case = Case::spent(2);
     let text = fs::read_to_string(case.witness()).expect("witness");
     assert!(text.contains("\"calls\":2"), "{text}");
@@ -481,13 +516,20 @@ fn damaged_witness_totals_name_moving_the_witness_aside_and_note_nothing() {
     let (rc, reply) = case.doctor("c/p.toml");
     assert_eq!(rc, 2, "{reply}");
     assert_eq!(reply["problem"], "witness-unavailable", "{reply}");
-    let witness = case.witness().display().to_string();
     assert_eq!(
         next(&reply),
-        ["mv", "-n", &witness, &format!("{witness}.damaged")]
+        [
+            "hallpass",
+            "ledger",
+            "adopt",
+            "--pass",
+            "c/p.toml",
+            "--preview"
+        ]
     );
     // `status` notes the damage; doctor (checked by `Case::doctor`) did not.
-    assert!(!case.state().join(format!("{ID}.witness-damage")).exists());
+    let state = fs::read_to_string(case.witness()).expect("state");
+    assert!(!state.contains("witness_damage"), "{state}");
 }
 
 #[test]
@@ -650,7 +692,6 @@ fn assert_healthy(case: &Case, pass: &str) {
 fn a_ledger_without_a_witness_needs_the_adoption_a_guarded_spend_names() {
     let case = Case::spent(2);
     fs::remove_file(case.witness()).expect("lose witness");
-    fs::remove_file(case.witness().with_extension("recorded")).expect("and its copy");
     let (rc, reply) = case.doctor("c/p.toml");
     assert_eq!(rc, 2, "{reply}");
     assert_eq!(reply["result"], "blocked", "{reply}");
@@ -716,12 +757,12 @@ fn moving_a_damaged_witness_aside_leads_to_the_adoption() {
     let words = next(&reply);
     assert_eq!(words[..2], ["mv", "-n"], "{reply}");
     fs::rename(&words[2], &words[3]).expect("move aside");
-    // The copy of the witness shows that one was recorded here, so the
-    // witness is lost, not absent: a spend is refused until the adoption.
+    // The state file held the witness and its notes, so with it moved aside
+    // the ledger is an arrival: a spend is refused until the adoption.
     let (rc, reply) = case.doctor("c/p.toml");
     assert_eq!(
         (rc, &reply["problem"]),
-        (2, &Value::from("witness-unavailable")),
+        (2, &Value::from("ledger-unwitnessed")),
         "{reply}"
     );
     assert_eq!(

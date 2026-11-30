@@ -106,9 +106,9 @@ fn a_symlinked_witness_gets_the_concrete_fix_and_the_fix_works() {
     let case = Case::new();
     let out = case.spend("a1");
     assert_eq!(out.status.code(), Some(0), "{}", both(&out));
-    let witness = case.path("home/state/hallpass/example-2026-11.witness");
-    fs::rename(&witness, witness.with_extension("witness.real")).expect("move");
-    std::os::unix::fs::symlink("example-2026-11.witness.real", &witness).expect("link");
+    let witness = case.path("home/state/hallpass/example-2026-11.state");
+    fs::rename(&witness, witness.with_extension("state.real")).expect("move");
+    std::os::unix::fs::symlink("example-2026-11.state.real", &witness).expect("link");
 
     // The spend points at doctor, not at the state directory.
     let out = case.spend("a2");
@@ -120,14 +120,14 @@ fn a_symlinked_witness_gets_the_concrete_fix_and_the_fix_works() {
     let out = case.run(&["doctor", "--pass", "p.toml"]);
     assert_eq!(out.status.code(), Some(2), "{}", both(&out));
     let shown = stdout(&out);
-    let w = "home/state/hallpass/example-2026-11.witness".to_owned();
+    let w = "home/state/hallpass/example-2026-11.state".to_owned();
     assert!(shown.contains(&format!("Next: rm {w}")), "{shown}");
     assert!(shown.contains(&format!("`mv -n {w}.real {w}`")), "{shown}");
     assert!(!shown.contains("Follow the advice"), "{shown}");
     assert!(!shown.contains("Next: no command"), "{shown}");
 
     fs::remove_file(&witness).expect("rm link");
-    fs::rename(witness.with_extension("witness.real"), &witness).expect("mv -n");
+    fs::rename(witness.with_extension("state.real"), &witness).expect("mv -n");
     let out = case.run(&["doctor", "--pass", "p.toml"]);
     assert_eq!(out.status.code(), Some(0), "{}", both(&out));
     let out = case.spend("a3");
@@ -139,7 +139,7 @@ fn a_symlinked_witness_to_nothing_still_shows_advice() {
     let case = Case::new();
     let out = case.spend("a1");
     assert_eq!(out.status.code(), Some(0), "{}", both(&out));
-    let witness = case.path("home/state/hallpass/example-2026-11.witness");
+    let witness = case.path("home/state/hallpass/example-2026-11.state");
     fs::remove_file(&witness).expect("rm");
     std::os::unix::fs::symlink("nowhere", &witness).expect("link");
     let out = case.run(&["doctor", "--pass", "p.toml"]);
@@ -216,7 +216,7 @@ echo "== after"; $H doctor --pass st-pass.toml; echo "exit $?"
     assert!(!doctor_text.contains("HEALTHY"), "{shown}");
     let verbose = doctor.split("== json").nth(1).expect("section");
     assert!(
-        verbose.contains("hallpass/example-2026-11.witness"),
+        verbose.contains("hallpass/example-2026-11.state"),
         "{shown}"
     );
     assert!(
@@ -226,7 +226,7 @@ echo "== after"; $H doctor --pass st-pass.toml; echo "exit $?"
     );
     let verbose = doctor.split("== json").nth(1).expect("section");
     assert!(
-        verbose.contains("hallpass/example-2026-11.witness"),
+        verbose.contains("hallpass/example-2026-11.state"),
         "{shown}"
     );
     let next = shown

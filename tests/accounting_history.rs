@@ -75,7 +75,26 @@ fn totals(values: &[(&str, u64)]) -> BTreeMap<String, u64> {
 
 fn witness_file(path: &Path, state: &StateDir) -> std::path::PathBuf {
     let id = load(path).expect("load pass").pass.id;
-    state.witness_path(&id).expect("witness path")
+    state.state_path(&id).expect("witness path")
+}
+
+/// The witness fields of the state file, without its notes.
+fn witness_fields(path: &Path, state: &StateDir) -> serde_json::Value {
+    let bytes = fs::read(witness_file(path, state)).expect("witness");
+    let mut v: serde_json::Value = serde_json::from_slice(&bytes).expect("JSON");
+    v.as_object_mut().expect("object").retain(|key, _| {
+        [
+            "pass_id",
+            "ledger",
+            "seq",
+            "tail",
+            "totals",
+            "updated",
+            "test_clock",
+        ]
+        .contains(&key.as_str())
+    });
+    v
 }
 
 fn assert_witness_totals(path: &Path, state: &StateDir, expected: &BTreeMap<String, u64>) {
@@ -235,7 +254,7 @@ impl History {
         let before = preview.then(|| {
             (
                 fs::read(ledger_path(path)).expect("ledger"),
-                fs::read(witness_file(path, state)).expect("witness"),
+                witness_fields(path, state),
             )
         });
         let (seq, refusal) = if amounts.contains(&0) {
@@ -281,8 +300,9 @@ impl History {
                 ledger
             );
             assert_eq!(
-                fs::read(witness_file(path, state)).expect("witness after preview"),
-                witness
+                witness_fields(path, state),
+                witness,
+                "witness after preview"
             );
         }
         self.spent = expected;

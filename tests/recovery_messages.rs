@@ -64,7 +64,7 @@ impl Case {
     }
 
     fn witness(&self) -> PathBuf {
-        self.state().join("hallpass/acme-2026-11.witness")
+        self.state().join("hallpass/acme-2026-11.state")
     }
 
     fn run(&self, args: &[&str]) -> Output {
@@ -216,7 +216,10 @@ fn each_witness_cause_gets_only_its_own_next_step() {
 
 /// Whether the witness file exists, as a spend leaves it.
 fn witness_recorded(case: &Case) -> bool {
-    case.witness().exists()
+    std::fs::read(case.witness())
+        .ok()
+        .and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok())
+        .is_some_and(|v| v.get("seq").is_some())
 }
 
 /// The ledger and no witness: a pass brought from another state directory.
@@ -224,7 +227,6 @@ fn without_witness() -> Case {
     let case = Case::new();
     assert_eq!(case.spend(&[]).0, 0);
     fs::remove_file(case.witness()).expect("remove witness");
-    fs::remove_file(case.witness().with_extension("recorded")).expect("and its copy");
     case
 }
 

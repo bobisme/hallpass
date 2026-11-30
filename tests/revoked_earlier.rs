@@ -105,8 +105,20 @@ fn newer() -> String {
     PASS.replace("email of 2026-11-19", "email of 2026-11-22")
 }
 
+/// Whether `dir` holds the file `name`, or, for a note of earlier releases
+/// (`<pass id>.revoked`, `.revisions`, `.pass-file`), whether the state file
+/// `<pass id>.state` holds that note.
 fn exists(dir: &Path, name: &str) -> bool {
-    dir.join(name).exists()
+    if dir.join(name).exists() {
+        return true;
+    }
+    let Some((id, note)) = name.rsplit_once('.') else {
+        return false;
+    };
+    fs::read(dir.join(format!("{id}.state")))
+        .ok()
+        .and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok())
+        .is_some_and(|v| v.get(note.replace('-', "_")).is_some())
 }
 
 #[test]
@@ -170,7 +182,7 @@ fn the_note_is_private_and_a_later_revocation_keeps_the_earlier_history() {
     assert_eq!(f.spend().0, 0);
     f.put(&revoked("first"));
     assert_eq!(code(&f.spend().1), "revoked");
-    let note = f.state().join("rv-9.revoked");
+    let note = f.state().join("rv-9.state");
     assert_eq!(
         fs::metadata(&note).expect("note").permissions().mode() & 0o777,
         0o600
@@ -192,9 +204,13 @@ fn a_state_directory_without_the_notes_behaves_as_before() {
     assert_eq!(f.spend().0, 0);
     f.put(&revoked("stop"));
     assert_eq!(code(&f.spend().1), "revoked");
-    for name in ["rv-9.revoked", "rv-9.revisions", "rv-9.pass-file"] {
-        let _ = fs::remove_file(f.state().join(name));
+    let path = f.state().join("rv-9.state");
+    let mut state: serde_json::Value =
+        serde_json::from_slice(&fs::read(&path).expect("state")).expect("JSON");
+    for name in ["revoked", "revisions", "pass_file"] {
+        state.as_object_mut().expect("object").remove(name);
     }
+    fs::write(&path, format!("{state}\n")).expect("notes removed");
     f.put(PASS);
     let (exit, v) = f.spend();
     assert_eq!((exit, code(&v)), (0, "none"), "{v}");

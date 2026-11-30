@@ -52,7 +52,7 @@ impl Engagement {
 
     fn witness(&self) -> PathBuf {
         hallpass::StateDir::new(self.path("state").join("hallpass"))
-            .witness_path("review-example")
+            .state_path("review-example")
             .expect("witness path")
     }
 
@@ -435,7 +435,6 @@ fn a_reconciliation_that_cannot_be_recorded_records_nothing() {
     // A ledger whose adoption kept every line.
     e.recorded("unit-1", 1);
     fs::remove_file(e.witness()).expect("a new state directory");
-    fs::remove_file(e.witness().with_extension("recorded")).expect("and its copy");
     let kept = e.adopt();
     assert_eq!(kept["case"], "no-witness");
     let before = e.bytes();
@@ -510,7 +509,6 @@ fn a_reconciliation_that_cannot_be_recorded_records_nothing() {
     // Without a witness hallpass cannot tell whether the ledger is
     // complete: adopt it as it stands first.
     fs::remove_file(e.witness()).expect("a new state directory");
-    fs::remove_file(e.witness().with_extension("recorded")).expect("and its copy");
     let message = attempt(&e, "1", &list, "x");
     assert_eq!(message["error"]["code"], "ledger-unwitnessed", "{message}");
     assert!(
@@ -520,7 +518,7 @@ fn a_reconciliation_that_cannot_be_recorded_records_nothing() {
         "{message}"
     );
     assert_eq!(e.bytes(), before);
-    assert!(!e.witness().exists());
+    assert!(!witnessed(&e.witness()));
     assert_eq!(e.adopt()["case"], "no-witness");
     assert_eq!(e.reconcile(1, &["unit-1"])["seq"], 3);
     duplicate(&e, "unit-1", &[], &[3]);
@@ -957,4 +955,13 @@ fn the_spec_documents_the_new_json_fields() {
     );
     let tests_clock = section("### Test clock");
     assert!(tests_clock.contains("`ledger references`"), "{tests_clock}");
+}
+
+/// Whether the state file at `path` holds a witness (a state file can hold
+/// only notes, such as the revisions a command read).
+fn witnessed(path: &std::path::Path) -> bool {
+    std::fs::read(path)
+        .ok()
+        .and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok())
+        .is_some_and(|v| v.get("seq").is_some())
 }

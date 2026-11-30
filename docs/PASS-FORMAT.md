@@ -433,14 +433,17 @@ The state directory remembers a revocation. Every command that reads a pass
 and knows its state directory notes the revision it read: `spend`, `permits`,
 `capacity`, `status`, `doctor`, `check`, `lint`, `pass test`,
 `pass coverage`, `digest`, `ledger`, `rehearse`, `archive` and
-`checkpoint`. `<pass id>.revisions` keeps the digests and the declared-field
-digests of the revisions read (the latest 256). When one of them reads a pass
-with `revoked = true`, hallpass writes `<pass id>.revoked` beside the witness
-(private, replaced by a rename) with the revoked digest, the reason, the time,
+`checkpoint`. The `revisions` note of the pass's state file,
+`<pass id>.state`, keeps the digests and the declared-field digests of the
+revisions read (the latest 256). When one of them reads a pass with
+`revoked = true`, hallpass writes a `revoked` note in the same file
+(private, replaced as a whole by a rename) with the revoked digest, the reason, the time,
 the digests of the revisions it had read before, and the declared-field
 digests of those and of the revoked revision. `doctor` writes these two notes
 too, although it writes nothing else: they are state-directory metadata, not
-the ledger. Neither note is created when the state directory does not exist.
+the ledger. Neither note is created when the state directory does not exist,
+and `doctor` writes them only when the pass's lock file is already there (it
+creates no file).
 
 A later pass that is not revoked is refused as `revoked-earlier` when its
 digest is one of the digests read before, or when its declared fields equal
@@ -573,9 +576,9 @@ edit it. It is JSON Lines:
   call such a ledger `complete`. A hallpass from before the marker fails
   closed (`ledger-corrupt`) on a marked line. See "Test-clock lines" in
   [the specification](spec.md#test-clock-lines).
-- **The witness.** Each spend also writes
-  `$XDG_STATE_HOME/hallpass/<pass id>.witness` (default
-  `~/.local/state/hallpass/`), one JSON object with the last sequence
+- **The witness.** Each spend also writes the witness into
+  `$XDG_STATE_HOME/hallpass/<pass id>.state` (default
+  `~/.local/state/hallpass/`), one JSON object that holds it and its notes, with the last sequence
   number, the hash of the last line, the totals and the ledger's path
   (and `"test_clock":true` when every entry it counts is a test-clock
   line and no adoption carried an amount: a rehearsal). A

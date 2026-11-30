@@ -312,7 +312,7 @@ fn a_spend_that_is_allowed_still_records_everything() {
     let names: Vec<String> = case.snapshot().into_keys().collect();
     for wanted in [
         "p.toml.ledger",
-        "home/state/hallpass/refused-2026-11.witness",
+        "home/state/hallpass/refused-2026-11.state",
         "home/state/hallpass/refused-2026-11.lock",
     ] {
         assert!(names.iter().any(|n| n == wanted), "{wanted} in {names:?}");

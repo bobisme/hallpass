@@ -204,6 +204,7 @@ fn diagnose(
     if let Some(warning) = state.observe_pass_file(&loaded) {
         d.find("pass-edited-in-place", warning);
     }
+    old_state_files(&mut d, state, &loaded);
     if let Err(refusal) = loaded.pass.check_window(now, Duration::ZERO) {
         let step = if refusal.code == crate::RefusalCode::NotYetValid {
             "Wait for the window to open; nothing needs changing.".to_owned()
@@ -245,6 +246,25 @@ fn diagnose(
     Ok(d)
 }
 
+/// Files an earlier hallpass kept for this pass in the state directory,
+/// named once so they can be removed: hallpass no longer reads them.
+fn old_state_files(d: &mut Diagnosis, state: &StateDir, loaded: &LoadedPass) {
+    let old = state.old_state_files(&loaded.pass.id);
+    if !old.is_empty() {
+        let paths: Vec<_> = old.iter().map(|p| shown(p)).collect();
+        d.find(
+            "old-state-files",
+            format!(
+                "old state files from an earlier hallpass version: {}. hallpass now keeps everything for this pass in {} and does not read them; remove them",
+                paths.join(", "),
+                state
+                    .state_path(&loaded.pass.id)
+                    .map_or_else(|_| "its state file".to_owned(), |p| shown(&p))
+            ),
+        );
+    }
+}
+
 /// Free space below which doctor reports a file system as low: about one
 /// witness, a ledger line with a long note, and room for the temporary file.
 const LOW_SPACE_BYTES: u64 = 64 * 1024;
@@ -275,7 +295,7 @@ fn space_issue(d: &mut Diagnosis, file: &Path, loaded: &LoadedPass, state: &Stat
         return;
     }
     let ledger = crate::ledger_path(file);
-    let witness = state.witness_path(&loaded.pass.id).ok();
+    let witness = state.state_path(&loaded.pass.id).ok();
     let mut spots = vec![("the ledger", ledger)];
     if let Some(w) = witness {
         spots.push(("the witness", w));
@@ -991,26 +1011,32 @@ fn witness_issue(
     state: &StateDir,
     reason: &str,
 ) -> Issue {
-    let witness = state.witness_path(&loaded.pass.id).ok();
+    let witness = state.state_path(&loaded.pass.id).ok();
     let again = format!("Then run `hallpass doctor --pass {}` again.", shown(file));
     let (next, step) = match (&witness, state.path()) {
-        (Some(w), _) if reason.contains("is damaged (") && view.exists => (
-            argv(["mv", "-n", &shown(w), &aside(w)]),
+        (Some(w), _)
+            if reason.contains("is damaged (not a hallpass state file")
+                && view.exists =>
+        {
+            (
+                argv(["mv", "-n", &shown(w), &aside(w)]),
+                format!(
+                    "The state file does not read, so its witness and its notes are lost: move it aside (keep it), then run `hallpass ledger adopt --pass {} --preview` and adopt the ledger with its token to record a new witness. {}. Until then a spend with --require-new-ref is refused as reference-inconclusive. {again}",
+                    shown(file),
+                    crate::witness::UNREADABLE_LOSS
+                ),
+            )
+        }
+        (Some(_), _) if reason.contains("is damaged (") && view.exists => (
+            adopt_preview(file, state),
             format!(
-                "The ledger beside the pass verifies, so it, not the damaged witness, holds the count: move the witness aside (keep it), then run `hallpass ledger adopt --pass {} --preview` and adopt the ledger with its token to record a new witness. Until then a spend with --require-new-ref is refused as reference-inconclusive. {again}",
+                "The ledger beside the pass verifies, so it, not the damaged witness, holds the count. The preview records nothing and prints a token; then `hallpass ledger adopt --pass {} --reason \"...\" --token TOKEN` records a new witness from the ledger and keeps the revocation, revision and fork notes of the state file. Until then a spend with --require-new-ref is refused as reference-inconclusive. {again}",
                 shown(file)
             ),
         ),
         (Some(_), _) if reason.contains("is damaged (") => (
             None,
             "Do not move the witness aside: the ledger is not beside the pass, and the witness is the record of its count. Put the ledger back beside the pass (restore it from a backup), then run doctor again.".to_owned(),
-        ),
-        (Some(_), _) if reason.contains("so the witness was lost,") => (
-            adopt_preview(file, state),
-            format!(
-                "If a backup of the state directory holds the witness, put it back instead and run doctor again. Otherwise the preview compares the ledger with the copy of the witness, carries what the copy records beyond the ledger (so the count is not lowered), and prints its token; then run `hallpass ledger adopt --pass {} --reason \"...\" --token TOKEN`. A spend with --require-new-ref is then refused as reference-inconclusive until the references are reconciled. {again}",
-                shown(file)
-            ),
         ),
         (_, Ok(dir)) if reason.contains("run `chmod 700") => (
             argv(["chmod", "700", &shown(dir)]),

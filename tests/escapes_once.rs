@@ -349,7 +349,7 @@ fn evidence_warning_quotes_the_path_once_and_escapes_controls() {
         WEB,
     ]);
     assert_eq!(spend.code, 0, "{}{}", spend.out, spend.err);
-    let witness = env.path(name).join("hallpass/review-example.witness");
+    let witness = env.path(name).join("hallpass/review-example.state");
     fs::set_permissions(&witness, fs::Permissions::from_mode(0o644)).expect("loosen");
     fs::copy(env.path("p.toml.ledger"), env.path("b.ledger")).expect("backup");
     let ran = env.run(&["ledger", "backups", "--pass", "p.toml", "b.ledger"]);
@@ -361,7 +361,7 @@ fn evidence_warning_quotes_the_path_once_and_escapes_controls() {
     let shown = quoted_after(warning, "cannot be used: ");
     // The state directory is under the current directory, so text output
     // shows the path from there.
-    let full = Path::new(name).join("hallpass/review-example.witness");
+    let full = Path::new(name).join("hallpass/review-example.state");
     assert_eq!(unquote(shown).as_deref(), full.to_str(), "{warning}");
     assert!(
         warning.contains("\\u{001b}") && warning.contains("\\u{202e}"),

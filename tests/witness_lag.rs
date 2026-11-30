@@ -86,7 +86,7 @@ impl Case {
     }
 
     fn witness(&self) -> PathBuf {
-        self.state("state").join("hallpass/lag-2026-11.witness")
+        self.state("state").join("hallpass/lag-2026-11.state")
     }
 
     fn run_in(&self, state: &str, args: &[&str]) -> Output {
@@ -171,7 +171,7 @@ fn error(reply: &Value) -> (&str, &str) {
 fn assert_adoption_refused(case: &Case, state: &str, copy: &str) {
     let ledger = format!("{copy}.ledger");
     let before = fs::read(case.path(&ledger)).ok();
-    let witness = fs::read(case.state(state).join("hallpass/lag-2026-11.witness")).ok();
+    let witness = fs::read(case.state(state).join("hallpass/lag-2026-11.state")).ok();
     let (rc, preview) = case.json_in(state, &["ledger", "adopt", "--pass", copy, "--preview"]);
     assert_eq!(
         (rc, error(&preview).0),
@@ -187,7 +187,7 @@ fn assert_adoption_refused(case: &Case, state: &str, copy: &str) {
     }
     assert_eq!(fs::read(case.path(&ledger)).ok(), before, "copy's ledger");
     assert_eq!(
-        fs::read(case.state(state).join("hallpass/lag-2026-11.witness")).ok(),
+        fs::read(case.state(state).join("hallpass/lag-2026-11.state")).ok(),
         witness,
         "witness"
     );
