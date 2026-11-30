@@ -2,7 +2,7 @@
 
 ![HALLPASS — Permission slips for authorized tests. Two cloaked figures exchange a paper pass beside a misty stone bridge.](docs/hallpass.webp)
 
-hallpass keeps authorized network tests inside what the owner approved.
+**hallpass** keeps authorized network tests inside what the owner approved.
 
 Before a test tool touches a system that isn't yours, such as a
 penetration test, a SIP or HTTP load test, a chaos or canary run, or an AI
@@ -33,9 +33,8 @@ library and a command line tool; other tools run the command with `--json`.
 
 ## Install
 
-```console
-cargo build --release
-cp target/release/hallpass ~/.local/bin/   # or run it from target/release
+```shell
+cargo install --locked --git https://github.com/bobisme/hallpass.git
 ```
 
 Linux and other Unix systems only (it relies on Unix file modes and
@@ -43,8 +42,8 @@ Linux and other Unix systems only (it relies on Unix file modes and
 
 ## Two-minute example
 
-```console
-hallpass init                  # writes engagement.pass.toml: commented template, mode 0600, approves nothing
+```shell
+hallpass init                   # writes engagement.pass.toml: commented template, mode 0600, approves nothing
 $EDITOR engagement.pass.toml    # copy in the owner's written approval
 hallpass check                  # lists every problem, with what to do
 ```
@@ -139,7 +138,7 @@ Add `--json` and follow one rule: send only after `spend` exits 0 with
 is a refusal and records nothing; exit 1 is an error, described on
 standard output.
 
-```console
+```shell
 hallpass --json spend calls --to 192.0.2.10:5060/udp --caller-ref run-1/unit-1 --require-new-ref
 hallpass --json ledger receipt --caller-ref run-1/unit-1   # lost the reply? look it up before retrying
 hallpass --json spend --batch units.jsonl                  # many units, one JSON object per line, all or none
@@ -151,12 +150,12 @@ Rust tools use the library instead: `Hallpass::open(path)`, then
 
 ## Everything else: `hallpass help`
 
-```console
-hallpass tldr              # one screen: the commands to copy and the caller rule
-hallpass --help            # the commands, then the same quick reference
-hallpass help spend        # one command: an example, the steps, the next step
-hallpass help topics       # the concepts, such as targets, counters or witness
-hallpass help witness      # one topic
+```shell
+hallpass tldr                   # one screen: the commands to copy and the caller rule
+hallpass --help                 # the commands, then the same quick reference
+hallpass help spend             # one command: an example, the steps, the next step
+hallpass help topics            # the concepts, such as targets, counters or witness
+hallpass help witness           # one topic
 hallpass --verbose help spend   # every option and detail
 hallpass --json help spend      # the same, for a program
 ```
