@@ -111,12 +111,36 @@ If anything goes wrong, run `hallpass doctor`.
 It changes nothing and names the one command to run next, with the real
 paths.
 
+hallpass keeps a small state file per pass in `~/.local/state/hallpass`
+(or `$XDG_STATE_HOME/hallpass`). It is how hallpass notices a ledger that
+was deleted, rolled back or copied, so keep `HOME` and `XDG_STATE_HOME`
+stable for the length of an engagement.
+
+## From a script or another tool
+
+Add `--json` and follow one rule: send only after `spend` exits 0 with
+`"result": "allowed"` and a `seq` (for `--batch`, on each unit). Exit 2
+is a refusal and records nothing; exit 1 is an error, described on
+standard output.
+
+```sh
+hallpass --json spend calls --to 192.0.2.10:5060/udp --caller-ref run-1/unit-1 --require-new-ref
+hallpass --json ledger receipt --caller-ref run-1/unit-1   # lost the reply? look it up before retrying
+hallpass --json spend --batch units.jsonl                  # many units, one JSON object per line, all or none
+```
+
+Rust tools use the library instead: `Hallpass::open(path)`, then
+`.permits()`, `.spend()`, `.spend_batch()` and `.receipt()`. Run
+`cargo doc --open` for the API and a worked example.
+
 ## Everything else: `hallpass help`
 
 ```sh
-hallpass help              # the commands, the topics and the exit codes
+hallpass tldr              # one screen: the commands to copy and the caller rule
+hallpass --help            # the commands, then the same quick reference
 hallpass help spend        # one command: an example, the steps, the next step
-hallpass help witness      # one topic, such as targets, counters or adoption
+hallpass help topics       # the concepts, such as targets, counters or witness
+hallpass help witness      # one topic
 hallpass --verbose help spend   # every option and detail
 hallpass --json help spend      # the same, for a program
 ```
