@@ -147,7 +147,7 @@ fn a_spend_with_targets_records_them_without_a_flag() {
     assert_eq!(receipt.targets[0].name.as_deref(), Some("app.example.org"));
     let loaded = load(&env.pass).expect("pass");
     let found = evidence::lookup_receipt(&loaded, &env.state, "job/1").expect("lookup");
-    assert_eq!(found.matches[0].targets.len(), 1);
+    assert_eq!(found.matches[0].receipt.targets.len(), 1);
 }
 
 #[test]

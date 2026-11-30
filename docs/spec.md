@@ -117,7 +117,7 @@ Validation rules, all reported together with field paths
 - ports 1-65535, ranges `"start-end"`, no port listed twice in one
   destination (new after 0.2.0); protocols `tcp`, `udp`;
 - labels unique ignoring ASCII letter case (new after 0.2.0);
-- ceiling names `[a-z][a-z0-9_-]{0,31}`, totals 0 to 10^12, at most 64;
+- ceiling names `[a-z][a-z0-9_-]{0,31}`, totals 0 to 2^53 (9007199254740992), at most 64;
 - the file: UTF-8, at most 1 MiB, regular file, not a symbolic link, not
   writable by group or others, ending with a newline (new after 0.2.0);
   anywhere in it, comments included, none of the characters a text field
@@ -208,7 +208,7 @@ must supply at least one target. Without that term, an allowed or previewed
 debit with no target has a warning that no destination was checked. The
 request name follows the destination rules.
 
-1. Request checks, before any file is touched: `n` from 1 to 10^12, note one
+1. Request checks, before any file is touched: `n` from 1 to 2^53 (9007199254740992), note one
    line of at most 500 characters with no control character (newline, tab,
    escape, C1 controls), no Unicode line or paragraph separator (U+2028,
    U+2029) and no Unicode format character: general category Cf of Unicode
@@ -955,7 +955,7 @@ is still reported in that candidate's row.
 | the pass, or a trusted signers file (`--allowed-signers`), is writable by group or others; the ledger has any group or other bit; a directory above the file that a trusted signers link resolves to is writable by group or others without the sticky bit | `insecure-permissions` |
 | the pass, or a trusted signers file (or a directory above the file that its link resolves to), belongs to a user other than the effective user or root | `untrusted-owner` |
 | the pass does not validate (every problem listed), changed while it was read, or does not end with a newline | `invalid-pass` |
-| the ledger is empty, has a cut last line, an unreadable line, a sequence gap, a broken hash chain, an invalid field, or sums beyond 10^12 | `ledger-corrupt` |
+| the ledger is empty, has a cut last line, an unreadable line, a sequence gap, a broken hash chain, an invalid field, or sums beyond 2^53 | `ledger-corrupt` |
 | the ledger's pass id differs from the pass's | `ledger-foreign` |
 | `spend`, `adopt`, `ledger references`: the command runs under the test clock and the ledger holds a line written at the real time, or it runs on the real clock and the ledger holds a line written under the test clock ([Test-clock lines](#test-clock-lines)) | `ledger-clock-mix` |
 | the ledger is missing but its witness recorded lines | `ledger-missing` |
@@ -1838,7 +1838,10 @@ in the same directory.
   would be allowed, else null), `refused_target`
   (zero-based, or null), `receipt`
   (`{caller_ref, targets}` retained by a committed debit that has a
-  caller reference or targets, else null; `caller_ref` is null without
+  caller reference or targets, else null; this one shape describes a
+  recorded debit in `spend` (each batch unit too), `ledger show` and
+  `ledger receipt`, and the top-level `targets` of `spend` and `permits`
+  are the checked targets, while `receipt.targets` is what the ledger kept; `caller_ref` is null without
   `--caller-ref`, `targets` is empty without `--to`, and each entry is `{target, name,
   label}` with `name` null for an unnamed endpoint), `refusal`,
   `reference_evidence` (`{caller_ref, match_count, sequences, truncated}`
@@ -1871,7 +1874,9 @@ in the same directory.
   ledger), `entries`
   (list of `{seq, time, counter, n, digest, note, test_clock}` for a scalar
   spend, or `{seq, time, event, version, charges, digest, note, receipt,
-  test_clock}` with `event` `debit` for a versioned debit; `digest` is the
+  test_clock}` with `event` `debit` for a versioned debit (`receipt` is
+  `{caller_ref, targets}` as in `spend`, with `caller_ref` null and
+  `targets` empty for what the line did not keep, or null without one); `digest` is the
   pass digest the spend was decided against, `note` null when none,
   `test_clock` true for a line written under the test clock),
   `adoptions` (list of `{seq, time, reason, digest, carried, previous,
@@ -1925,6 +1930,8 @@ in the same directory.
   record, or null.
 - **ledger receipt**, **audit receipts**, **audit charges**, **audit manifest**,
   **ledger backups**: see [EVIDENCE.md](EVIDENCE.md). **ledger receipt** has
+  `matches`, each `{seq, time, digest, charges, receipt, test_clock}` with
+  `receipt` as in `spend` (`{caller_ref, targets}`, every key present), and
   `reconciled_at` (the first 64 sequences of the reference reconciliations
   that list the reference, empty when none does). **audit manifest** has
   `pass_id`, `witness`, `adoption_count`, `uncovered` (how many recorded

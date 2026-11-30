@@ -666,7 +666,10 @@ fn batch_charge_totals<'a>(request: &DebitBatchRequest<'a>) -> Result<Vec<(&'a s
         match totals.iter_mut().find(|(c, _)| *c == charge.counter) {
             Some((_, amount)) => {
                 *amount = amount.checked_add(charge.amount).ok_or_else(|| {
-                    Error::Usage("the batch total is too large; nothing was recorded".to_owned())
+                    Error::Usage(format!(
+                        "the batch total for a counter would pass {}; nothing was recorded. Submit a smaller batch",
+                        u64::MAX
+                    ))
                 })?;
             }
             None => totals.push((charge.counter, charge.amount)),
@@ -765,7 +768,7 @@ fn decide_batch(
                         "unit {} of the atomic batch charges {} from `{counter}`, which would exceed the ceiling {total}: {before} actually spent before the batch, {earlier} charged by the units before it, {} left; this batch is all-or-none, so this refusal commits 0 of {batch_units} units; stop, submit a smaller atomic batch, or ask the owner to raise the ceiling in writing",
                         index + 1,
                         charge.amount,
-                        total.saturating_sub(before + earlier)
+                        total.saturating_sub(before.saturating_add(earlier))
                     ),
                 };
             }
@@ -787,7 +790,10 @@ fn decide_batch(
                 .spent(charge.counter)
                 .checked_add(charge.amount)
                 .ok_or_else(|| {
-                    Error::Usage("the batch total is too large; nothing was recorded".to_owned())
+                    Error::Usage(format!(
+                        "the batch total for a counter would pass {}; nothing was recorded. Submit a smaller batch",
+                        u64::MAX
+                    ))
                 })?;
             projected.spent.insert(charge.counter.to_owned(), next);
         }
@@ -1107,7 +1113,10 @@ fn spend_using(
     let mut totals = locked.parsed.tally.spent.clone();
     for charge in &mut result.charges {
         charge.spent = charge.spent.checked_add(charge.amount).ok_or_else(|| {
-            Error::Usage("a charge exceeds the maximum total; nothing was recorded".to_owned())
+            Error::Usage(format!(
+                "the total for counter `{}` would pass {MAX_CEILING}; nothing was recorded. Charge a smaller amount",
+                charge.counter
+            ))
         })?;
         charge.remaining = charge.total.map(|total| total - charge.spent);
         totals.insert(charge.counter.clone(), charge.spent);
@@ -1286,9 +1295,17 @@ fn preview(
     );
     if outcome.refusal.is_none() {
         for charge in &outcome.charges {
-            view.tally
+            let next = charge
                 .spent
-                .insert(charge.counter.clone(), charge.spent + charge.amount);
+                .checked_add(charge.amount)
+                .filter(|total| *total <= MAX_CEILING)
+                .ok_or_else(|| {
+                    Error::Usage(format!(
+                        "the total for counter `{}` would pass {MAX_CEILING}; nothing was recorded. Charge a smaller amount",
+                        charge.counter
+                    ))
+                })?;
+            view.tally.spent.insert(charge.counter.clone(), next);
         }
         view.check_next_witness(state, &loaded.pass.id)?;
     }

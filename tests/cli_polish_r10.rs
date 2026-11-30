@@ -8,7 +8,7 @@ use serde_json::Value;
 const METERED: &str = include_str!("../docs/required-counters.toml");
 const NOW: &str = "2026-11-20T09:00:00Z";
 const WEB: &str = "192.0.2.10:443/tcp@app.example.org";
-const BOUND: &str = "from 1 to 1000000000000";
+const BOUND: &str = "from 1 to 9007199254740992";
 
 struct Fixture {
     dir: tempfile::TempDir,

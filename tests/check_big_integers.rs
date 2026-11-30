@@ -142,7 +142,7 @@ fn an_overflowing_ceiling_with_other_mistakes_reports_all_of_them() {
     assert_eq!(
         message,
         &format!(
-            "{TOO_BIG} is not a whole number from 0 to 1000000000000; write a ceiling in that range"
+            "{TOO_BIG} is not a whole number from 0 to 9007199254740992; write a ceiling in that range"
         )
     );
     assert!(

@@ -258,7 +258,7 @@ fn reconcile_and_reference_reconciliation_text_quote_references_once() {
         }]})
         .to_string(),
     );
-    let (code, out) = case.text(&["audit", "manifest", "--pass", &pass, &manifest]);
+    let (code, out) = case.text(&["--verbose", "audit", "manifest", "--pass", &pass, &manifest]);
     assert_eq!(code, 0, "{out}");
     let (value, rest) = quoted_after(&out, "  match        ");
     assert_eq!(value, CRAFTED);
@@ -615,7 +615,7 @@ fn a_ledger_written_earlier_with_format_characters_still_reads_and_shows_them() 
     let (_, out, err) = case.run_in(
         "third",
         "text",
-        &["audit", "manifest", "--pass", &pass, &manifest],
+        &["--verbose", "audit", "manifest", "--pass", &pass, &manifest],
     );
     assert!(
         out.contains(r#"  match        "ref\u{200b}1\u{e0065} " (ledger sequence 1)"#),

@@ -132,7 +132,7 @@ fn exact_reference_across_revisions_ambiguous_lost_and_fresh_are_distinct() {
     assert_eq!(row["digest"], spent["digest"]);
     assert_eq!(row["charges"][1]["counter"], "bytes");
     assert_eq!(row["charges"][1]["n"], 4);
-    assert_eq!(row["targets"][0]["name"], "app.example.com");
+    assert_eq!(row["receipt"]["targets"][0]["name"], "app.example.com");
     assert_eq!(row["time"], SUBSECOND);
     assert!(!found.to_string().contains("private-legacy-note"));
     assert_eq!((bytes(&ledger), bytes(&witness(&case))), stable);

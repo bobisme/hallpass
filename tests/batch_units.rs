@@ -191,7 +191,7 @@ fn units_may_have_no_target_one_target_or_several() {
     assert_eq!(recorded, [0, 1, 2, 1]);
     let loaded = load(&env.pass).expect("pass");
     let found = evidence::lookup_receipt(&loaded, &env.state, "job/3").expect("lookup");
-    assert_eq!(found.matches[0].targets.len(), 2);
+    assert_eq!(found.matches[0].receipt.targets.len(), 2);
 }
 
 #[test]

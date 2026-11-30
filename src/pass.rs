@@ -33,7 +33,7 @@ pub const IPV4_FLOOR: u8 = 8;
 /// No IPv6 network broader than a /32 is accepted, even when approved.
 pub const IPV6_FLOOR: u8 = 32;
 /// The largest ceiling total (10^12), so totals and sums stay exact.
-pub const MAX_CEILING: u64 = 1_000_000_000_000;
+pub const MAX_CEILING: u64 = 9_007_199_254_740_992;
 /// The most counters one pass may define.
 pub const MAX_COUNTERS: usize = 64;
 /// The most destinations one pass may list.
@@ -1438,7 +1438,7 @@ requests = 500
             "calls = 1.5",
             "calls = \"6\"",
             "Calls = 6",
-            "calls = 1000000000001",
+            "calls = 9007199254740993",
         ] {
             let text = GOOD.replace("calls = 6", bad);
             assert_eq!(problems(&text).len(), 1, "{bad}");

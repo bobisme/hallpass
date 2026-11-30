@@ -66,7 +66,10 @@ audit can only report that debit as a `targets-unrecorded` gap
 ([Replay historical endpoint decisions](EVIDENCE.md#replay-historical-endpoint-decisions)).
 The kept targets are readable by anyone who can read the ledger and its
 copies. The reply's `receipt` holds the targets of every spend that had
-`--to`.
+`--to`. `receipt` is the one shape for a recorded debit, in `spend`,
+`ledger show` and `ledger receipt` alike: `{caller_ref, targets: [{target,
+name, label}]}` or null. `targets` on `spend` and `permits` are the checked
+targets; `receipt.targets` is what the ledger kept.
 
 | Exit | `result` | Meaning | What the caller does |
 |---|---|---|---|

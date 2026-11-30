@@ -292,12 +292,12 @@ fn oversized_integers_get_the_field_rule() {
         (
             "requests = 200",
             "requests = 9223372036854775808",
-            "ceilings.requests: 9223372036854775808 is not a whole number from 0 to 1000000000000",
+            "ceilings.requests: 9223372036854775808 is not a whole number from 0 to 9007199254740992",
         ),
         (
             "requests = 200",
             "requests = 18446744073709551615",
-            "ceilings.requests: 18446744073709551615 is not a whole number from 0 to 1000000000000",
+            "ceilings.requests: 18446744073709551615 is not a whole number from 0 to 9007199254740992",
         ),
         (
             "ports = 443",

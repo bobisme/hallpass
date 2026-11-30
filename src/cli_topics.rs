@@ -125,6 +125,9 @@ See also: windows, signatures.",
 calls = 6. Each tool defines its own units. The ledger beside the pass
 counts every spend, across processes; a spend that would pass a ceiling
 is refused (ceiling-reached) and records nothing.
+A ceiling, an amount and every total are whole numbers up to 2^53
+(9007199254740992), the largest that every JSON parser keeps exact; a sum
+beyond it is refused.
 
   hallpass spend --pass PASS calls --to TARGET            (1 calls)
   hallpass spend --pass PASS --charge requests=1 --charge bytes=24 --to TARGET
@@ -398,22 +401,23 @@ verification gap, 1 a usage, file or accounting error.
   hallpass --json spend --pass PASS calls --to TARGET --digest \"$digest\" \\
     --caller-ref run-42 --require-new-ref
 
-  1. For a debit, require exit 0, result allowed, a positive seq and
-     test_clock false. Read each cost in charges[] and each target in
-     targets[], even when there is one. permits has targets[] too.
+  1. For a debit, require exit 0, result allowed, a positive seq, test_clock
+     false. Read each cost in charges[] and each target in
+     targets[], even when there is one.
   2. Refused: read refusal.code; nothing was recorded. Do not send.
-  3. Error with error.recording recorded or uncertain, or no reply at all:
-     do not retry; reconcile with ledger receipt and your run record.
-  4. Show warnings to the operator. Run doctor when anything is wrong.
-  5. spend --batch - reads one unit per line and answers once: send unit i
-     only when the exit is 0 and units[i].seq is set. On exit 1, look up
-     each caller_ref with ledger receipt before retrying.
-Every index in a reply (refused_target, and refused_unit in a batch) is
-zero-based: targets[refused_target] is the target that was refused. Text
-replies count from 1. A reply that read the pass found by itself has
-pass_discovered true.
-Give literal addresses, put options before -- and the pass path, never
-build the command line through a shell, and keep XDG_STATE_HOME stable.
+  3. Error with error.recording recorded or uncertain, or no reply:
+     do not retry; reconcile with ledger receipt and your run log.
+  4. Show warnings to the operator; run doctor on trouble.
+  5. spend --batch - answers once: send unit i only when the exit is 0 and
+     units[i].seq is set. On exit 1, look up each caller_ref with ledger
+     receipt before retrying.
+A recorded debit is one object in spend, ledger show and ledger receipt:
+receipt {caller_ref, targets[{target, name, label}]}, or null. targets[] in
+spend and permits are the targets checked; receipt.targets, those kept.
+Indices in a reply (refused_target, refused_unit) are zero-based; text
+replies count from 1. pass_discovered: it found the pass itself.
+Give literal addresses, put options before -- and the pass path, build no
+command line through a shell, keep XDG_STATE_HOME stable.
 See also: references, counters, locks.",
     },
 ];

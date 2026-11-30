@@ -75,13 +75,48 @@ pub(super) fn record_clock_gaps(
     }
 }
 
+/// A debit's receipt in a report: every key is present, so the shape does
+/// not depend on which flags the spend used.
+#[derive(Debug, Serialize)]
+pub struct ReceiptView {
+    pub caller_ref: Option<String>,
+    pub targets: Vec<TargetView>,
+}
+
+/// One recorded target in a [`ReceiptView`]: `name` is null, not absent.
+#[derive(Debug, Serialize)]
+pub struct TargetView {
+    pub target: String,
+    pub name: Option<String>,
+    pub label: String,
+}
+
+impl From<&DebitReceipt> for ReceiptView {
+    fn from(receipt: &DebitReceipt) -> Self {
+        Self {
+            caller_ref: receipt.caller_ref.clone(),
+            targets: receipt
+                .targets
+                .iter()
+                .map(|t| TargetView {
+                    target: t.target.clone(),
+                    name: t.name.clone(),
+                    label: t.label.clone(),
+                })
+                .collect(),
+        }
+    }
+}
+
 #[derive(Debug, Serialize)]
 pub struct FoundReceipt {
     pub seq: u64,
     pub time: String,
     pub digest: String,
     pub charges: Vec<DebitCharge>,
-    pub targets: Vec<RecordedTarget>,
+    /// The recorded receipt, as in `spend` and `ledger`: `caller_ref` and
+    /// `targets`, every key present.
+    pub receipt: ReceiptView,
     /// True when the debit was written under a test clock: its time is not
     /// the real time.
     pub test_clock: bool,
@@ -167,7 +202,7 @@ pub fn lookup_receipt(
                     time: rfc3339(d.time),
                     digest: d.digest.to_string(),
                     charges: d.charges.clone(),
-                    targets: r.targets.clone(),
+                    receipt: ReceiptView::from(r),
                     test_clock: d.test_clock,
                 });
             }

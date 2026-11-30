@@ -587,7 +587,16 @@ pub fn spend_with_clock_in(
     commit_prepared(state, &locked, prepared.witness.as_ref())?;
     let here = prepared.here;
     let loaded = &locked.loaded;
-    let spent = outcome.spent;
+    let spent_after = outcome
+        .spent
+        .checked_add(request.amount)
+        .filter(|total| *total <= MAX_CEILING)
+        .ok_or_else(|| {
+            Error::Usage(format!(
+                "the total for counter `{}` would pass {MAX_CEILING}; nothing was recorded. Charge a smaller amount",
+                request.counter
+            ))
+        })?;
     let entry = Entry {
         seq: locked.parsed.seq + 1,
         time: rfc3339(now),
@@ -620,7 +629,7 @@ pub fn spend_with_clock_in(
             seq: entry.seq,
             detail: e.to_string(),
         })?;
-    outcome.spent = spent + request.amount;
+    outcome.spent = spent_after;
     outcome.seq = Some(entry.seq);
     Ok(outcome)
 }

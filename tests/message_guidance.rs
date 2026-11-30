@@ -98,16 +98,16 @@ fn a_zero_charge_names_the_charge_and_the_least_amount() {
     let message = Case::new().charge("bytes=0");
     assert!(message.contains(r#""bytes=0""#), "{message}");
     assert!(message.contains("zero"), "{message}");
-    assert!(message.contains("from 1 to 1000000000000"), "{message}");
+    assert!(message.contains("from 1 to 9007199254740992"), "{message}");
     assert!(message.contains("nothing was recorded"), "{message}");
 }
 
 #[test]
 fn a_charge_over_the_limit_names_the_charge_and_the_limit() {
-    let message = Case::new().charge("bytes=1000000000001");
-    assert!(message.contains(r#""bytes=1000000000001""#), "{message}");
+    let message = Case::new().charge("bytes=9007199254740993");
+    assert!(message.contains(r#""bytes=9007199254740993""#), "{message}");
     assert!(message.contains("over the limit"), "{message}");
-    assert!(message.contains("1000000000000"), "{message}");
+    assert!(message.contains("9007199254740992"), "{message}");
     assert!(message.contains("nothing was recorded"), "{message}");
 }
 
@@ -119,7 +119,7 @@ fn a_charge_beyond_the_largest_whole_number_states_the_limit() {
         "{message}"
     );
     assert!(message.contains("over the limit"), "{message}");
-    assert!(message.contains("from 1 to 1000000000000"), "{message}");
+    assert!(message.contains("from 1 to 9007199254740992"), "{message}");
 }
 
 #[test]

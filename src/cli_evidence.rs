@@ -79,6 +79,7 @@ fn receipt_row_text(row: &evidence::FoundReceipt) -> String {
         .collect::<Vec<_>>()
         .join(", ");
     let targets = row
+        .receipt
         .targets
         .iter()
         .map(recorded_target_text)
@@ -100,7 +101,7 @@ fn receipt_row_text(row: &evidence::FoundReceipt) -> String {
 
 /// A retained target as `ADDR:PORT/PROTO`, with the request name and the
 /// pass label that matched, each quoted when present.
-fn recorded_target_text(target: &crate::RecordedTarget) -> String {
+fn recorded_target_text(target: &evidence::TargetView) -> String {
     let mut text = safe(&target.target).into_owned();
     if let Some(name) = &target.name {
         let _ = write!(text, " as {}", quoted(name));
@@ -784,7 +785,40 @@ pub fn reconcile(file: &Path, manifest: &Path, complete: bool) -> Output {
         "Reconciliation {}. Witness {}.",
         report.result, report.witness
     );
+    let mut counts: std::collections::BTreeMap<&str, u64> = std::collections::BTreeMap::new();
     for row in &report.rows {
+        *counts.entry(row.result).or_insert(0) += 1;
+    }
+    let verbose = super::readable::verbose();
+    let counted = counts
+        .iter()
+        .map(|(result, n)| format!("{n} {result}"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let _ = writeln!(
+        text,
+        "Rows: {}{}.",
+        report.rows.len(),
+        if counted.is_empty() {
+            String::new()
+        } else {
+            format!(" ({counted})")
+        }
+    );
+    // A matching row is listed only with --verbose; the summary says so.
+    let matched = counts.get("match").copied().unwrap_or(0);
+    if matched > 0 && !verbose {
+        let _ = writeln!(
+            text,
+            "  {matched} matching {}; add --verbose to list each one.",
+            if matched == 1 { "row" } else { "rows" }
+        );
+    }
+    for row in report
+        .rows
+        .iter()
+        .filter(|r| verbose || r.result != "match")
+    {
         let _ = writeln!(
             text,
             "  {:<12} {}{}",

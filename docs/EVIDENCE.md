@@ -43,7 +43,7 @@ If the result is `found`, compare the receipt's digest, charge names and amounts
 | `ambiguous` | 2 | Multiple debits shared the reference. Preserve all candidate sequences for reconciliation. |
 | `error` | 1 | The reference, pass, ledger or witness could not be checked. |
 
-A reference is case-sensitive. A spend recorded without `--caller-ref` supplies no match. The command counts all matches and returns the first 64 in sequence order, setting `truncated` when more exist. Review `witness`, `warnings` and `adoption_count`. Adoption can carry spent totals after the original receipts were lost. `reconciled_at` lists the first 64 sequences of the reference reconciliations that name the reference: the operator recorded that its debit may be in lines an adoption lost, so `absent` does not show that it was never debited, and a warning says so. A fresh pass returns `absent` with a `fresh` witness. A missing ledger with witnessed spending returns an error. Each match has `test_clock`, true for a debit written under the test clock; such a match is a rehearsal, text marks it `TEST CLOCK`, and a warning says so. A matching receipt alone cannot authorize another send, retry a debit or refund budget.
+A reference is case-sensitive. A spend recorded without `--caller-ref` supplies no match. The command counts all matches and returns the first 64 in sequence order, setting `truncated` when more exist. Review `witness`, `warnings` and `adoption_count`. Adoption can carry spent totals after the original receipts were lost. `reconciled_at` lists the first 64 sequences of the reference reconciliations that name the reference: the operator recorded that its debit may be in lines an adoption lost, so `absent` does not show that it was never debited, and a warning says so. A fresh pass returns `absent` with a `fresh` witness. A missing ledger with witnessed spending returns an error. Each match has `receipt` (`{caller_ref, targets: [{target, name, label}]}`, the same object `spend` and `ledger show` give), `test_clock`, true for a debit written under the test clock; such a match is a rehearsal, text marks it `TEST CLOCK`, and a warning says so. A matching receipt alone cannot authorize another send, retry a debit or refund budget.
 
 The Rust `spend_charges_batch*` API gives every member of a committed atomic
 batch its own logical sequence and ordinary receipt, even though all members
@@ -794,6 +794,10 @@ that no manifest unit names, including debits with no caller reference),
 that names 2 of 33 entries still matches and exits 0, with `uncovered: 31`.
 Add `--complete` to exit 2 when any entry is uncovered: the JSON `result` is
 `discrepancy` and `refusal.code` is `manifest-incomplete`.
+
+The text report gives the row counts by result and lists every row that does
+not match; it lists each matching row only with `--verbose`, as `audit
+receipts` does for corroborated endpoints. JSON always has every row.
 
 Rows preserve manifest order. References must be distinct, charges positive and
 unique by counter, and optional targets canonical and ordered. Omit `targets`

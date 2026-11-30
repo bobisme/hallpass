@@ -373,7 +373,7 @@ Named counters with the total the owner approved, for example `calls = 6`,
 
 - Names: 1-32 characters, lower-case letters, digits, `_` and `-`, starting
   with a letter.
-- Values: whole numbers from 0 to 1,000,000,000,000. `0` means "none
+- Values: whole numbers from 0 to 9,007,199,254,740,992 (2^53, the largest whole number every JSON parser keeps exact). `0` means "none
   approved yet". Negative numbers, fractions and quoted numbers are refused.
 - At most 64 counters.
 
@@ -608,7 +608,7 @@ edit it. It is JSON Lines:
 | pass file size | 1 MiB |
 | destinations | 1024 |
 | counters | 64 |
-| ceiling total | 10^12 |
+| ceiling total | 2^53 (9007199254740992) |
 | note on a spend | 500 characters, one line: no control characters, line separators, Unicode format characters (such as bidirectional controls and zero-width characters), other invisible characters or spaces other than the ASCII space |
 
 ### Versioned debit records

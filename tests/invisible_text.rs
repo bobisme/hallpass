@@ -534,7 +534,7 @@ fn found_again(case: &Case, pass: &str, ledger: &Value) {
     let (_, out, err) = case.run_in(
         "third",
         "text",
-        &["audit", "manifest", "--pass", pass, &manifest],
+        &["--verbose", "audit", "manifest", "--pass", pass, &manifest],
     );
     for (seq, (class, c, _)) in (1..).zip(SAMPLES) {
         let line = format!(

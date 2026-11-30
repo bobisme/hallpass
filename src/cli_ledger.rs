@@ -386,7 +386,7 @@ pub(super) fn spend_events_json(
                     "charges": e.charges,
                     "digest": e.digest.to_string(),
                     "note": e.note,
-                    "receipt": e.receipt,
+                    "receipt": e.receipt.as_ref().map(super::cli_debit::ReceiptReply::from),
                     "test_clock": e.test_clock,
                 }),
             )
