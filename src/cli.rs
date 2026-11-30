@@ -1071,11 +1071,15 @@ fn error_output_with(
         let resort = witnessed_resort(file, error);
         cli_short::error(error, read_only, next.as_deref(), &summary.detail, resort)
     });
-    if let Some(short) = &short {
+    // A pass's problems are listed below, one each: the count is in the
+    // headline, and the step in Next, so the message that repeats both is
+    // not printed again.
+    let problems_follow = matches!(error, Error::Invalid { .. }) && !problems.is_empty();
+    if let Some(short) = short.as_ref().filter(|_| !problems_follow) {
         for line in &short.bullets {
             text.push_str(&readable::prose(&safe_message(line), "  - ", "    "));
         }
-    } else {
+    } else if short.is_none() && !problems_follow {
         for line in &summary.detail {
             text.push_str(&readable::prose(&safe_message(line), "  ", "    "));
         }

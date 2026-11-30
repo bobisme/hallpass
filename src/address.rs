@@ -585,6 +585,31 @@ pub fn parse_address(text: &str) -> Result<IpAddr, AddressError> {
     Ok(ip)
 }
 
+/// What kind of address `ip` is when no pass can ever list it (`check`
+/// refuses it in a pass): a clause that follows "is", such as "a link-local
+/// address". `None` for an address a pass may list. This is the test
+/// [`parse_address`] applies, so a question and a pass agree.
+pub fn never_listed(ip: IpAddr) -> Option<String> {
+    let kind = match check_special(&Network::host(ip), &ip.to_string()).err()? {
+        AddressError::Unspecified(_) => "the unspecified (any) address".to_owned(),
+        AddressError::Multicast(_) => "a multicast address".to_owned(),
+        AddressError::Broadcast(_) => "the broadcast address".to_owned(),
+        AddressError::Reserved(_) => "in the reserved block 240.0.0.0/4".to_owned(),
+        AddressError::LinkLocal(_) => {
+            "a link-local address (169.254.0.0/16, fe80::/10), which includes cloud metadata endpoints"
+                .to_owned()
+        }
+        AddressError::EmbedsIpv4 { ipv4, .. } => {
+            format!("an IPv6 form that carries the IPv4 address {ipv4}")
+        }
+        AddressError::Transition {
+            mechanism, ipv4, ..
+        } => format!("{} that carries the IPv4 address {ipv4}", mechanism.name()),
+        _ => return None,
+    };
+    Some(kind)
+}
+
 /// Parse a CIDR network such as `192.0.2.0/24` or `2001:db8::/48`.
 ///
 /// # Errors
@@ -676,14 +701,85 @@ impl FromStr for Protocol {
 
 /// One concrete thing a tool is about to touch: an address, a port and a
 /// protocol.
+///
+/// The port is never 0: build one with [`Target::new`], [`Target::tcp`] or
+/// [`Target::udp`], or parse `ADDRESS:PORT/PROTOCOL` (`str::parse`).
+///
+/// ```
+/// use hallpass::Target;
+///
+/// let target = Target::udp("192.0.2.10".parse::<std::net::IpAddr>()?, 5060)?;
+/// assert_eq!(target.to_string(), "192.0.2.10:5060/udp");
+/// assert_eq!(target, "192.0.2.10:5060/udp".parse()?);
+/// assert!(Target::tcp("192.0.2.10".parse::<std::net::IpAddr>()?, 0).is_err());
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Target {
+    ip: IpAddr,
+    port: u16,
+    protocol: Protocol,
+}
+
+impl Target {
+    /// A target at `ip`, `port` and `protocol`.
+    ///
+    /// # Errors
+    ///
+    /// Port 0, which names no service: write a port from 1 to 65535.
+    pub fn new(ip: impl Into<IpAddr>, port: u16, protocol: Protocol) -> Result<Self, String> {
+        if port == 0 {
+            return Err("port 0 names no service; write a port from 1 to 65535".to_owned());
+        }
+        Ok(Self {
+            ip: ip.into(),
+            port,
+            protocol,
+        })
+    }
+
+    /// A TCP target at `ip` and `port`.
+    ///
+    /// # Errors
+    ///
+    /// As [`Target::new`].
+    pub fn tcp(ip: impl Into<IpAddr>, port: u16) -> Result<Self, String> {
+        Self::new(ip, port, Protocol::Tcp)
+    }
+
+    /// A UDP target at `ip` and `port`.
+    ///
+    /// # Errors
+    ///
+    /// As [`Target::new`].
+    pub fn udp(ip: impl Into<IpAddr>, port: u16) -> Result<Self, String> {
+        Self::new(ip, port, Protocol::Udp)
+    }
+
+    /// A target from parts the caller has already kept off port 0 (the
+    /// ports of a pass's destinations are never 0).
+    pub(crate) const fn unchecked(ip: IpAddr, port: u16, protocol: Protocol) -> Self {
+        debug_assert!(port != 0);
+        Self { ip, port, protocol }
+    }
+
     /// The literal destination address.
-    pub ip: IpAddr,
-    /// The destination port (never 0).
-    pub port: u16,
+    #[must_use]
+    pub const fn ip(&self) -> IpAddr {
+        self.ip
+    }
+
+    /// The destination port, from 1 to 65535.
+    #[must_use]
+    pub const fn port(&self) -> u16 {
+        self.port
+    }
+
     /// The transport protocol.
-    pub protocol: Protocol,
+    #[must_use]
+    pub const fn protocol(&self) -> Protocol {
+        self.protocol
+    }
 }
 
 impl fmt::Display for Target {

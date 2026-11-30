@@ -634,13 +634,35 @@ pub fn open_input(path: &Path) -> Result<File, Error> {
     open_no_follow(path, OpenOptions::new().read(true))
 }
 
+/// Whether a spend could create files in `path`, judged without creating
+/// any: it fails with the error a real write would meet, so [`Error::io`]
+/// words it as it does for a spend.
+///
+/// A read-only mount is checked first, as a write meets it first (`EROFS`
+/// before the mode); then the mode (`EACCES`); then room, from the file
+/// system's counts: no free blocks or no free inodes (`ENOSPC`). A quota
+/// (`EDQUOT`) shows only when a write meets it, so it shows here only on a
+/// file system that folds it into its free counts.
+///
+/// # Errors
+///
+/// [`Error::Io`] for the first cause found.
 pub fn writable_directory(path: &Path) -> Result<(), Error> {
-    use rustix::fs::{Access, AtFlags, CWD, accessat};
+    use rustix::fs::{Access, AtFlags, CWD, StatVfsMountFlags, accessat, statvfs};
+    use rustix::io::Errno;
     if !path.is_dir() {
         return Err(Error::io(
             path,
             &std::io::Error::other("expected a directory"),
         ));
+    }
+    let refused = |errno: Errno| Error::io(path, &std::io::Error::from(errno));
+    let counts = statvfs(path).ok();
+    if counts
+        .as_ref()
+        .is_some_and(|s| s.f_flag.contains(StatVfsMountFlags::RDONLY))
+    {
+        return Err(refused(Errno::ROFS));
     }
     accessat(
         CWD,
@@ -648,7 +670,22 @@ pub fn writable_directory(path: &Path) -> Result<(), Error> {
         Access::WRITE_OK | Access::EXEC_OK,
         AtFlags::EACCESS,
     )
-    .map_err(|e| Error::io(path, &std::io::Error::from(e)))
+    .map_err(refused)?;
+    if let Some(s) = counts {
+        // Root may use the reserved blocks.
+        let free_blocks = if rustix::process::geteuid().is_root() {
+            s.f_bfree
+        } else {
+            s.f_bavail
+        };
+        // A file system that reports no counts (zero in total) is not full.
+        let no_blocks = s.f_blocks > 0 && free_blocks == 0;
+        let no_inodes = s.f_files > 0 && s.f_favail == 0;
+        if no_blocks || no_inodes {
+            return Err(refused(Errno::NOSPC));
+        }
+    }
+    Ok(())
 }
 
 /// A warning about a shared pass directory.

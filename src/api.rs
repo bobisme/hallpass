@@ -264,8 +264,7 @@ impl Hallpass {
     ///
     /// As [`Hallpass::spend`]. After an append error the last line may be
     /// whole or cut short, never a valid part of the batch: send nothing
-    /// and look up each reference ([`crate::evidence::lookup_receipt`])
-    /// before retrying.
+    /// and look up each reference ([`Hallpass::receipt`]) before retrying.
     pub fn spend_batch(&self, units: &[SpendRequest]) -> Result<SpendBatchOutcome, Error> {
         let charges: Vec<Vec<UnitCharge<'_>>> =
             units.iter().map(SpendRequest::unit_charges).collect();
@@ -280,6 +279,23 @@ impl Hallpass {
         crate::ledger::spend_charges_batch_with_clock_in(&self.pass, &batch, &self.state(), || {
             self.now()
         })
+    }
+
+    /// Where this pass's verified history shows `caller_ref`: the ledger
+    /// lines whose receipt carries it, and the reference reconciliations
+    /// that list it. The way to find out, after an error from a spend that
+    /// may have reached the ledger, whether it was recorded. The same as
+    /// [`crate::evidence::lookup_receipt`] for this pass and state
+    /// directory. Read-only.
+    ///
+    /// # Errors
+    ///
+    /// An unreadable or invalid pass, a reference that is blank, not
+    /// printable or longer than [`crate::MAX_CALLER_REF`] characters, or a
+    /// ledger that does not verify.
+    pub fn receipt(&self, caller_ref: &str) -> Result<crate::evidence::ReceiptLookup, Error> {
+        let loaded = crate::load(&self.pass)?;
+        self.waiting(|| crate::evidence::lookup_receipt(&loaded, &self.state(), caller_ref))
     }
 
     /// The pass, its window now, and what its ledger has recorded: the
@@ -483,6 +499,26 @@ impl SpendRequest {
             note: None,
             dry_run: false,
         }
+    }
+
+    /// A unit that costs all of `charges`, with no target, reference,
+    /// digest, note or duration ("right now"). Several counters of one
+    /// pass are charged together: all or none.
+    ///
+    /// # Errors
+    ///
+    /// No charges at all. Each counter once, and the amounts, are checked
+    /// when the request is used, as for [`SpendRequest::new`].
+    pub fn charges(charges: Vec<Charge>) -> Result<Self, String> {
+        if charges.is_empty() {
+            return Err(
+                "a spend needs at least one charge; give a counter and an amount".to_owned(),
+            );
+        }
+        Ok(Self {
+            charges,
+            ..Self::new(Charge::new("", 0))
+        })
     }
 
     /// Also charge `charge`.

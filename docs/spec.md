@@ -1036,8 +1036,8 @@ preserves both balances. A complete projection returns `simulated` (exit 0).
 Submit each actual unit with `spend` to check the current approval and balances.
 
 A local UTF-8 TOML scenario has `version = 1` and 1–128 ordered `[[step]]`
-tables. Each table supplies a unique pass-style identifier `id`, a quoted RFC
-3339 `at` instant and an ordered list of `charges = [{counter = "bytes", n = 40}]`.
+tables. Each table supplies a unique pass-style identifier `id`, an RFC
+3339 `at` instant (a TOML datetime or a quoted string) and an ordered list of `charges = [{counter = "bytes", n = 40}]`.
 Instants may be equal and must be nondecreasing. Optional `duration` is an
 unsigned 32-bit count of seconds. Optional `to` is one literal endpoint in
 spend's `ADDR:PORT/PROTO[@NAME]` syntax, or an array of up to 64 of them checked

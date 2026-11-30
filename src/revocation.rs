@@ -123,10 +123,12 @@ fn push_latest(list: &mut Vec<String>, digest: &str) -> bool {
 }
 
 impl StateDir {
-    /// `loaded`, after [`StateDir::observe_revision`].
-    pub(crate) fn observed_revision(&self, mut loaded: LoadedPass) -> LoadedPass {
-        self.observe_revision(&mut loaded);
-        loaded
+    /// [`StateDir::observe_revision`] without the writes: set
+    /// `loaded.earlier_revocation` from what the notes already say, and
+    /// note nothing. A spend decides with this and notes the revision only
+    /// once it is going to record, so a refusal leaves the disk as it was.
+    pub(crate) fn peek_revision(&self, loaded: &mut LoadedPass) {
+        loaded.earlier_revocation = self.observe(loaded, false);
     }
 
     /// [`StateDir::observe_revision`], and the words for `status` when the
@@ -142,7 +144,7 @@ impl StateDir {
     /// Note the revision just read, for a command that does not act on the
     /// answer: remember a revocation or the digest. Best effort.
     pub(crate) fn note_revision(&self, loaded: &LoadedPass) {
-        let _ = self.observe(loaded);
+        let _ = self.observe(loaded, true);
     }
 
     /// Note the revision just read: remember a revocation when the pass is
@@ -151,10 +153,12 @@ impl StateDir {
     /// read before the pass was revoked (by digest or by declared fields).
     /// Best effort and never creates the state directory.
     pub(crate) fn observe_revision(&self, loaded: &mut LoadedPass) {
-        loaded.earlier_revocation = self.observe(loaded);
+        loaded.earlier_revocation = self.observe(loaded, true);
     }
 
-    fn observe(&self, loaded: &LoadedPass) -> Option<EarlierRevocation> {
+    /// The notes' reading of `loaded`; with `write` false, no note is
+    /// written.
+    fn observe(&self, loaded: &LoadedPass, write: bool) -> Option<EarlierRevocation> {
         let id = loaded.pass.id.clone();
         let digest = loaded.digest.to_string();
         let declared = declared_digest(&loaded.pass);
@@ -170,9 +174,10 @@ impl StateDir {
             .read_note::<RevokedNote>(&id, "revoked")
             .filter(|n| n.hallpass_revoked == 1 && n.pass_id == id);
         if loaded.pass.approval.revoked {
-            if noted
-                .as_ref()
-                .is_none_or(|n| n.digest != digest || !n.before_declared.contains(&declared))
+            if write
+                && noted
+                    .as_ref()
+                    .is_none_or(|n| n.digest != digest || !n.before_declared.contains(&declared))
             {
                 let (mut before, mut before_declared) = noted.map_or_else(
                     || (Vec::new(), Vec::new()),
@@ -210,7 +215,7 @@ impl StateDir {
         }
         let new_digest = push_latest(&mut seen, &digest);
         let new_declared = push_latest(&mut seen_declared, &declared);
-        if new_digest || new_declared {
+        if write && (new_digest || new_declared) {
             self.write_state_note(
                 &id,
                 "revisions",

@@ -155,7 +155,7 @@ fn guide(name: &str) -> Guide {
                 "# scenario.toml, then: hallpass pass rehearse scenario.toml\nversion = 1\n[[step]]\nid = \"first\"\nat = \"2026-11-20T09:00:00Z\"\nduration = 20\nto = \"192.0.2.10:5060/udp\"\ncharges = [{ counter = \"calls\", n = 1 }]\n[[step]]\nid = \"second\"\nat = \"2026-11-20T09:01:00Z\"\nto = [\"192.0.2.10:5060/udp\", \"192.0.2.10:10000/udp\"]\ncharges = [{ counter = \"calls\", n = 1 }]",
                 "hallpass --format json pass rehearse scenario.toml",
             ],
-            "Write a version 1 TOML scenario: each [[step]] has a unique id, a quoted RFC 3339 at and charges = [{counter = 'calls', n = 1}].\nAdd to for the targets: one ADDR:PORT/PROTO[@NAME] string or an array, checked in order, as in pass test.\nRead starting_spent, steps[].balances and stopped_at; exit 2 marks the first simulated refusal.\nA simulation reserves nothing.",
+            "Write a version 1 TOML scenario: each [[step]] has a unique id, an RFC 3339 at (a TOML datetime, or quoted) and charges = [{counter = 'calls', n = 1}].\nAdd to for the targets: one ADDR:PORT/PROTO[@NAME] string or an array, checked in order, as in pass test.\nRead starting_spent, steps[].balances and stopped_at; exit 2 marks the first simulated refusal.\nA simulation reserves nothing.",
             "for each actual unit: hallpass spend --pass PASS COUNTER --to ADDR:PORT/PROTO",
             &["counters", "rehearsal"],
             "Optional duration is in seconds. name sets the host name for a single to target; with several, write @NAME after each address.\nAn unknown key is refused, and the message lists the allowed keys: id, at, to, name, duration, charges.",

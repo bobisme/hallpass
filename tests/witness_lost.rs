@@ -292,7 +292,7 @@ fn a_lost_witness_and_ledger_do_not_restart_the_count() {
 }
 
 /// A state directory that only checked the pass (`permits`, `status`, a
-/// guarded spend refused for want of a witness) writes `.pass-file` and
+/// guarded spend refused for want of a witness) may write `.pass-file` and
 /// `.lock`, but records no witness and no copy: the ledger is an arrival,
 /// and a plain spend records the witness, as before.
 #[test]
@@ -323,7 +323,6 @@ fn a_state_directory_that_only_checked_the_pass_still_takes_an_arrival() {
             "{v}"
         );
     }
-    assert!(case.state().join(format!("{ID}.pass-file")).is_file());
     assert!(case.state().join(format!("{ID}.lock")).is_file());
     assert!(!case.copy().exists());
     let (rc, v) = case.json(&[

@@ -90,7 +90,7 @@ fn steps(path: &Path) -> Result<Vec<ValidatedStep>, Error> {
         }
         let bad_step = |detail: &str| invalid(format!("step {}: {detail}", step.id));
         let instant = OffsetDateTime::parse(&step.at, &Rfc3339).map_err(|_| {
-            bad_step("at must be a quoted RFC 3339 instant with an explicit UTC offset")
+            bad_step("at must be an RFC 3339 instant with an explicit UTC offset, such as 2026-11-20T09:00:00Z")
         })?;
         check_clock(instant)?;
         if previous.is_some_and(|at| instant < at) {

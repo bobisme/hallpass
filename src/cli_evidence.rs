@@ -740,8 +740,13 @@ fn uncovered_line(report: &evidence::Reconciliation) -> String {
         })
         .collect::<Vec<_>>()
         .join(", ");
+    let (entries, are, sequences) = if report.uncovered == 1 {
+        ("entry", "is", "sequence")
+    } else {
+        ("entries", "are", "sequences")
+    };
     format!(
-        "Uncovered: {} ledger entries are not in the manifest (sequences {shown}{}).",
+        "Uncovered: {} ledger {entries} {are} not in the manifest ({sequences} {shown}{}).",
         report.uncovered,
         if report.uncovered_truncated {
             ", more omitted"
@@ -751,6 +756,7 @@ fn uncovered_line(report: &evidence::Reconciliation) -> String {
     )
 }
 
+#[allow(clippy::too_many_lines)]
 pub fn reconcile(file: &Path, manifest: &Path, complete: bool) -> Output {
     let report = match crate::load(file)
         .and_then(|p| evidence::reconcile(&p, &StateDir::from_env(), manifest))
@@ -758,8 +764,24 @@ pub fn reconcile(file: &Path, manifest: &Path, complete: bool) -> Output {
         Ok(report) => report,
         Err(e) => return error_output("audit manifest", Some(file), &e),
     };
-    let mut text = format!(
-        "Reconciliation {}. Witness {}.\n",
+    let incomplete = complete && report.uncovered > 0;
+    let mut text = String::new();
+    // The refusal leads; the reconciliation it rests on follows.
+    if incomplete {
+        let _ = writeln!(
+            text,
+            "REFUSED: manifest-incomplete: --complete asks for every ledger entry to be in the manifest, and {} ledger {} not; add the missing units to the manifest, or run without --complete if other tools share this pass",
+            report.uncovered,
+            if report.uncovered == 1 {
+                "entry is"
+            } else {
+                "entries are"
+            }
+        );
+    }
+    let _ = writeln!(
+        text,
+        "Reconciliation {}. Witness {}.",
         report.result, report.witness
     );
     for row in &report.rows {
@@ -815,15 +837,6 @@ pub fn reconcile(file: &Path, manifest: &Path, complete: bool) -> Output {
         }
     }
     let _ = writeln!(text, "{}", uncovered_line(&report));
-    let incomplete = complete && report.uncovered > 0;
-    if incomplete {
-        let _ = writeln!(
-            text,
-            "REFUSED: --complete asks for every ledger entry to be in the manifest, and {} {} not; add the missing units to the manifest, or run without --complete if other tools share this pass",
-            report.uncovered,
-            if report.uncovered == 1 { "is" } else { "are" }
-        );
-    }
     for warning in &report.warnings {
         let _ = writeln!(text, "Warning: {}", super::safe_message(warning));
     }
@@ -832,10 +845,14 @@ pub fn reconcile(file: &Path, manifest: &Path, complete: bool) -> Output {
         json["result"] = json!("discrepancy");
         json["refusal"] = json!({
             "code": "manifest-incomplete",
-            "message": format!(
-                "{} ledger entries are not covered by the manifest; add them to the manifest, or run without --complete",
-                report.uncovered
-            ),
+            "message": if report.uncovered == 1 {
+                "1 ledger entry is not covered by the manifest; add it to the manifest, or run without --complete".to_owned()
+            } else {
+                format!(
+                    "{} ledger entries are not covered by the manifest; add them to the manifest, or run without --complete",
+                    report.uncovered
+                )
+            },
         });
     }
     output(

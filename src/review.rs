@@ -742,11 +742,7 @@ pub fn lint(pass: &Pass, now: OffsetDateTime) -> LintReport {
                         report.truncated = true;
                         return report;
                     }
-                    let target = Target {
-                        ip,
-                        port: start,
-                        protocol: named.protocol,
-                    };
+                    let target = Target::unchecked(ip, start, named.protocol);
                     let (effective, inactive_reason) =
                         match pass.permits(&target, now, Duration::ZERO) {
                             Decision::Allowed { .. } => (true, None),

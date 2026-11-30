@@ -2584,6 +2584,7 @@ fn lock_for_writing_notifying(
 /// `adopting` is `Some(flags)` for an adoption (see
 /// [`adopt_guarded_rehearsal`]), `None` for every other writer.
 #[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_lines)]
 fn lock_for_writing_inner(
     pass_path: &Path,
     state: &StateDir,
@@ -2691,11 +2692,15 @@ fn lock_for_writing_inner(
         return Err(stale_token(pass_path));
     }
 
+    // What the notes say of an earlier revocation is read now; the notes are
+    // written by `commit_prepared`, once the call is going to record.
+    let mut loaded = loaded;
+    state.peek_revision(&mut loaded);
     Ok(Locked {
         _witness_lock: witness_lock,
         file,
         path,
-        loaded: state.observed_revision(loaded),
+        loaded,
         witness,
         parsed,
         created,
@@ -2836,6 +2841,49 @@ fn validate_spend_policy(request: &SpendPolicy<'_>) -> Result<(), Error> {
     Ok(())
 }
 
+/// With no ledger beside the pass, the refusal `decide` gives (or `None`),
+/// decided before anything is locked or created: a refusal on a pass that
+/// has never spent leaves no ledger, no witness and no note.
+///
+/// With no ledger the tally is empty, so what refuses here (the window, the
+/// digest, a target, a counter, a ceiling, a reference) refuses under the
+/// locks too; and a ledger that appears meanwhile only adds to the tally.
+/// A call that is not refused here is decided again under the locks, which
+/// sample the clock again: a spend that starts a ledger may sample it twice.
+/// `decide` is given the pass, the empty tally, the instant, whether a
+/// witness exists, and the warnings the locked path would show.
+///
+/// A witness that recorded lines for a ledger that is missing is still the
+/// error it always was, and nothing is read that the locked path would not.
+fn refusal_without_ledger<T>(
+    pass_path: &Path,
+    state: &StateDir,
+    clock: &mut impl FnMut() -> OffsetDateTime,
+    decide: impl FnOnce(&LoadedPass, &Tally, OffsetDateTime, bool, Vec<String>) -> Option<T>,
+) -> Result<Option<T>, Error> {
+    crate::files::refuse_world_writable_directory(pass_path)?;
+    let path = ledger_path(pass_path);
+    if exists(&path)? {
+        return Ok(None);
+    }
+    let mut loaded = load(pass_path)?;
+    let id = loaded.pass.id.clone();
+    let witness = state.read(&id)?;
+    compare(pass_path, &path, None, witness.as_ref(), state, &id)?;
+    state.peek_revision(&mut loaded);
+    let mut warnings: Vec<String> = Vec::new();
+    warnings.extend(crate::files::shared_directory_warning(pass_path));
+    warnings.extend(crate::files::future_mtime_warning(pass_path));
+    warnings.extend(state.peek_pass_file(&loaded));
+    let now = clock();
+    check_clock(now)?;
+    let refused = decide(&loaded, &Tally::default(), now, witness.is_some(), warnings);
+    if refused.is_some() {
+        remember_revocation(state, &loaded);
+    }
+    Ok(refused)
+}
+
 /// Sample the supplied clock after acquiring both writer locks and verifying the ledger.
 ///
 /// # Errors
@@ -2844,9 +2892,20 @@ pub fn spend_with_clock_in(
     pass_path: &Path,
     request: &SpendPolicy<'_>,
     state: &StateDir,
-    clock: impl FnOnce() -> OffsetDateTime,
+    mut clock: impl FnMut() -> OffsetDateTime,
 ) -> Result<ScalarOutcome, Error> {
     validate_request(request)?;
+    if let Some(refused) = refusal_without_ledger(
+        pass_path,
+        state,
+        &mut clock,
+        |loaded, tally, now, _witnessed, warnings| {
+            let outcome = evaluate_spend(loaded, request, tally, now, warnings, None);
+            outcome.refusal.is_some().then_some(outcome)
+        },
+    )? {
+        return Ok(refused);
+    }
     let mut locked = lock_for_writing_notifying(
         pass_path,
         state,
@@ -2857,7 +2916,7 @@ pub fn spend_with_clock_in(
         &mut |_| Ok(()),
     )?;
     let id = locked.loaded.pass.id.clone();
-    let (here, warnings) = prepare_witness(pass_path, &locked, state)?;
+    let prepared = prepare_witness(pass_path, &locked, state)?;
     let now = clock();
     check_clock(now)?;
     let mut outcome = evaluate_spend(
@@ -2865,12 +2924,15 @@ pub fn spend_with_clock_in(
         request,
         &locked.parsed.tally,
         now,
-        warnings,
+        prepared.warnings,
         locked.parsed.latest,
     );
     if outcome.refusal.is_some() {
+        remember_revocation(state, &locked.loaded);
         return Ok(outcome);
     }
+    commit_prepared(state, &locked, prepared.witness.as_ref())?;
+    let here = prepared.here;
     let loaded = &locked.loaded;
     let spent = outcome.spent;
     let entry = Entry {
@@ -3218,18 +3280,24 @@ fn check_preview_write_access(
     Ok(())
 }
 
-/// Compare the locked ledger with its witness before a write, and record
-/// the witness when it is behind, moved or (for a ledger with no entries
-/// yet) missing.
+/// What a spend learned from the witness under the locks: where the ledger
+/// is, the warnings, and the witness to write when it is going to record.
+struct Prepared {
+    here: String,
+    warnings: Vec<String>,
+    witness: Option<Witnessed>,
+}
+
+/// Compare the locked ledger with its witness before a decision. Nothing
+/// is written: a spend that refuses leaves the state directory as it was.
+/// [`commit_prepared`] writes the witness (when it is behind, moved or, for
+/// a ledger with no entries yet, missing) and the notes, once the spend is
+/// going to record.
 ///
 /// # Errors
 /// As [`compare`], and [`Error::LedgerUnwitnessed`] for a ledger with
 /// entries and no witness: nothing is written until it is adopted.
-fn prepare_witness(
-    pass_path: &Path,
-    locked: &Locked,
-    state: &StateDir,
-) -> Result<(String, Vec<String>), Error> {
+fn prepare_witness(pass_path: &Path, locked: &Locked, state: &StateDir) -> Result<Prepared, Error> {
     let id = &locked.loaded.pass.id;
     let here = ledger_identity(&locked.path);
     let (status, moved) = compare(
@@ -3250,27 +3318,51 @@ fn prepare_witness(
     }
     warnings.extend(crate::files::shared_directory_warning(pass_path));
     warnings.extend(crate::files::future_mtime_warning(pass_path));
-    warnings.extend(state.observe_pass_file(&locked.loaded));
+    warnings.extend(state.peek_pass_file(&locked.loaded));
     unwitnessed::check(pass_path, &locked.path, id, &status, locked.parsed.seq)?;
-    if status != WitnessStatus::Matches || moved.is_some() {
-        state.write(
-            id,
-            &Witnessed {
-                ledger: here.clone(),
-                seq: locked.parsed.seq,
-                tail: locked.parsed.tail(),
-                totals: locked.parsed.tally.spent.clone(),
-                updated: locked
-                    .parsed
-                    .last_time
-                    .map(stamp)
-                    .or_else(|| locked.witness.as_ref().map(|w| w.updated.clone()))
-                    .unwrap_or_else(|| stamp(OffsetDateTime::UNIX_EPOCH)),
-                test_clock: locked.parsed.rehearsal_witness(false),
-            },
-        )?;
+    let witness = (status != WitnessStatus::Matches || moved.is_some()).then(|| Witnessed {
+        ledger: here.clone(),
+        seq: locked.parsed.seq,
+        tail: locked.parsed.tail(),
+        totals: locked.parsed.tally.spent.clone(),
+        updated: locked
+            .parsed
+            .last_time
+            .map(stamp)
+            .or_else(|| locked.witness.as_ref().map(|w| w.updated.clone()))
+            .unwrap_or_else(|| stamp(OffsetDateTime::UNIX_EPOCH)),
+        test_clock: locked.parsed.rehearsal_witness(false),
+    });
+    Ok(Prepared {
+        here,
+        warnings,
+        witness,
+    })
+}
+
+/// A refusal writes nothing, with one exception: a pass that says it is
+/// revoked is remembered as revoked, so that putting an older, unrevoked
+/// copy back is refused (`revoked-earlier`). The note is written only in a
+/// state directory that already exists.
+fn remember_revocation(state: &StateDir, loaded: &LoadedPass) {
+    if loaded.pass.approval.revoked {
+        state.note_revision(loaded);
     }
-    Ok((here, warnings))
+}
+
+/// Write what [`prepare_witness`] held back, once the spend is going to
+/// record: the notes of the pass file and its revision, and the witness.
+fn commit_prepared(
+    state: &StateDir,
+    locked: &Locked,
+    witness: Option<&Witnessed>,
+) -> Result<(), Error> {
+    state.note_revision(&locked.loaded);
+    let _ = state.observe_pass_file(&locked.loaded);
+    if let Some(witness) = witness {
+        state.write(&locked.loaded.pass.id, witness)?;
+    }
+    Ok(())
 }
 
 /// The result of an adoption.
@@ -4183,6 +4275,7 @@ fn adopt_flags(
         None,
         &mut |_| Ok(()),
     )?;
+    state.note_revision(&locked.loaded);
     let id = locked.loaded.pass.id.clone();
     let here = ledger_identity(&locked.path);
     let case = locked_adopt_case(pass_path, &locked, state, &id, flags.checkpoint.is_some())?;
@@ -4336,10 +4429,17 @@ mod tests {
     fn live_clock_is_sampled_with_writer_locks_held() {
         let (_dir, path, state) = setup();
         let req = request("calls", 1);
+        // With no ledger the first sample is the pre-lock check of a
+        // refusal; the one under the locks is the second.
+        let mut samples = 0;
         let out = spend_with_clock_in(&path, &req, &state, || {
+            samples += 1;
+            if samples == 1 {
+                return NOW;
+            }
             assert!(
-                state.witness_path("acme-2026-11").expect("path").exists(),
-                "preparatory witness must be synced before sampling"
+                state.witness_path("acme-2026-11").expect("path").exists()
+                    || ledger_path(&path).exists()
             );
             let held = fs::File::open(ledger_path(&path)).expect("created");
             assert!(matches!(
@@ -4349,6 +4449,7 @@ mod tests {
             datetime!(2026-11-20 17:00 UTC)
         })
         .expect("decision");
+        assert_eq!(samples, 2);
         assert_eq!(out.refusal.expect("expired").code, RefusalCode::Expired);
         let mut boundary = req.clone();
         boundary.needed = Duration::hours(8);
@@ -5003,9 +5104,11 @@ mod tests {
         let out = spend_in(&path, &request("calls", 7), NOW, &state).expect("spend");
         assert!(out.refusal.is_some());
         assert_eq!(out.warnings, Vec::<String>::new());
+        // Refused before anything is decided: no ledger was started.
+        assert!(!ledger_path(&path).exists());
         assert_eq!(
             view(&path, &state).expect("read").witness,
-            WitnessStatus::Matches
+            WitnessStatus::Fresh
         );
     }
 

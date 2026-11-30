@@ -327,11 +327,7 @@ fn first_gap(
         let admitting: Vec<&Rule> = admitting.into_iter().map(|i| &original[i]).collect();
         if let Some((ip, port)) = sweep(&admitting, whole, skip, ports, budget)? {
             return Ok(Some(Gap {
-                target: Target {
-                    ip,
-                    port,
-                    protocol: rule.protocol,
-                },
+                target: Target::unchecked(ip, port, rule.protocol),
                 name: name.cloned(),
             }));
         }
@@ -499,7 +495,7 @@ fn classes_of(
     if row.bypasses_names_of.is_some() {
         out.push(Class::Names(row.target.clone(), row.name.is_some()));
     }
-    let edge = match request.ip {
+    let edge = match request.ip() {
         IpAddr::V4(ip) => Some(u32::from(ip)),
         IpAddr::V6(_) => None,
     };
@@ -512,8 +508,8 @@ fn classes_of(
                 .as_ref()
                 .is_some_and(|name| dest.names.contains(name));
         if !named
-            || dest.protocol != request.protocol
-            || !dest.network.contains(request.ip)
+            || dest.protocol != request.protocol()
+            || !dest.network.contains(request.ip())
             || (at_new_edge && !dest.network.is_host())
         {
             continue;
@@ -522,7 +518,7 @@ fn classes_of(
             .ports
             .normalized_ranges()
             .into_iter()
-            .find(|&(lo, hi)| (lo..=hi).contains(&request.port))
+            .find(|&(lo, hi)| (lo..=hi).contains(&request.port()))
         {
             let label = dest.label.clone();
             out.push(at_old_edge.map_or_else(

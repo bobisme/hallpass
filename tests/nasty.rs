@@ -472,7 +472,8 @@ proptest! {
     ) {
         let p = pass();
         let protocol = if udp { Protocol::Udp } else { Protocol::Tcp };
-        let target = Target { ip, port, protocol };
+        prop_assume!(port != 0);
+        let target = Target::new(ip, port, protocol).expect("a port from 1");
         let host: Option<HostName> = name.map(|n| n.parse().expect("name"));
         let now = datetime!(2026-11-20 08:00 UTC) + Duration::seconds(offset_seconds);
         let needed = Duration::seconds(needed_seconds);

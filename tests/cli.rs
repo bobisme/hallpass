@@ -2154,7 +2154,10 @@ fn atomic_charges_race_filter_and_carry_forward() {
     assert_eq!(code, 2);
     let balances = refusal["charges"].as_array().expect("charges");
     assert!(balances.iter().all(|charge| charge["spent"] == 0));
-    let older = fs::read(&ledger).expect("initial ledger");
+    // A refusal on a pass that never spent leaves no ledger at all.
+    assert!(!ledger.exists());
+    assert!(!case.state().exists());
+    let older = b"{\"hallpass_ledger\":1,\"pass_id\":\"example-2026-11\"}\n".to_vec();
 
     let clients = [0, 1].map(|idx| {
         hallpass()

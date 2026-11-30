@@ -383,10 +383,10 @@ fn admits(pass: &Pass, d: &Destination, t: &Target, host: Option<&HostName>) -> 
     let edge = pass
         .destinations
         .iter()
-        .any(|e| e.network.is_network_or_broadcast(t.ip));
-    d.network.contains(t.ip)
-        && d.protocol == t.protocol
-        && d.ports.contains(t.port)
+        .any(|e| e.network.is_network_or_broadcast(t.ip()));
+    d.network.contains(t.ip())
+        && d.protocol == t.protocol()
+        && d.ports.contains(t.port())
         && (d.names.is_empty() || host.is_some_and(|n| d.names.contains(n)))
         && (!edge || d.network.is_host())
 }
@@ -471,7 +471,7 @@ fn assert_every_class_shown(old: &Pass, new: &Pass, report: &Containment, fresh:
     let old_edge = |t: &Target| {
         old.destinations
             .iter()
-            .any(|e| e.network.is_network_or_broadcast(t.ip))
+            .any(|e| e.network.is_network_or_broadcast(t.ip()))
     };
     for (target, host) in fresh {
         for d in new
@@ -479,12 +479,12 @@ fn assert_every_class_shown(old: &Pass, new: &Pass, report: &Containment, fresh:
             .iter()
             .filter(|d| admits(new, d, target, host.as_ref()))
         {
-            let range = range_of(d, target.port);
+            let range = range_of(d, target.port());
             let shown = rows.iter().any(|(t, h)| {
                 admits(new, d, t, h.as_ref())
-                    && range_of(d, t.port) == range
+                    && range_of(d, t.port()) == range
                     && old_edge(t) == old_edge(target)
-                    && (!old_edge(target) || t.ip == target.ip)
+                    && (!old_edge(target) || t.ip() == target.ip())
             });
             assert!(
                 shown,

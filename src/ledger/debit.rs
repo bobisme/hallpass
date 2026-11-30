@@ -384,11 +384,11 @@ pub(super) fn parse_debit_batch(
 use std::path::Path;
 
 use super::{
-    SpendPolicy, append, check_clock, decide_ceiling, decide_spend_targets,
+    SpendPolicy, append, check_clock, commit_prepared, decide_ceiling, decide_spend_targets,
     lock_for_writing_notifying, prepare_witness,
     reference::{ReferenceEvidence, ReferenceMatches},
-    rfc3339, validate_spend_policy, visit_preview_snapshot, warn_clock_rollback,
-    warn_left_counters,
+    refusal_without_ledger, rfc3339, validate_spend_policy, visit_preview_snapshot,
+    warn_clock_rollback, warn_left_counters,
 };
 use crate::request::TargetRefusal;
 use crate::witness::PreparedWitness;
@@ -654,9 +654,152 @@ pub fn spend_charges_batch_with_clock_in(
     pass_path: &Path,
     request: &DebitBatchRequest<'_>,
     state: &StateDir,
-    clock: impl FnOnce() -> OffsetDateTime,
+    clock: impl FnMut() -> OffsetDateTime,
 ) -> Result<SpendBatchOutcome, Error> {
     spend_batch_using(pass_path, request, state, clock, StateDir::publish)
+}
+
+/// The batch's whole charge to each counter, in order of first use.
+fn batch_charge_totals<'a>(request: &DebitBatchRequest<'a>) -> Result<Vec<(&'a str, u64)>, Error> {
+    let mut totals: Vec<(&str, u64)> = Vec::new();
+    for charge in request.units.iter().flat_map(|unit| unit.charges) {
+        match totals.iter_mut().find(|(c, _)| *c == charge.counter) {
+            Some((_, amount)) => {
+                *amount = amount.checked_add(charge.amount).ok_or_else(|| {
+                    Error::Usage("the batch total is too large; nothing was recorded".to_owned())
+                })?;
+            }
+            None => totals.push((charge.counter, charge.amount)),
+        }
+    }
+    Ok(totals)
+}
+
+/// One entry per counter of the batch: the recorded total before it, or
+/// with `after`, the totals once it is recorded.
+fn batch_balances(
+    loaded: &LoadedPass,
+    batch_charges: &[(&str, u64)],
+    before: &Tally,
+    after: Option<&Tally>,
+) -> Vec<ChargeOutcome> {
+    batch_charges
+        .iter()
+        .map(|&(counter, amount)| {
+            let total = loaded.pass.ceilings.get(counter).copied();
+            let spent = after.unwrap_or(before).spent(counter);
+            ChargeOutcome {
+                counter: counter.to_owned(),
+                amount,
+                total,
+                spent,
+                remaining: total.map(|limit| limit.saturating_sub(spent)),
+                projected_spent: None,
+            }
+        })
+        .collect()
+}
+
+/// What each unit of a batch matched, when all of them are allowed.
+type DecidedUnits = Vec<(Vec<String>, DebitReceipt)>;
+
+/// The decision on a whole batch.
+enum Batched {
+    /// A unit was refused: the batch records none.
+    Refused(Box<SpendBatchOutcome>),
+    /// Every unit is allowed: what each matched, the tally once the batch
+    /// is recorded, and the warnings.
+    Allowed {
+        decided: DecidedUnits,
+        projected: Tally,
+        warnings: Vec<String>,
+    },
+}
+
+/// Decide every unit of `request`, in order, against `tally` and the
+/// charges of the units before it. Reads and writes nothing.
+#[allow(clippy::too_many_arguments, clippy::too_many_lines)]
+fn decide_batch(
+    request: &DebitBatchRequest<'_>,
+    batch_charges: &[(&str, u64)],
+    loaded: &LoadedPass,
+    tally: &Tally,
+    latest: Option<(OffsetDateTime, u64)>,
+    matches: Vec<ReferenceMatches<'_>>,
+    now: OffsetDateTime,
+    witnessed: bool,
+    mut warnings: Vec<String>,
+) -> Result<Batched, Error> {
+    warn_clock_rollback(now, latest, &mut warnings);
+    warn_left_counters(&loaded.pass, tally, &mut warnings);
+    let batch_units =
+        u64::try_from(request.units.len()).expect("a validated batch count always fits in u64");
+    let digest = loaded.digest;
+    let pass_id = loaded.pass.id.clone();
+    let mut projected = tally.clone();
+    let mut decided = Vec::with_capacity(request.units.len());
+    for (index, (unit, matches)) in request.units.iter().zip(matches).enumerate() {
+        let reference = matches.refusal(loaded, &unit.policy, now, witnessed);
+        let outcome = decide_debit(loaded, &projected, unit, now, Vec::new(), None, reference);
+        if let Some(mut refusal) = outcome.refusal {
+            if refusal.code == crate::RefusalCode::CeilingReached
+                && let Some(charge) = unit.charges.iter().find(|c| {
+                    decide_ceiling(
+                        &loaded.pass,
+                        c.counter,
+                        c.amount,
+                        projected.spent(c.counter),
+                    )
+                    .is_err()
+                })
+            {
+                let counter = charge.counter;
+                let total = loaded.pass.ceilings.get(counter).copied().unwrap_or(0);
+                let before = tally.spent(counter);
+                let earlier = projected.spent(counter).saturating_sub(before);
+                // No "Nothing was recorded" ending: "commits 0 of N units"
+                // already says it.
+                refusal = crate::Refusal {
+                    code: crate::RefusalCode::CeilingReached,
+                    message: format!(
+                        "unit {} of the atomic batch charges {} from `{counter}`, which would exceed the ceiling {total}: {before} actually spent before the batch, {earlier} charged by the units before it, {} left; this batch is all-or-none, so this refusal commits 0 of {batch_units} units; stop, submit a smaller atomic batch, or ask the owner to raise the ceiling in writing",
+                        index + 1,
+                        charge.amount,
+                        total.saturating_sub(before + earlier)
+                    ),
+                };
+            }
+            return Ok(Batched::Refused(Box::new(SpendBatchOutcome {
+                refusal: Some(refusal),
+                refused_unit: Some(index),
+                refused_target: outcome.refused_target,
+                reference_evidence: outcome.reference_evidence,
+                charges: batch_balances(loaded, batch_charges, tally, None),
+                units: Vec::new(),
+                digest,
+                now,
+                pass_id,
+                warnings,
+            })));
+        }
+        for charge in unit.charges {
+            let next = projected
+                .spent(charge.counter)
+                .checked_add(charge.amount)
+                .ok_or_else(|| {
+                    Error::Usage("the batch total is too large; nothing was recorded".to_owned())
+                })?;
+            projected.spent.insert(charge.counter.to_owned(), next);
+        }
+        let receipt = make_receipt(unit, &outcome.labels)
+            .expect("a validated batch unit always carries a caller reference");
+        decided.push((outcome.labels, receipt));
+    }
+    Ok(Batched::Allowed {
+        decided,
+        projected,
+        warnings,
+    })
 }
 
 #[allow(clippy::too_many_lines)]
@@ -664,10 +807,39 @@ fn spend_batch_using(
     pass_path: &Path,
     request: &DebitBatchRequest<'_>,
     state: &StateDir,
-    clock: impl FnOnce() -> OffsetDateTime,
+    mut clock: impl FnMut() -> OffsetDateTime,
     write_witness: impl FnOnce(&StateDir, &str, &PreparedWitness) -> Result<(), Error>,
 ) -> Result<SpendBatchOutcome, Error> {
     request.validate()?;
+    if let Some(refused) = refusal_without_ledger(
+        pass_path,
+        state,
+        &mut clock,
+        |loaded, tally, now, witnessed, warnings| {
+            let matches = request
+                .units
+                .iter()
+                .map(DebitRequest::reference_matches)
+                .collect();
+            let batch_charges = batch_charge_totals(request).ok()?;
+            match decide_batch(
+                request,
+                &batch_charges,
+                loaded,
+                tally,
+                None,
+                matches,
+                now,
+                witnessed,
+                warnings,
+            ) {
+                Ok(Batched::Refused(outcome)) => Some(*outcome),
+                _ => None,
+            }
+        },
+    )? {
+        return Ok(refused);
+    }
     let mut matches: Vec<_> = request
         .units
         .iter()
@@ -687,122 +859,37 @@ fn spend_batch_using(
             Ok(())
         },
     )?;
-    let (identity, mut warnings) = prepare_witness(pass_path, &locked, state)?;
+    let prepared = prepare_witness(pass_path, &locked, state)?;
     let now = clock();
     check_clock(now)?;
-    warn_clock_rollback(now, locked.parsed.latest, &mut warnings);
-    warn_left_counters(&locked.loaded.pass, &locked.parsed.tally, &mut warnings);
-    let batch_units =
-        u64::try_from(request.units.len()).expect("a validated batch count always fits in u64");
     let digest = locked.loaded.digest;
     let pass_id = locked.loaded.pass.id.clone();
-    // Counters in order of first use, with the batch's whole charge to each.
-    let mut batch_charges: Vec<(&str, u64)> = Vec::new();
-    for charge in request.units.iter().flat_map(|unit| unit.charges) {
-        match batch_charges.iter_mut().find(|(c, _)| *c == charge.counter) {
-            Some((_, amount)) => {
-                *amount = amount.checked_add(charge.amount).ok_or_else(|| {
-                    Error::Usage("the batch total is too large; nothing was recorded".to_owned())
-                })?;
-            }
-            None => batch_charges.push((charge.counter, charge.amount)),
+    let batch_charges = batch_charge_totals(request)?;
+    let (decided, projected, warnings) = match decide_batch(
+        request,
+        &batch_charges,
+        &locked.loaded,
+        &locked.parsed.tally,
+        locked.parsed.latest,
+        matches,
+        now,
+        locked.witness.is_some(),
+        prepared.warnings,
+    )? {
+        Batched::Refused(outcome) => {
+            super::remember_revocation(state, &locked.loaded);
+            return Ok(*outcome);
         }
-    }
-    let balances = |after: &Tally, recorded: bool| -> Vec<ChargeOutcome> {
-        batch_charges
-            .iter()
-            .map(|&(counter, amount)| {
-                let total = locked.loaded.pass.ceilings.get(counter).copied();
-                let spent = if recorded {
-                    after.spent(counter)
-                } else {
-                    locked.parsed.tally.spent(counter)
-                };
-                ChargeOutcome {
-                    counter: counter.to_owned(),
-                    amount,
-                    total,
-                    spent,
-                    remaining: total.map(|limit| limit.saturating_sub(spent)),
-                    projected_spent: None,
-                }
-            })
-            .collect()
+        Batched::Allowed {
+            decided,
+            projected,
+            warnings,
+        } => (decided, projected, warnings),
     };
-    let witnessed = locked.witness.is_some();
-    let mut projected = locked.parsed.tally.clone();
-    let mut decided = Vec::with_capacity(request.units.len());
-    for (index, (unit, matches)) in request.units.iter().zip(matches).enumerate() {
-        let reference = matches.refusal(&locked.loaded, &unit.policy, now, witnessed);
-        let outcome = decide_debit(
-            &locked.loaded,
-            &projected,
-            unit,
-            now,
-            Vec::new(),
-            None,
-            reference,
-        );
-        if let Some(mut refusal) = outcome.refusal {
-            if refusal.code == crate::RefusalCode::CeilingReached
-                && let Some(charge) = unit.charges.iter().find(|c| {
-                    decide_ceiling(
-                        &locked.loaded.pass,
-                        c.counter,
-                        c.amount,
-                        projected.spent(c.counter),
-                    )
-                    .is_err()
-                })
-            {
-                let counter = charge.counter;
-                let total = locked
-                    .loaded
-                    .pass
-                    .ceilings
-                    .get(counter)
-                    .copied()
-                    .unwrap_or(0);
-                let before = locked.parsed.tally.spent(counter);
-                let earlier = projected.spent(counter).saturating_sub(before);
-                // No "Nothing was recorded" ending: "commits 0 of N units"
-                // already says it.
-                refusal = crate::Refusal {
-                    code: crate::RefusalCode::CeilingReached,
-                    message: format!(
-                        "unit {} of the atomic batch charges {} from `{counter}`, which would exceed the ceiling {total}: {before} actually spent before the batch, {earlier} charged by the units before it, {} left; this batch is all-or-none, so this refusal commits 0 of {batch_units} units; stop, submit a smaller atomic batch, or ask the owner to raise the ceiling in writing",
-                        index + 1,
-                        charge.amount,
-                        total.saturating_sub(before + earlier)
-                    ),
-                };
-            }
-            return Ok(SpendBatchOutcome {
-                refusal: Some(refusal),
-                refused_unit: Some(index),
-                refused_target: outcome.refused_target,
-                reference_evidence: outcome.reference_evidence,
-                charges: balances(&projected, false),
-                units: Vec::new(),
-                digest,
-                now,
-                pass_id,
-                warnings,
-            });
-        }
-        for charge in unit.charges {
-            let next = projected
-                .spent(charge.counter)
-                .checked_add(charge.amount)
-                .ok_or_else(|| {
-                    Error::Usage("the batch total is too large; nothing was recorded".to_owned())
-                })?;
-            projected.spent.insert(charge.counter.to_owned(), next);
-        }
-        let receipt = make_receipt(unit, &outcome.labels)
-            .expect("a validated batch unit always carries a caller reference");
-        decided.push((outcome.labels, receipt));
-    }
+    commit_prepared(state, &locked, prepared.witness.as_ref())?;
+    let identity = prepared.here;
+    let batch_units =
+        u64::try_from(request.units.len()).expect("a validated batch count always fits in u64");
     let start = locked.parsed.seq.checked_add(1).ok_or_else(|| {
         Error::Usage("the ledger sequence is exhausted; nothing was recorded".to_owned())
     })?;
@@ -849,7 +936,12 @@ fn spend_batch_using(
             test_clock: locked.parsed.rehearsal_witness(true),
         },
     )?;
-    let charges = balances(&projected, true);
+    let charges = batch_balances(
+        &locked.loaded,
+        &batch_charges,
+        &locked.parsed.tally,
+        Some(&projected),
+    );
     append(&mut locked, &text, "debit batch")?;
     write_witness(state, &locked.loaded.pass.id, &prepared).map_err(|e| {
         Error::WitnessNotUpdated {
@@ -924,21 +1016,37 @@ pub fn spend_charges_with_clock_in(
     pass_path: &Path,
     request: &DebitRequest<'_>,
     state: &StateDir,
-    clock: impl FnOnce() -> OffsetDateTime,
+    clock: impl FnMut() -> OffsetDateTime,
 ) -> Result<SpendOutcome, Error> {
     spend_using(pass_path, request, state, clock, StateDir::publish)
 }
 
+#[allow(clippy::too_many_lines)]
 fn spend_using(
     pass_path: &Path,
     request: &DebitRequest<'_>,
     state: &StateDir,
-    clock: impl FnOnce() -> OffsetDateTime,
+    mut clock: impl FnMut() -> OffsetDateTime,
     write_witness: impl FnOnce(&StateDir, &str, &PreparedWitness) -> Result<(), Error>,
 ) -> Result<SpendOutcome, Error> {
     request.validate()?;
     if request.dry_run {
         return preview(pass_path, request, state, clock);
+    }
+    if let Some(refused) = refusal_without_ledger(
+        pass_path,
+        state,
+        &mut clock,
+        |loaded, tally, now, witnessed, warnings| {
+            let reference =
+                request
+                    .reference_matches()
+                    .refusal(loaded, &request.policy, now, witnessed);
+            let outcome = decide_debit(loaded, tally, request, now, warnings, None, reference);
+            outcome.refusal.is_some().then_some(outcome)
+        },
+    )? {
+        return Ok(refused);
     }
     let mut matches = request.reference_matches();
     let mut locked = lock_for_writing_notifying(
@@ -953,7 +1061,7 @@ fn spend_using(
             Ok(())
         },
     )?;
-    let (identity, warnings) = prepare_witness(pass_path, &locked, state)?;
+    let prepared = prepare_witness(pass_path, &locked, state)?;
     let now = clock();
     check_clock(now)?;
     let reference = matches.refusal(
@@ -967,13 +1075,16 @@ fn spend_using(
         &locked.parsed.tally,
         request,
         now,
-        warnings,
+        prepared.warnings,
         locked.parsed.latest,
         reference,
     );
     if result.refusal.is_some() {
+        super::remember_revocation(state, &locked.loaded);
         return Ok(result);
     }
+    commit_prepared(state, &locked, prepared.witness.as_ref())?;
+    let identity = prepared.here;
     let entry = DebitLine {
         seq: locked.parsed.seq + 1,
         time: rfc3339(now),
@@ -1196,6 +1307,7 @@ mod tests {
 
     const NOW: OffsetDateTime = datetime!(2026-11-20 09:00 UTC);
     const HEADER: &str = r#"{"hallpass_ledger":1,"pass_id":"example-2026-11"}"#;
+    const HEADER_ACME: &str = r#"{"hallpass_ledger":1,"pass_id":"acme-2026-11"}"#;
 
     fn setup() -> (tempfile::TempDir, PathBuf, StateDir) {
         let dir = tempfile::tempdir().expect("tempdir");
@@ -1208,26 +1320,19 @@ mod tests {
     }
 
     #[test]
-    fn clock_is_sampled_after_preparatory_witness() {
-        let (_dir, path, state) = setup();
+    fn a_first_spend_refused_by_the_clock_writes_nothing() {
+        let (dir, path, state) = setup();
         let charges = [UnitCharge {
             counter: "calls",
             amount: 1,
         }];
         let req = DebitRequest::new(&charges);
-        let result = spend_charges_with_clock_in(&path, &req, &state, || {
-            assert!(state.witness_path("acme-2026-11").expect("path").exists());
-            datetime!(2026-11-20 17:00 UTC)
-        })
-        .expect("decision");
+        let result =
+            spend_charges_with_clock_in(&path, &req, &state, || datetime!(2026-11-20 17:00 UTC))
+                .expect("decision");
         assert_eq!(result.refusal.expect("expired").code, RefusalCode::Expired);
-        assert_eq!(
-            read_ledger(&load(&path).expect("pass"), &state)
-                .expect("ledger")
-                .tally
-                .entries,
-            0
-        );
+        assert!(!crate::ledger_path(&path).exists());
+        assert!(!dir.path().join("state").exists());
     }
 
     fn fixture_debit(previous: &str, charges: &str) -> String {
@@ -1346,7 +1451,9 @@ mod tests {
         );
         assert!(refusal.charges.iter().all(|c| c.spent == 0));
         let ledger = crate::ledger_path(&path);
-        let older = fs::read(&ledger).expect("header");
+        // A refusal on a pass that never spent leaves no ledger at all.
+        assert!(!ledger.exists());
+        let older = format!("{HEADER_ACME}\n").into_bytes();
         let charges = costs(100);
         let mut request = DebitRequest::new(&charges);
         request.caller_ref = Some("run \"unit\" \\ 01");
@@ -1364,7 +1471,7 @@ mod tests {
         request.policy.target = Some("192.0.2.11:5060/udp".parse().expect("target"));
         let denied = spend_charges_in(&path, &request, NOW, &state).expect("policy");
         assert!(denied.refusal.is_some());
-        assert_eq!(fs::read(&ledger).expect("unchanged"), older);
+        assert!(!ledger.exists());
         request.policy.target = Some("192.0.2.10:5060/udp".parse().expect("target"));
         let committed = spend_charges_in(&path, &request, NOW, &state).expect("commit");
         assert_eq!(committed.seq, Some(1));
@@ -1855,8 +1962,9 @@ mod tests {
             assert_eq!(outcome.reference_evidence.expect("evidence").sequences, [1]);
         }
         assert_eq!(fs::read_to_string(ledger).expect("ledger"), durable);
+        // A refusal writes nothing, so it does not catch the witness up.
         let summary = crate::read_summary(&loaded, &state).expect("verified tip");
-        assert_eq!(summary.witness, WitnessStatus::Matches);
+        assert_eq!(summary.witness, WitnessStatus::Extended { added: 1 });
         assert_eq!(summary.tally.entries, 1);
     }
 

@@ -856,6 +856,18 @@ impl StateDir {
     /// never refuses anything.
     #[must_use]
     pub(crate) fn observe_pass_file(&self, loaded: &crate::LoadedPass) -> Option<String> {
+        self.pass_file_warning(loaded, true)
+    }
+
+    /// [`StateDir::observe_pass_file`] without the write: the same warning,
+    /// and the note left as it was. A spend asks this before it knows
+    /// whether it will record anything.
+    #[must_use]
+    pub(crate) fn peek_pass_file(&self, loaded: &crate::LoadedPass) -> Option<String> {
+        self.pass_file_warning(loaded, false)
+    }
+
+    fn pass_file_warning(&self, loaded: &crate::LoadedPass, write: bool) -> Option<String> {
         let pass_id = &loaded.pass.id;
         let seen = PassFileNote {
             hallpass_pass_file: 1,
@@ -870,7 +882,9 @@ impl StateDir {
         if last.as_ref() == Some(&seen) {
             return None;
         }
-        self.write_note(pass_id, "pass-file", &seen);
+        if write {
+            self.write_note(pass_id, "pass-file", &seen);
+        }
         let last = last?;
         let rewritten = last.hallpass_pass_file == 1
             && last.pass_id == seen.pass_id

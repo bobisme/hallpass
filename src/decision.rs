@@ -381,25 +381,25 @@ impl Pass {
         if let Err(refusal) = self.check_window(now, needed) {
             return Decision::Refused(refusal);
         }
-        if let IpAddr::V6(v6) = target.ip
+        if let IpAddr::V6(v6) = target.ip()
             && let Some(ipv4) = embedded_ipv4(v6)
         {
             return Decision::Refused(Refusal {
                 code: RefusalCode::EmbeddedIpv4,
                 message: format!(
                     "{} is an IPv6 form that carries the IPv4 address {ipv4}; ask about {ipv4} itself",
-                    target.ip
+                    target.ip()
                 ),
             });
         }
-        if let IpAddr::V6(v6) = target.ip
+        if let IpAddr::V6(v6) = target.ip()
             && let Some((mechanism, ipv4)) = ipv6_transition(v6)
         {
             return Decision::Refused(Refusal {
                 code: RefusalCode::EmbeddedIpv4,
                 message: format!(
                     "{} is {} that carries the IPv4 address {ipv4}: packets to it are tunnelled or translated over IPv4. A pass names native addresses only; ask about {ipv4} or the host's native IPv6 address",
-                    target.ip,
+                    target.ip(),
                     mechanism.name()
                 ),
             });
@@ -411,14 +411,14 @@ impl Pass {
         let edge = self
             .destinations
             .iter()
-            .find(|d| d.network.is_network_or_broadcast(target.ip));
+            .find(|d| d.network.is_network_or_broadcast(target.ip()));
         let matching: Vec<&Destination> = self
             .destinations
             .iter()
             .filter(|d| {
-                d.network.contains(target.ip)
-                    && d.protocol == target.protocol
-                    && d.ports.contains(target.port)
+                d.network.contains(target.ip())
+                    && d.protocol == target.protocol()
+                    && d.ports.contains(target.port())
                     && (edge.is_none() || d.network.is_host())
             })
             .collect();
@@ -441,15 +441,25 @@ impl Pass {
         let listed: Vec<String> = self
             .destinations
             .iter()
-            .filter(|d| d.network.contains(target.ip))
+            .filter(|d| d.network.contains(target.ip()))
             .map(|d| format!("{} ({} {})", d.label, d.protocol, d.ports))
             .collect();
-        if listed.is_empty() {
+        if listed.is_empty()
+            && let Some(kind) = crate::address::never_listed(target.ip())
+        {
+            Decision::Refused(Refusal {
+                code: RefusalCode::AddressNotListed,
+                message: format!(
+                    "{} is {kind}, and no pass can list it: hallpass never permits it; do not touch it",
+                    target.ip()
+                ),
+            })
+        } else if listed.is_empty() {
             Decision::Refused(Refusal {
                 code: RefusalCode::AddressNotListed,
                 message: format!(
                     "{} is not in any destination of this pass; do not touch it. If the owner approved it, they must add it to the pass in writing",
-                    target.ip
+                    target.ip()
                 ),
             })
         } else {
@@ -457,10 +467,10 @@ impl Pass {
                 code: RefusalCode::PortNotListed,
                 message: format!(
                     "{} is listed only as {}, not for {} port {}; do not touch it. If the owner approved it, they must add it to the pass in writing",
-                    target.ip,
+                    target.ip(),
                     listed.join(", "),
-                    target.protocol,
-                    target.port
+                    target.protocol(),
+                    target.port()
                 ),
             })
         }
@@ -471,7 +481,7 @@ impl Pass {
 /// network of `d` that no destination listing the address on its own
 /// allows for this protocol and port.
 fn edge_refusal(pass: &Pass, target: &Target, d: &Destination) -> Refusal {
-    let which = if target.ip == d.network.addr() {
+    let which = if target.ip() == d.network.addr() {
         "the network address"
     } else {
         "the broadcast (all-ones) address"
@@ -479,23 +489,25 @@ fn edge_refusal(pass: &Pass, target: &Target, d: &Destination) -> Refusal {
     let alone: Vec<String> = pass
         .destinations
         .iter()
-        .filter(|h| h.network.is_host() && h.network.contains(target.ip))
+        .filter(|h| h.network.is_host() && h.network.contains(target.ip()))
         .map(|h| format!("{} ({} {})", h.label, h.protocol, h.ports))
         .collect();
     let message = if alone.is_empty() {
         format!(
             "{} is {which} of the listed network {} (destination {}), not a host: a packet to it may reach every host on that network; do not send to it. If the owner's network is larger and this is one host, the owner must list it as its own address in writing",
-            target.ip, d.network, d.label
+            target.ip(),
+            d.network,
+            d.label
         )
     } else {
         format!(
             "{} is {which} of the listed network {} (destination {}), not a host, and it is listed on its own only as {}, not for {} port {}: a packet to it may reach every host on that network; do not send to it. If the owner approved this service on this one host, they must list it for the address in writing",
-            target.ip,
+            target.ip(),
             d.network,
             d.label,
             alone.join(", "),
-            target.protocol,
-            target.port
+            target.protocol(),
+            target.port()
         )
     };
     Refusal {

@@ -24,9 +24,9 @@ proptest! {
         prop_assert_eq!(serde_json::to_value(&result).expect("json"),serde_json::to_value(&again).expect("json"));
         prop_assert_eq!(result.findings.len(),if disjoint {0}else{3});
         for row in &result.findings {
-            let target=Target{ip:row.address.parse().expect("IP"),port:row.port,protocol:hallpass::Protocol::Tcp};
+            let target=Target::tcp(row.address.parse::<std::net::IpAddr>().expect("IP"),row.port).expect("port");
             prop_assert!(row.effective);
-            prop_assert!(pass.destinations.iter().all(|d|d.network.contains(target.ip) && d.ports.contains(row.port) && d.ports.contains(row.port_end)));
+            prop_assert!(pass.destinations.iter().all(|d|d.network.contains(target.ip()) && d.ports.contains(row.port) && d.ports.contains(row.port_end)));
             prop_assert!(matches!(pass.permits(&target,NOW,Duration::ZERO),Decision::Allowed{..}),"actual policy refused {}",target);
         }
     }

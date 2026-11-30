@@ -129,11 +129,7 @@ fn candidates(rule: &Destination) -> impl Iterator<Item = (Target, Option<&HostN
             .flat_map(move |port| {
                 // At most four addresses; copied into the lazy iterator.
                 addresses.clone().into_iter().flat_map(move |ip| {
-                    let target = Target {
-                        ip,
-                        port,
-                        protocol: rule.protocol,
-                    };
+                    let target = Target::unchecked(ip, port, rule.protocol);
                     std::iter::once(None)
                         .chain(rule.names.iter().map(Some))
                         .map(move |name| (target, name))
@@ -268,11 +264,7 @@ pub(super) fn restriction_probes(old: &Pass, new: &Pass) -> (Vec<Probe>, bool) {
                         return (probes, true);
                     }
                     probes.push(Probe {
-                        target: Target {
-                            ip,
-                            port,
-                            protocol: opener.protocol,
-                        },
+                        target: Target::unchecked(ip, port, opener.protocol),
                         name,
                         restricted: rule.label.clone(),
                         opener: (opener.label.clone(), lo, hi),
@@ -326,11 +318,7 @@ fn edge_candidates<'a>(old: &'a Pass, new: &'a Pass) -> Vec<(Target, Option<&'a 
         for rule in holders {
             for (lo, hi) in rule.ports.normalized_ranges() {
                 for port in std::iter::once(lo).chain((hi != lo).then_some(hi)) {
-                    let target = Target {
-                        ip,
-                        port,
-                        protocol: rule.protocol,
-                    };
+                    let target = Target::unchecked(ip, port, rule.protocol);
                     out.extend(
                         std::iter::once(None)
                             .chain(rule.names.iter().map(Some))
