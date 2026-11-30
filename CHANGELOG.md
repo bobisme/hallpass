@@ -596,8 +596,22 @@ Changes since commit d70c09f.
 - `Target` fields are private (`ip()`, `port()`, `protocol()`);
   `StateDir::witness_path` is `state_path`.
 
+- A path in a human message is shown in POSIX single quotes when it needs
+  them (the form `Next:` already used), everywhere: prose, `Details:`,
+  `--verbose` steps, tables. Paths that `display_quoted` double-quoted are
+  now plain or single-quoted, in JSON message strings too.
+- Human text shows a derived pass id (`hp1-` + 52 hex) as `hp1-` + 16;
+  `--verbose`, JSON, the ledger, `pass id` and state file names keep it in
+  full.
+- `ledger receipt` matches carry `receipt: {caller_ref, targets}` instead
+  of top-level `caller_ref` and `targets`; `ledger show` receipts always
+  have every key. `audit manifest` text lists matching rows only with
+  `--verbose`.
+- The largest ceiling and charge is 2^53 (was 10^12); sums are checked.
+
 ### Added
 
+- `audit manifest` text gives row counts by result.
 - `Hallpass::receipt`, `Target::new`, `Target::tcp`, `Target::udp`,
   `SpendRequest::charges`.
 - `hallpass spend --batch FILE|-`: one JSON unit per line (`charges`,
@@ -1217,3 +1231,7 @@ Changes since commit d70c09f.
   it to the pass; rehearse help said `at` must be quoted (bn-3nyo); five to
   seven state files per pass (bn-3808). `src/ledger.rs` and `src/cli.rs`
   are split into modules (bn-36cv).
+- Sixth external evaluation (Gemini, 9/10): raw paths in prose bullets
+  and `--verbose` doctor steps (a copied command broke on `bob's
+  test.pass.toml`); wide `hp1-` ids (bn-152y); `audit manifest` listed every
+  match; three receipt layouts; a 10^12 ceiling (bn-aaw4).
