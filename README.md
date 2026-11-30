@@ -8,7 +8,7 @@ Before a test tool touches a system that isn't yours, such as a
 penetration test, a SIP or HTTP load test, a chaos or canary run, or an AI
 agent sending probes, it asks hallpass: "may I send this to
 192.0.2.10:5060/udp right now?" hallpass checks the owner's written
-approval (the *pass*: who approved, which exact addresses and ports, from
+approval (the _pass_: who approved, which exact addresses and ports, from
 when until when, and how many calls, requests or bytes) and answers yes or
 no. On yes, it records the spend, so every process in the run draws on the
 same budget and none can overshoot it.
@@ -33,7 +33,7 @@ library and a command line tool; other tools run the command with `--json`.
 
 ## Install
 
-```sh
+```console
 cargo build --release
 cp target/release/hallpass ~/.local/bin/   # or run it from target/release
 ```
@@ -43,7 +43,7 @@ Linux and other Unix systems only (it relies on Unix file modes and
 
 ## Two-minute example
 
-```sh
+```console
 hallpass init                  # writes engagement.pass.toml: commented template, mode 0600, approves nothing
 $EDITOR engagement.pass.toml    # copy in the owner's written approval
 hallpass check                  # lists every problem, with what to do
@@ -82,7 +82,7 @@ calls = 6
 At 09:00 UTC on November 20, 2026, this pass gave these results (`…`
 marks text left out; a test runs them):
 
-```text
+```console
 $ hallpass status
 hallpass: using engagement.pass.toml (found in this directory)
 Pass example-2026-11 "Example voice edge" (engagement.pass.toml)
@@ -139,7 +139,7 @@ Add `--json` and follow one rule: send only after `spend` exits 0 with
 is a refusal and records nothing; exit 1 is an error, described on
 standard output.
 
-```sh
+```console
 hallpass --json spend calls --to 192.0.2.10:5060/udp --caller-ref run-1/unit-1 --require-new-ref
 hallpass --json ledger receipt --caller-ref run-1/unit-1   # lost the reply? look it up before retrying
 hallpass --json spend --batch units.jsonl                  # many units, one JSON object per line, all or none
@@ -151,7 +151,7 @@ Rust tools use the library instead: `Hallpass::open(path)`, then
 
 ## Everything else: `hallpass help`
 
-```sh
+```console
 hallpass tldr              # one screen: the commands to copy and the caller rule
 hallpass --help            # the commands, then the same quick reference
 hallpass help spend        # one command: an example, the steps, the next step
