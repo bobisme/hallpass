@@ -1,5 +1,6 @@
 //! Optional ledger projection for an approval revision review.
 use super::{DiffArgs, OK, Output, REFUSED, error_output, safe};
+use crate::error::shell_path;
 use crate::time::OffsetDateTime;
 use crate::{Error, LoadedPass, StateDir, WitnessStatus, read_summary};
 use serde_json::json;
@@ -27,8 +28,8 @@ fn read_projection<'a>(
             let Some(live) = live else {
                 return Err(Error::Usage(format!(
                     "neither OLD nor NEW has a ledger beside it, and the ledger for pass {} is kept elsewhere ({}) with no pass file of the same id beside it. Nothing was changed. To see the budget impact, give the live pass file as OLD.",
-                    super::quoted(&ledger_of.pass.id),
-                    super::quoted(&elsewhere.live.display().to_string()),
+                    super::quoted(&crate::error::short_id(&ledger_of.pass.id)),
+                    crate::error::shell_path(&elsewhere.live),
                 )));
             };
             let view = read_summary(&live, state)?;
@@ -100,7 +101,7 @@ fn budget(old: &LoadedPass, proposed: &LoadedPass, out: &mut Output) -> Result<(
     let _ = writeln!(
         out.text,
         "Ledger used: {} ({}).",
-        safe(&ledger.display().to_string()),
+        shell_path(&ledger),
         match source {
             "new" => "beside NEW",
             "old" => "beside OLD; NEW has none",
@@ -404,7 +405,10 @@ fn field_output(a: &LoadedPass, b: &LoadedPass, bytes: [&[u8]; 2]) -> Output {
     };
     let mut text = format!(
         "OLD pass {} digest: {}\nNEW pass {} digest: {}\n",
-        report.old_pass_id, report.old_digest, report.new_pass_id, report.new_digest
+        crate::error::short_id(&report.old_pass_id),
+        report.old_digest,
+        crate::error::short_id(&report.new_pass_id),
+        report.new_digest
     );
     if report.approval_changed {
         text.push_str("APPROVAL ID CHANGED: treat as a different ledger identity.\n");

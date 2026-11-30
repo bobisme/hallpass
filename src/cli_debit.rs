@@ -386,7 +386,7 @@ pub fn run_capacity(unit: &DebitUnit, clock: &Clock) -> Output {
         json["unit_refusal"] = json!(unit_refusal.as_ref().map(refusal_json));
         let mut text = format!(
             "{}  {} unit(s)  limited by {}\n",
-            outcome.pass_id,
+            crate::error::short_id(&outcome.pass_id),
             budget.units,
             budget.limiting_counters.join(", ")
         );

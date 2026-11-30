@@ -76,7 +76,7 @@ pub(super) fn permits(
             format!(
                 "ALLOWED: {asked} by destination {} of pass {} (window: {})\n",
                 labels.join(", "),
-                loaded.pass.id,
+                crate::error::short_id(&loaded.pass.id),
                 window_text(&loaded.pass, &state)
             )
         },
@@ -112,8 +112,7 @@ pub(super) struct SpendArgs<'a> {
 /// command is still waiting for a lock: the writer lock of a spend, adoption
 /// or reconciliation, or the ledger lock of a read.
 pub(super) fn announce_lock_wait(wait: &crate::LockWait) {
-    let path = wait.path.display().to_string();
-    let path = safe(&path);
+    let path = crate::error::shell_path(&wait.path);
     let who = wait.holder_pid.map_or_else(
         || format!("held by another process; find it with `fuser {path}`"),
         |pid| format!("held by process {pid}"),

@@ -424,7 +424,7 @@ fn tip_text(tip: &crate::Checkpoint) -> String {
         "sequence {} hash {} (pass {})",
         tip.seq,
         safe(&tip.hash),
-        safe(&tip.pass_id)
+        safe(&crate::error::short_id(&tip.pass_id))
     )
 }
 
@@ -551,7 +551,12 @@ pub fn backups(file: &Path, candidates: &[PathBuf], ancestry: bool) -> Output {
             (None, None) => String::new(),
         };
         // An error's later sentences go on their own lines under the row.
-        let row = format!("  {:>2}  {:<10} {}  ", i + 1, row.relation, safe(&row.path));
+        let row = format!(
+            "  {:>2}  {:<10} {}  ",
+            i + 1,
+            row.relation,
+            crate::error::shell_word(&row.path)
+        );
         text.push_str(&super::readable::prose(&detail, &row, "      "));
     }
     for warning in &report.warnings {

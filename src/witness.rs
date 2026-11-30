@@ -21,6 +21,7 @@
 //! the witness too. The witness catches accidents and casual edits, not a
 //! deliberate cheat.
 
+use crate::error::shell_path;
 use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::fs::{self, File, OpenOptions};
@@ -35,7 +36,7 @@ use crate::error::Error;
 
 /// A path as one quoted value in a message, escaped once.
 pub fn quote_path(path: impl AsRef<Path>) -> String {
-    crate::display_quoted(&path.as_ref().display().to_string())
+    shell_path(path.as_ref())
 }
 use crate::files::{Digest, open_no_follow};
 use crate::pass::{MAX_CEILING, is_counter_name};
@@ -127,7 +128,7 @@ impl StateDir {
         if Path::new(&xdg).is_absolute() {
             return None;
         }
-        let shown = crate::display_quoted(&xdg.to_string_lossy());
+        let shown = crate::error::shell_word(&xdg.to_string_lossy());
         let instead = resolve(None, std::env::var_os("HOME")).map_or_else(
             |_| "and HOME is not absolute either, so there is no state directory".to_owned(),
             |dir| format!("using {} instead", quote_path(&dir)),

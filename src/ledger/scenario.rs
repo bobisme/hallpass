@@ -1,4 +1,5 @@
 //! Read-only rehearsal of a sequence of debits against one verified snapshot.
+use crate::error::shell_path;
 use std::{
     collections::{BTreeMap, BTreeSet},
     fs::OpenOptions,
@@ -60,7 +61,7 @@ fn steps(path: &Path) -> Result<Vec<ValidatedStep>, Error> {
         .read_to_end(&mut bytes)
         .map_err(|e| Error::io(path, &e))?;
     let invalid =
-        |reason: String| Error::Usage(format!("invalid scenario {}: {reason}", path.display()));
+        |reason: String| Error::Usage(format!("invalid scenario {}: {reason}", shell_path(path)));
     if bytes.len() as u64 > MAX_SCENARIO_BYTES {
         return Err(invalid(format!(
             "maximum size is {MAX_SCENARIO_BYTES} bytes"

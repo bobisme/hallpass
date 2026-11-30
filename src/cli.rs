@@ -982,7 +982,7 @@ fn run_with_pass(cli: &mut Cli, format: Format) -> Output {
             if format != Format::Json {
                 stderr_line(&readable::paths(&format!(
                     "hallpass: using {} (found in this directory)",
-                    safe_message(&file.display().to_string())
+                    crate::error::shell_path(&file)
                 )));
             }
         }
@@ -1038,6 +1038,8 @@ pub fn main() -> ExitCode {
                     Format::Text
                 }
             });
+            // Human text shows a derived pass id short; JSON and --verbose show it in full.
+            crate::error::set_short_ids(!cli.verbose && format != Format::Json);
             let mut output = run_with_pass(&mut cli, format);
             for warning in &input.env_warning {
                 add_warning(&mut output, warning);

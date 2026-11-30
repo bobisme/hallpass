@@ -2,6 +2,7 @@
 //! reference reconciliation that lets them resume after an adoption that may
 //! have lost lines.
 
+use crate::error::shell_path;
 use std::collections::BTreeSet;
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
@@ -19,7 +20,7 @@ use crate::files::{load, open_no_follow};
 use crate::witness::Witnessed;
 use crate::{
     Digest, Error, LoadedPass, MAX_CALLER_REF, Refusal, RefusalCode, SpendPolicy, StateDir,
-    display_quoted, display_safe, request::check_revision_window, stamp,
+    display_quoted, request::check_revision_window, stamp,
 };
 
 /// The most caller references one reference reconciliation may list.
@@ -306,7 +307,7 @@ impl<'a> ReferenceMatches<'a> {
                 RefusalCode::ReferenceInconclusive,
                 format!(
                     "cannot establish that the caller reference is new: the adoption at ledger sequence {seq} may have lost lines that held earlier references, and no reference reconciliation follows that adoption. Check the reference against your run record. To let guarded spends resume, list every caller reference that may be in the lost lines (every reference your run records used on this pass) and record the list with `hallpass ledger references --pass {} --adoption {seq} --references REFERENCES.json --reason \"...\"`: guarded spends then refuse the listed references as duplicates and check others against the ledger. Spend without --require-new-ref only if your run record shows this unit was never submitted",
-                    loaded.path.display()
+                    shell_path(&loaded.path)
                 ),
             )
         } else if !witnessed && self.lines > 0 {
@@ -315,7 +316,7 @@ impl<'a> ReferenceMatches<'a> {
                 format!(
                     "cannot establish that the caller reference is new: the last sequence is {} and no local witness shows that later data was not lost. If this ledger is the complete history (it moved here with the pass), run `hallpass ledger adopt --pass {} --reason \"...\"`: it keeps every line, carries nothing, records a witness, and later guarded spends check references here. A copy still in use elsewhere means two budgets. {MOVED_ON_PURPOSE} Otherwise reconcile the reference with your run record",
                     self.lines,
-                    loaded.path.display(),
+                    shell_path(&loaded.path),
                     MOVED_ON_PURPOSE = crate::MOVED_ON_PURPOSE
                 ),
             )
@@ -365,7 +366,7 @@ pub fn read_reference_list(path: &Path, pass_id: &str) -> Result<Vec<String>, Er
     let usage = |problem: String| {
         Error::Usage(format!(
             "the reference list {}: {problem}; nothing was recorded",
-            display_safe(&path.display().to_string())
+            shell_path(path)
         ))
     };
     if bytes.len() as u64 > MAX_REFERENCE_LIST_BYTES {
@@ -384,8 +385,8 @@ pub fn read_reference_list(path: &Path, pass_id: &str) -> Result<Vec<String>, Er
     if list.pass_id != pass_id {
         return Err(usage(format!(
             "is for pass {}, but this pass is {}; use the list written for this pass",
-            display_quoted(&list.pass_id),
-            display_quoted(pass_id)
+            display_quoted(&crate::error::short_id(&list.pass_id)),
+            display_quoted(&crate::error::short_id(pass_id))
         )));
     }
     check_new_references(&list.references).map_err(usage)?;

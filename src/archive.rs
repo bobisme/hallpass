@@ -16,6 +16,7 @@
 //!
 //! Every file is created once and never replaced, so a later `archive` of the
 //! same bytes cannot remove or downgrade a signature record.
+use crate::error::shell_path;
 use std::fs::{self, OpenOptions};
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
@@ -73,7 +74,7 @@ fn directory(dir: &Path) -> Result<fs::File, Error> {
     if !meta.file_type().is_dir() || meta.file_type().is_symlink() {
         return Err(Error::Usage(format!(
             "archive {} must be a real directory",
-            dir.display()
+            shell_path(dir)
         )));
     }
     if meta.mode() & 0o077 != 0 {
@@ -205,7 +206,7 @@ fn with_next_seq<T>(dir: &Path, write: impl FnOnce(u64) -> Result<T, Error>) -> 
     let seq = last.checked_add(1).ok_or_else(|| {
         Error::ArchiveCorrupt(format!(
             "archive counter {} is at its largest number ({last}), so no entry can be numbered after it; the archive takes no new entries until it is repaired. Restore archive.seq from a copy, or remove it so the count is rebuilt from the entry records, then archive again",
-            crate::display_quoted(&path.display().to_string())
+            shell_path(&path)
         ))
     })?;
     // Reserve it first: a crash then wastes a number, and never reuses one.
@@ -282,7 +283,7 @@ fn entry_time(dir: &Path, digest: Digest) -> Result<Option<(OffsetDateTime, Opti
     let damaged = |why: &str| {
         Error::ArchiveCorrupt(format!(
             "entry record {} is damaged ({why}); restore it from a copy, or remove it",
-            path.display()
+            shell_path(&path)
         ))
     };
     let record: EntryFile = serde_json::from_slice(&raw).map_err(|e| damaged(&e.to_string()))?;
@@ -563,7 +564,7 @@ pub fn retrieve_pass(dir: &Path, digest: Digest) -> Result<Vec<u8>, Error> {
     if Digest::of(&bytes) != digest {
         return Err(Error::ArchiveCorrupt(format!(
             "archive entry {} does not match its digest",
-            path.display()
+            shell_path(&path)
         )));
     }
     Ok(bytes)
@@ -684,7 +685,7 @@ fn valid_principal(principal: &str) -> bool {
 fn damaged_record(path: &Path, why: &str) -> Error {
     Error::ArchiveCorrupt(format!(
         "signature record {} is damaged ({why}); restore it from a copy, or remove it and its .sig and run pass verify --archive again",
-        path.display()
+        shell_path(path)
     ))
 }
 
@@ -933,7 +934,7 @@ pub fn archive_signer_record(
     })? {
         return Err(Error::Usage(format!(
             "{} holds another signature without a record: an earlier verification stopped before it finished. Check that file, remove it, then run pass verify --archive again",
-            sig.display()
+            shell_path(&sig)
         )));
     }
     let mut line = serde_json::to_vec(&RecordFile {

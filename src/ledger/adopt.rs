@@ -1,4 +1,5 @@
 use super::*;
+use crate::error::shell_path;
 
 /// The result of an adoption.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -103,12 +104,14 @@ pub(super) fn rehearsal_totals(
         RehearsalTotals::Drop(file) => {
             let Some(w) = witness.filter(|w| w.seq > 0) else {
                 return Err(Error::Usage(format!(
-                    "--drop-rehearsal: there is no witness of any entry for pass `{id}`, so there is nothing to drop; nothing was recorded. Run `hallpass ledger adopt --pass {pass} --preview` without it"
+                    "--drop-rehearsal: there is no witness of any entry for pass `{id_s}`, so there is nothing to drop; nothing was recorded. Run `hallpass ledger adopt --pass {pass} --preview` without it",
+                    id_s = crate::error::short_id(id)
                 )));
             };
             if noted {
                 return Err(Error::Usage(format!(
-                    "--drop-rehearsal: the witness of pass `{id}` was found damaged, so it cannot show which entries it counts; nothing was recorded. Run `hallpass ledger adopt --pass {pass} --preview --carry-noted-totals` without --drop-rehearsal"
+                    "--drop-rehearsal: the witness of pass `{id_s}` was found damaged, so it cannot show which entries it counts; nothing was recorded. Run `hallpass ledger adopt --pass {pass} --preview --carry-noted-totals` without --drop-rehearsal",
+                    id_s = crate::error::short_id(id)
                 )));
             }
             prove_rehearsal(file, &ledger_path(pass_path), w, id)?;
@@ -119,7 +122,8 @@ pub(super) fn rehearsal_totals(
                 return Ok(Some(RehearsalTotals::Carry));
             }
             Err(Error::Usage(format!(
-                "--carry-rehearsal: the witness of pass `{id}` does not show a rehearsal (hallpass marks a witness when every entry it counts was recorded under a test clock), so its totals are carried as they are; nothing was recorded. Run `hallpass ledger adopt --pass {pass} --preview` without it"
+                "--carry-rehearsal: the witness of pass `{id_s}` does not show a rehearsal (hallpass marks a witness when every entry it counts was recorded under a test clock), so its totals are carried as they are; nothing was recorded. Run `hallpass ledger adopt --pass {pass} --preview` without it",
+                id_s = crate::error::short_id(id)
             )))
         }
         RehearsalTotals::Refuse => {
@@ -130,9 +134,10 @@ pub(super) fn rehearsal_totals(
                 return Ok(None);
             }
             Err(Error::Usage(format!(
-                "the witness of pass `{id}` marks a rehearsal: it was written for a ledger whose entries, to sequence {}, were all recorded under a test clock (HALLPASS_UNSAFE_TEST_CLOCK), so its totals (spent: {}) look like rehearsal units. This adoption uses the real clock and would carry them into the live count, so nothing was recorded. If you moved the rehearsal ledger aside, run `hallpass ledger adopt --pass {pass} --preview --drop-rehearsal REHEARSAL_LEDGER` with that file: hallpass checks that it is the witnessed ledger and that every entry is a rehearsal, then carries nothing. To count the units against the ceilings, use --carry-rehearsal instead",
+                "the witness of pass `{id_s}` marks a rehearsal: it was written for a ledger whose entries, to sequence {}, were all recorded under a test clock (HALLPASS_UNSAFE_TEST_CLOCK), so its totals (spent: {}) look like rehearsal units. This adoption uses the real clock and would carry them into the live count, so nothing was recorded. If you moved the rehearsal ledger aside, run `hallpass ledger adopt --pass {pass} --preview --drop-rehearsal REHEARSAL_LEDGER` with that file: hallpass checks that it is the witnessed ledger and that every entry is a rehearsal, then carries nothing. To count the units against the ceilings, use --carry-rehearsal instead",
                 w.seq,
                 totals_text(&w.totals),
+                id_s = crate::error::short_id(id)
             )))
         }
     }
@@ -152,8 +157,9 @@ pub(super) fn prove_rehearsal(
 ) -> Result<(), Error> {
     let refuse = |why: String| {
         Error::Usage(format!(
-            "--drop-rehearsal: {} does not prove that the witness of pass `{id}` counts only a rehearsal: {why}. Nothing was recorded. Give the rehearsal ledger that was moved aside from beside the pass, unchanged; if there is none, the totals stay counted: adopt without --drop-rehearsal, or use a pass with a new id",
-            crate::witness::quote_path(file)
+            "--drop-rehearsal: {} does not prove that the witness of pass `{id_s}` counts only a rehearsal: {why}. Nothing was recorded. Give the rehearsal ledger that was moved aside from beside the pass, unchanged; if there is none, the totals stay counted: adopt without --drop-rehearsal, or use a pass with a new id",
+            crate::witness::quote_path(file),
+            id_s = crate::error::short_id(id)
         ))
     };
     if let (Ok(a), Ok(b)) = (fs::canonicalize(file), fs::canonicalize(ledger))
@@ -282,8 +288,8 @@ impl Adoption {
 pub(super) fn nothing_to_adopt(ledger: &Path, pass_path: &Path) -> Error {
     Error::Usage(format!(
         "the ledger {} matches its witness, so there is nothing to adopt. Adopt only after the ledger was lost or changed, or when it has no witness; run `hallpass status` to see the current count. If the ledger and the state directory were both restored from an older copy, run `hallpass doctor --pass {} --checkpoint CHECKPOINT` with a checkpoint you retained elsewhere. Nothing was recorded",
-        ledger.display(),
-        pass_path.display()
+        shell_path(ledger),
+        shell_path(pass_path)
     ))
 }
 
@@ -389,8 +395,9 @@ pub(super) fn noted_totals(
     let (Some(w), Some(note)) = (witness, note) else {
         if carry_noted {
             return Err(Error::Usage(format!(
-                "--carry-noted-totals: no damage is noted for the witness of pass `{id}`, so there are no noted totals to carry; nothing was recorded. Run `hallpass ledger adopt --pass {} --preview` without it",
-                pass_path.display()
+                "--carry-noted-totals: no damage is noted for the witness of pass `{id_s}`, so there are no noted totals to carry; nothing was recorded. Run `hallpass ledger adopt --pass {} --preview` without it",
+                shell_path(pass_path),
+                id_s = crate::error::short_id(id)
             )));
         }
         return Ok(None);
@@ -400,7 +407,7 @@ pub(super) fn noted_totals(
             id,
             &format!(
                 "a command found that it records spent: {1} at sequence {2}, while the verified ledger had spent: {3} there, and an adoption would carry those totals. Put the ledger back beside the pass, or a backup that holds sequence {2}. If no copy is left, run `hallpass ledger adopt --pass {0} --preview --carry-noted-totals`, review it, then `hallpass ledger adopt --pass {0} --reason \"...\" --carry-noted-totals --token TOKEN`: it carries, per counter, the higher of the two totals",
-                pass_path.display(),
+                shell_path(pass_path),
                 totals_text(&note.recorded),
                 note.seq,
                 totals_text(&note.verified)
@@ -450,7 +457,7 @@ pub(super) fn check_token_shape(token: &str, pass_path: &Path) -> Result<(), Err
     }
     Err(Error::Usage(format!(
         "`{token}` is not an adoption token (a token looks like v1:sha256:<64 hex digits>); nothing was recorded. Run `hallpass ledger adopt --pass {} --preview` and use the token it prints",
-        pass_path.display()
+        shell_path(pass_path)
     )))
 }
 
@@ -458,7 +465,7 @@ pub(super) fn check_token_shape(token: &str, pass_path: &Path) -> Result<(), Err
 pub(super) fn stale_token(pass_path: &Path) -> Error {
     Error::Usage(format!(
         "the adoption token is stale: the pass, the ledger or the witness changed since that preview; nothing was recorded. Run `hallpass ledger adopt --pass {} --preview` again and use the new token",
-        pass_path.display()
+        shell_path(pass_path)
     ))
 }
 

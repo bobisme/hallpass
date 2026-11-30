@@ -748,9 +748,9 @@ fn shared_directory_mode_warning(dir: &Path, mode: u32) -> Option<String> {
     };
     Some(format!(
         "the directory {} (mode {:04o}) holds the pass, its ledger and its lock file, and {who} can rename or delete them there without the sticky bit, which the file-mode checks do not see; run `chmod go-w {}`",
-        dir.display(),
+        crate::error::shell_path(dir),
         mode & 0o7777,
-        dir.display()
+        crate::error::shell_path(dir)
     ))
 }
 
@@ -1187,7 +1187,7 @@ fn not_a_pass(path: &Path, text: &str) -> Option<String> {
     };
     Some(format!(
         "this file is {kind} of pass {}, which {NOT_A_PASS}; do not edit it; {pass_file}",
-        crate::display_quoted(id)
+        crate::display_quoted(&crate::error::short_id(id))
     ))
 }
 

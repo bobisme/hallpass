@@ -1,4 +1,5 @@
 use super::*;
+use crate::error::shell_path;
 
 pub(super) fn refusal_json(refusal: &Refusal) -> Value {
     json!({ "code": refusal.code.as_str(), "message": refusal.message })
@@ -99,10 +100,7 @@ pub(super) fn more_how(command: &str, file: Option<&Path>) -> String {
                 "spend" | "ledger adopt" | "ledger references" | "ledger repair"
             ) =>
         {
-            format!(
-                "`hallpass --verbose doctor --pass {}`",
-                cli_short::shell_word(&file.display().to_string())
-            )
+            format!("`hallpass --verbose doctor --pass {}`", shell_path(file))
         }
         _ => "add --verbose for the full text".to_owned(),
     }
@@ -122,14 +120,11 @@ pub(super) fn witness_link_next(
         {
             Some(format!(
                 "run `hallpass doctor --pass {}` for the steps that fix the link",
-                cli_short::shell_word(&file.display().to_string())
+                shell_path(file)
             ))
         }
         (Error::WitnessUnavailable { detail, dir, .. }, Some(file)) if command != "doctor" => {
-            let doctor = format!(
-                "run `hallpass doctor --pass {}`",
-                cli_short::shell_word(&file.display().to_string())
-            );
+            let doctor = format!("run `hallpass doctor --pass {}`", shell_path(file));
             let dir = dir.as_deref().unwrap_or_else(|| Path::new("."));
             match crate::WriteCause::of_text(detail, dir)? {
                 crate::WriteCause::NoSpace => {

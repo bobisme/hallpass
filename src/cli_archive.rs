@@ -1,4 +1,5 @@
 use super::*;
+use crate::error::shell_path;
 
 /// `archive` stores bytes only. It never writes a signature record, so it
 /// cannot upgrade a digest's provenance, and a record already there stays.
@@ -98,7 +99,7 @@ pub(super) fn retrieve(directory: &Path, digest: &str, output: Option<&Path>) ->
                     json: json!({"command": "archive get", "result": "ok", "digest": digest, "output": path.display().to_string(), "mode": "0600", "length": bytes.len()}),
                     text: format!(
                         "Retrieved {digest} to {} (mode 0600, {} bytes)\n",
-                        safe(&path.display().to_string()),
+                        shell_path(path),
                         bytes.len()
                     ),
                 };
@@ -162,7 +163,7 @@ pub(super) fn checkpoint(file: &Path, output: Option<&Path>) -> Output {
                 text = format!(
                     "Checkpoint at sequence {} written to {} (mode 0600, {} bytes)\n",
                     checkpoint.seq,
-                    safe(&path.display().to_string()),
+                    shell_path(path),
                     text.len()
                 );
             }

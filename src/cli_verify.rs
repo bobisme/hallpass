@@ -1,5 +1,6 @@
 //! Verify a detached approval signature using the installed OpenSSH verifier,
 //! for `pass verify` and for the audits' `--allowed-signers`.
+use crate::error::shell_path;
 use std::cell::Cell;
 use std::collections::hash_map::RandomState;
 use std::fs::{DirBuilder, OpenOptions};
@@ -629,7 +630,7 @@ fn ssh_keygen() -> Result<Command, Error> {
     if !pinned.is_absolute() {
         return Err(Error::Usage(format!(
             "{SSH_KEYGEN_VARIABLE} is {}, not an absolute path; set it to the absolute path of OpenSSH ssh-keygen, such as /usr/bin/ssh-keygen, or unset it to use ssh-keygen on PATH",
-            quoted(&pinned.to_string_lossy())
+            crate::error::shell_path(&pinned)
         )));
     }
     Ok(Command::new(pinned))
@@ -955,10 +956,10 @@ pub fn verify_approval(
             let earlier = matches!(&record, Some(ArchivedSignature::KeptEarlier(_)));
             let retained = match (&kept, archive) {
                 (Some(other), Some(dir)) => {
-                    let base = format!("{}/{digest}", dir.display());
+                    let base = format!("{}/{digest}", shell_path(dir));
                     format!(
                         " NOT stored: the archive in {} keeps the record of {}. To record this signature, move {} and {} aside, then run pass verify --archive again.",
-                        safe(&dir.display().to_string()),
+                        shell_path(dir),
                         quoted(other),
                         safe(&format!("{base}.sig")),
                         safe(&format!("{base}.approval"))
@@ -966,12 +967,12 @@ pub fn verify_approval(
                 }
                 (None, Some(dir)) if earlier => format!(
                     " Retained the exact bytes in {}; the archive keeps an earlier signature record of {} for them.",
-                    safe(&dir.display().to_string()),
+                    shell_path(dir),
                     quoted(principal)
                 ),
                 (None, Some(dir)) => format!(
                     " Retained the exact bytes and a signature record in {}.",
-                    safe(&dir.display().to_string())
+                    shell_path(dir)
                 ),
                 _ => String::new(),
             };
@@ -986,7 +987,7 @@ pub fn verify_approval(
                 text: format!(
                     "Verified signature from {}{as_of} over pass {} ({}), made with {}.{retained} Supply this digest for the live policy check.\n",
                     quoted(principal),
-                    loaded.pass.id,
+                    crate::error::short_id(&loaded.pass.id),
                     digest,
                     key_text(&signer),
                 ),

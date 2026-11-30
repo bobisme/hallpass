@@ -34,6 +34,7 @@
 //! shared and every ledger line counts as new: a count that may be too
 //! high, never too low.
 
+use crate::error::shell_path;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 use std::io::Read as _;
@@ -663,8 +664,8 @@ impl Given {
     /// says why an adoption cannot act on it.
     pub(super) fn behind(&self, loaded: &LoadedPass) -> Result<CheckpointGap, Error> {
         let cover = compare_checkpoint(loaded, &self.checkpoint)?;
-        let pass = loaded.path.display();
-        let file = self.file.display();
+        let pass = shell_path(&loaded.path);
+        let file = shell_path(&self.file);
         let cp = &self.checkpoint;
         let id = &loaded.pass.id;
         let ledger = quote_path(ledger_path(&loaded.path));
@@ -674,10 +675,11 @@ impl Given {
                 if gap.recorded.is_none() =>
             {
                 Err(refuse(format!(
-                    "the checkpoint {} records no totals (a hallpass before this one exported it), so it shows that entries of pass `{id}` up to sequence {} are missing, but not what they counted; nothing was recorded. {}",
+                    "the checkpoint {} records no totals (a hallpass before this one exported it), so it shows that entries of pass `{id_s}` up to sequence {} are missing, but not what they counted; nothing was recorded. {}",
                     quote_path(&self.file),
                     gap.checkpoint_seq,
-                    no_merge_step(&file, cp.seq)
+                    no_merge_step(&file, cp.seq),
+                    id_s = crate::error::short_id(id)
                 )))
             }
             CheckpointCover::Behind(gap) | CheckpointCover::Parted(gap)
@@ -707,8 +709,10 @@ impl Given {
                 cp.seq
             ))),
             CheckpointCover::Foreign { checkpoint_id } => Err(refuse(format!(
-                "the checkpoint {} is for pass `{checkpoint_id}`, not `{id}`; nothing was recorded. Give the checkpoint exported for this pass",
-                quote_path(&self.file)
+                "the checkpoint {} is for pass `{checkpoint_id_s}`, not `{id_s}`; nothing was recorded. Give the checkpoint exported for this pass",
+                quote_path(&self.file),
+                checkpoint_id_s = crate::error::short_id(&checkpoint_id),
+                id_s = crate::error::short_id(id)
             ))),
             CheckpointCover::Contradicted(contradiction) => Err(refuse(format!(
                 "{ledger} holds the line the checkpoint {file} commits to (sequence {}), but the checkpoint's {} part contradicts it: {}. Nothing was recorded. Give the checkpoint exported from this ledger, then run `hallpass ledger adopt --pass {pass} --checkpoint CHECKPOINT --preview` again",
@@ -734,8 +738,8 @@ impl Given {
             "--checkpoint: the ledger changed while the adoption waited for its lock (it now ends at sequence {}, not {}), so what the checkpoint shows about it must be found again; nothing was recorded. Run `hallpass doctor --pass {} --checkpoint {}` again",
             parsed.seq,
             gap.ledger_seq,
-            pass_path.display(),
-            self.file.display()
+            shell_path(pass_path),
+            shell_path(&self.file)
         )))
     }
 

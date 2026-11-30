@@ -190,7 +190,7 @@ fn several_passes_are_listed_and_nothing_is_guessed() {
     assert_eq!(out.status.code(), Some(1));
     let text = stderr(&out);
     assert!(
-        text.contains("3 *.pass.toml files: \"a.pass.toml\", \"b.pass.toml\", \"c.pass.toml\"."),
+        text.contains("3 *.pass.toml files: a.pass.toml, b.pass.toml, c.pass.toml."),
         "{text}"
     );
     assert!(text.contains("give --pass FILE to name one"), "{text}");

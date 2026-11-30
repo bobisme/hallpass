@@ -6,6 +6,7 @@
 //! (and removing) a temporary file, and [`WriteCause`] sorts the error so
 //! that a next step can name the real fix.
 
+use crate::error::shell_path;
 use std::fs::{self, OpenOptions};
 use std::io;
 use std::os::unix::fs::OpenOptionsExt;
@@ -105,7 +106,7 @@ impl WriteCause {
     /// permission and for other errors, whose message says it.
     #[must_use]
     pub fn problem(self, place: &Path) -> Option<String> {
-        let place = crate::display_quoted(&place.display().to_string());
+        let place = shell_path(place);
         match self {
             Self::ReadOnly => Some(format!(
                 "the file system that holds {place} is mounted read-only"

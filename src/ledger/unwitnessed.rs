@@ -14,6 +14,7 @@
 //! same case: the witness and its notes are one file, so nothing shows that
 //! a witness was recorded here (see `tests/witness_lost.rs`).
 
+use crate::error::shell_path;
 use std::path::Path;
 
 use super::{LedgerView, WitnessStatus};
@@ -62,11 +63,13 @@ impl LedgerView {
 pub(super) fn warning(pass_id: &str, pass: &Path, seq: u64) -> String {
     if seq == 0 {
         return format!(
-            "there is no witness for pass `{pass_id}` yet; its ledger has no entries, so the first spend records one"
+            "there is no witness for pass `{pass_id_s}` yet; its ledger has no entries, so the first spend records one",
+            pass_id_s = crate::error::short_id(pass_id)
         );
     }
     format!(
-        "there is no witness for pass `{pass_id}` in this state directory, but its ledger has entries (last logical sequence {seq}): it was copied or moved here (from another machine, account or state directory, or a backup). Spends, permits and capacity refuse it as ledger-unwitnessed until it is adopted. Run `hallpass doctor --pass {}`, which names the safe step.",
-        crate::error::shell_word(&pass.display().to_string())
+        "there is no witness for pass `{pass_id_s}` in this state directory, but its ledger has entries (last logical sequence {seq}): it was copied or moved here (from another machine, account or state directory, or a backup). Spends, permits and capacity refuse it as ledger-unwitnessed until it is adopted. Run `hallpass doctor --pass {}`, which names the safe step.",
+        shell_path(pass),
+        pass_id_s = crate::error::short_id(pass_id)
     )
 }

@@ -157,7 +157,7 @@ fn status_warns_and_names_doctor_but_keeps_its_exit_code() {
         .find(|w| w.contains("ledger-clock-mix"))
         .unwrap_or_else(|| panic!("no clock-mix warning in {warnings:?}"));
     assert!(
-        warning.contains("hallpass doctor --pass \"p.toml\""),
+        warning.contains("hallpass doctor --pass p.toml"),
         "{warning}"
     );
     assert!(warning.len() <= 600, "{warning}");

@@ -55,6 +55,7 @@ pub(super) fn exists(path: &Path) -> Result<bool, Error> {
 /// Compare the ledger (or its absence) with the witness. The errors are the
 /// cases that fail closed; the second value is where the witness last saw
 /// the ledger, when that was another path.
+#[allow(clippy::too_many_lines)] // One comparison with every ledger-and-witness case.
 pub(super) fn compare(
     pass_path: &Path,
     ledger: &Path,
@@ -149,10 +150,16 @@ pub(super) fn compare(
                 if Path::new(other).exists() {
                     let _ = write!(
                         detail,
-                        "; another ledger for pass `{pass_id}` exists at {other}: if two pass files share this id, give one of them its own id"
+                        "; another ledger for pass `{pass_id_s}` exists at {}: if two pass files share this id, give one of them its own id",
+                        crate::error::shell_word(other),
+                        pass_id_s = crate::error::short_id(pass_id)
                     );
                 } else {
-                    let _ = write!(detail, "; the witness last saw the ledger at {other}");
+                    let _ = write!(
+                        detail,
+                        "; the witness last saw the ledger at {}",
+                        crate::error::shell_word(other)
+                    );
                 }
             }
             // A copy of the pass and ledger spent from elsewhere: the ledger
@@ -432,8 +439,9 @@ pub(super) fn unreadable_refusal(
     Error::Io {
         path: path.to_path_buf(),
         message: format!(
-            "the witness last saw the ledger of pass `{pass_id}` here, but hallpass could not read this file ({}). It may be the intact ledger, and adopting beside it would start a second count, so nothing was recorded. Put the real ledger file here in place of a link, or make it readable by this user, then run the command again. If this file is not a ledger of this pass, move it away first.",
-            without_stop(why)
+            "the witness last saw the ledger of pass `{pass_id_s}` here, but hallpass could not read this file ({}). It may be the intact ledger, and adopting beside it would start a second count, so nothing was recorded. Put the real ledger file here in place of a link, or make it readable by this user, then run the command again. If this file is not a ledger of this pass, move it away first.",
+            without_stop(why),
+            pass_id_s = crate::error::short_id(pass_id)
         ),
     }
 }
@@ -557,7 +565,8 @@ pub(super) fn warnings(
         // same state directory). A copy with a witness of its own, on
         // another machine, account or state directory, stays live.
         out.push(format!(
-            "the witness last saw this ledger at {from}; it was moved or copied. Spend from one copy only. A copy that uses this same state directory will now be refused as changed. A copy on another machine, account or state directory has its own witness and is not refused: it stays live until its ledger is moved away there, after which it is refused as `ledger-missing`"
+            "the witness last saw this ledger at {}; it was moved or copied. Spend from one copy only. A copy that uses this same state directory will now be refused as changed. A copy on another machine, account or state directory has its own witness and is not refused: it stays live until its ledger is moved away there, after which it is refused as `ledger-missing`",
+            crate::error::shell_word(from)
         ));
     }
     out

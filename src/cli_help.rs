@@ -175,7 +175,7 @@ fn guide(name: &str) -> Guide {
             "Review the owner, literal destinations, window, ceilings and warnings.\nSave the digest it prints: give it to permits --digest and spend --digest.",
             "hallpass spend COUNTER --to ADDR:PORT/PROTO --digest DIGEST",
             &["windows", "digest", "witness"],
-            "A valid window alone grants no target or debit.",
+            "A valid window alone grants no target or debit.\nA pass id made by pass id is shown as hp1- and its first 16 digits; add --verbose, or use --format json, for the whole id.",
         ),
         "doctor" => g(
             &[

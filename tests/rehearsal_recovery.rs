@@ -251,8 +251,8 @@ fn the_clock_mix_message_and_doctor_name_the_safe_recovery() {
     assert_eq!(refused["error"]["code"], "ledger-clock-mix", "{refused}");
     let message = refused["error"]["message"].as_str().expect("message");
     for part in [
-        "move the rehearsal ledger aside and keep it (`mv -n \"p.toml.ledger\" \"p.toml.ledger.rehearsal\"`)",
-        "then run `hallpass ledger adopt --pass \"p.toml\" --preview --drop-rehearsal \"p.toml.ledger.rehearsal\"`",
+        "move the rehearsal ledger aside and keep it (`mv -n p.toml.ledger p.toml.ledger.rehearsal`)",
+        "then run `hallpass ledger adopt --pass p.toml --preview --drop-rehearsal p.toml.ledger.rehearsal`",
         "If it refuses, use a pass with a new id, with no ledger yet.",
     ] {
         assert!(message.contains(part), "{part}: {message}");
@@ -356,7 +356,7 @@ fn moved_aside_the_rehearsal_is_adopted_with_nothing_carried() {
     ]);
     assert!(
         text.contains(
-            "Carry: nothing (the witness's requests 3 are rehearsal units: \"p.toml.ledger.rehearsal\" proves that every entry was recorded under a test clock, so --drop-rehearsal carries none of them)."
+            "Carry: nothing (the witness's requests 3 are rehearsal units: p.toml.ledger.rehearsal proves that every entry was recorded under a test clock, so --drop-rehearsal carries none of them)."
         ),
         "{text}"
     );
@@ -556,7 +556,7 @@ fn a_live_witness_edited_to_look_like_a_rehearsal_is_never_dropped() {
     env.move_aside();
     let message = drop_refusal(&env, ASIDE);
     for part in [
-        "--drop-rehearsal: \"p.toml.ledger.rehearsal\" does not prove that the witness of pass `live-pass` counts only a rehearsal",
+        "--drop-rehearsal: p.toml.ledger.rehearsal does not prove that the witness of pass `live-pass` counts only a rehearsal",
         "entry 1 was recorded at the real time, so it may be live work",
         "Nothing was recorded",
     ] {
@@ -577,7 +577,7 @@ fn a_file_that_is_not_the_witnessed_ledger_proves_nothing() {
     // No such file.
     let message = drop_refusal(&env, "nowhere.ledger");
     assert!(
-        message.contains("\"nowhere.ledger\" does not prove")
+        message.contains("nowhere.ledger does not prove")
             && message.contains("it is not an intact ledger of this pass"),
         "{message}"
     );

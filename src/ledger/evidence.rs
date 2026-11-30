@@ -14,6 +14,7 @@ pub use crate::archive::{
     retrieve_pass,
 };
 
+use crate::error::shell_path;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use serde::Serialize;
@@ -1460,7 +1461,7 @@ fn damaged_totals(
                     &format!(
                         "it records sequence {}, but {} holds the line it names at sequence {seq}, with spent: {} there",
                         w.seq,
-                        crate::display_quoted(&path.display().to_string()),
+                        shell_path(path),
                         crate::witness::totals_text(&spent)
                     ),
                 )
@@ -1479,7 +1480,7 @@ fn damaged_totals(
                     "it records spent: {} at sequence {}, but {} holds the witnessed line with spent: {} there",
                     crate::witness::totals_text(&w.totals),
                     w.seq,
-                    crate::display_quoted(&path.display().to_string()),
+                    shell_path(path),
                     crate::witness::totals_text(spent)
                 ),
             )
@@ -1507,7 +1508,10 @@ pub fn compare_backups_with_ancestry(
     let witness = match state.read(id) {
         Ok(Some(w)) => Some(w),
         Ok(None) => {
-            warnings.push(format!("There is no local witness for pass {id}."));
+            warnings.push(format!(
+                "There is no local witness for pass {id_s}.",
+                id_s = crate::error::short_id(id)
+            ));
             None
         }
         Err(e) => {

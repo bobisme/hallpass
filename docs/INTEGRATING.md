@@ -845,6 +845,10 @@ request the actual approval time instead of guessing one.
 For example, run `hallpass pass id --owner "Pat Owner" --reference
 "Change 9812 / Voice edge (approved)"` and copy the printed ID into the pass.
 Keep the reference exactly as written when revising destinations or ceilings.
+In text output an ID made this way is shown short, as `hp1-` and its first 16
+digits (64 bits); `--verbose`, `--format json`, the ledger, the state file
+name and `pass id` give it in full. An ID the owner chose is always shown in
+full. Copy an ID from one of those, not from text output.
 `pass id` checks the owner and reference with the pass text rules
 (PASS-FORMAT.md, "General rules") and prints no ID for text a pass could
 not hold, such as a zero-width space or a no-break space. In Rust,

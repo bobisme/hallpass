@@ -405,7 +405,7 @@ fn a_pass_rewritten_in_place_is_warned_about_once() {
     assert_eq!(inode(&pass), before);
     let warned = case.stderr(&["permits", "--pass", "p.toml", "--to", TO]);
     assert!(
-        warned.contains("the pass file \"p.toml\" was changed in place since hallpass last read it: the same file was rewritten, not replaced."),
+        warned.contains("the pass file p.toml was changed in place since hallpass last read it: the same file was rewritten, not replaced."),
         "{warned}"
     );
     assert!(

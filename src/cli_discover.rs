@@ -8,7 +8,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use crate::{Error, display_quoted};
+use crate::Error;
 
 /// The file name `init` writes when it is given no FILE.
 pub const DEFAULT_PASS_NAME: &str = "engagement.pass.toml";
@@ -113,7 +113,7 @@ pub fn discover_in(dir: &Path) -> Result<PathBuf, Error> {
             let shown: Vec<String> = names
                 .iter()
                 .take(LISTED)
-                .map(|n| display_quoted(&n.to_string_lossy()))
+                .map(|n| crate::error::shell_word(&n.to_string_lossy()))
                 .collect();
             let more = if total > LISTED {
                 format!(" and {} more", total - LISTED)

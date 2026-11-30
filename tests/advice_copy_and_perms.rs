@@ -147,7 +147,7 @@ fn an_unwritable_directory_is_named_with_the_chmod() {
     let (code, text) = spend(d, "eng/p.pass.toml");
     fs::set_permissions(d.join("eng"), fs::Permissions::from_mode(0o700)).expect("mode");
     assert_ne!(code, 0, "{text}");
-    assert!(text.contains("chmod u+w \"eng\""), "{text}");
+    assert!(text.contains("chmod u+w eng"), "{text}");
     assert!(!text.contains("owner and mode"), "{text}");
 }
 
@@ -164,5 +164,5 @@ fn a_read_only_ledger_gets_the_chmod_600() {
     fs::set_permissions(&ledger, fs::Permissions::from_mode(0o400)).expect("mode");
     let (code, text) = spend(d, "p.pass.toml");
     assert_ne!(code, 0, "{text}");
-    assert!(text.contains("chmod 600 \"p.pass.toml.ledger\""), "{text}");
+    assert!(text.contains("chmod 600 p.pass.toml.ledger"), "{text}");
 }

@@ -31,6 +31,7 @@
 //! and a token from the preview guards the cut: the pass, the ledger and
 //! the witness must be as the preview saw them.
 
+use crate::error::shell_path;
 use std::fs::{File, OpenOptions};
 use std::io::{BufReader, Read as _, Seek as _, SeekFrom};
 use std::os::unix::fs::FileExt as _;
@@ -105,7 +106,7 @@ pub fn preview_drop_counted_torn_tail(
     if super::newline::preview_restore_final_newline(pass_path, state).is_ok() {
         return Err(Error::Usage(format!(
             "the last line of the ledger is whole and is the line the witness recorded; only its line end is missing. Nothing was changed. Run `hallpass ledger repair --pass {} --restore-final-newline --preview`: it adds the line end and keeps the line",
-            pass_path.display()
+            shell_path(pass_path)
         )));
     }
     preview(pass_path, state, true)
@@ -216,7 +217,7 @@ fn drop_tail(
     if loaded.pass.id != id || torn.token != token {
         return Err(Error::Usage(format!(
             "the repair token is stale: the pass, the ledger or the witness changed since that preview (or it is the token of the other form, with or without --counted); nothing was changed. Run `hallpass ledger repair --pass {} --drop-torn-tail{} --preview` again and use the new token",
-            pass_path.display(),
+            shell_path(pass_path),
             if counted { " --counted" } else { "" }
         )));
     }
@@ -243,7 +244,7 @@ fn check_token_shape(token: &str, pass_path: &Path) -> Result<(), Error> {
     Err(Error::Usage(format!(
         "{} is not a repair token (a token looks like {TOKEN_PREFIX}sha256:<64 hex digits>); nothing was changed. Run `hallpass ledger repair --pass {} --drop-torn-tail --preview` and use the token it prints",
         super::display_quoted(token),
-        pass_path.display()
+        shell_path(pass_path)
     )))
 }
 
@@ -252,8 +253,8 @@ pub(super) fn open_ledger(pass_path: &Path, path: &Path, write: bool) -> Result<
     if !exists(path)? {
         return Err(Error::Usage(format!(
             "there is no ledger at {}, so there is no cut-short line to drop; nothing was changed. Run `hallpass status --pass {}` to see the state of the pass",
-            path.display(),
-            pass_path.display()
+            shell_path(path),
+            shell_path(pass_path)
         )));
     }
     let file = open_no_follow(path, OpenOptions::new().read(true).write(write))?;
@@ -280,7 +281,7 @@ fn inspect(
     let refuse = |problem: String, action: &str| Error::Usage(refuse_text(problem, action));
     let status = format!(
         "Run `hallpass status --pass {}` to see whether the ledger is damaged",
-        pass_path.display()
+        shell_path(pass_path)
     );
     let len = file.metadata().map_err(|e| Error::io(path, &e))?.len();
     let nul_start = nul_tail_start(file, len).map_err(|e| Error::io(path, &e))?;
@@ -292,7 +293,7 @@ fn inspect(
         return Err(refuse(
             format!(
                 "the ledger {} has no complete line, not even its header",
-                path.display()
+                shell_path(path)
             ),
             BACKUP,
         ));
@@ -301,7 +302,7 @@ fn inspect(
         return Err(refuse(
             format!(
                 "the last line of the ledger {} ends with a line end, so it is not cut short",
-                path.display()
+                shell_path(path)
             ),
             &status,
         ));
@@ -311,7 +312,7 @@ fn inspect(
         return Err(refuse(
             format!(
                 "there is no witness for pass `{}`, so nothing proves that the cut-short line was never counted",
-                loaded.pass.id
+                crate::error::short_id(&loaded.pass.id)
             ),
             BACKUP,
         ));
@@ -328,7 +329,7 @@ fn inspect(
             return Err(Error::Usage(format!(
                 "the witness recorded sequence {}, which the complete lines of the ledger hold, so it never counted the cut-short line. Nothing was changed. Run `hallpass ledger repair --pass {} --drop-torn-tail --preview` without --counted: it removes the line and needs no adoption",
                 witness.seq,
-                pass_path.display()
+                shell_path(pass_path)
             )));
         }
         Ok((WitnessStatus::Matches | WitnessStatus::Extended { .. }, _)) => {}
@@ -341,7 +342,7 @@ fn inspect(
                 "--counted removes only the one line the witness recorded past the complete lines of the ledger it last saw, but the witness recorded sequence {} of {}, and the complete lines of {} end at sequence {}. Nothing was changed. {BACKUP}",
                 witness.seq,
                 witness.ledger,
-                path.display(),
+                shell_path(path),
                 parsed.seq
             )));
         }
@@ -354,14 +355,14 @@ fn inspect(
                 &if witness.seq == parsed.seq + 1 {
                     format!(
                         "If that line is whole and only its line end is missing, `hallpass ledger repair --pass {0} --restore-final-newline --preview` checks it against the witness and adds the line end. Otherwise: {1}. With no backup, the last resort keeps the {2} complete lines: `hallpass ledger repair --pass {0} --drop-torn-tail --counted --preview` removes the cut-short line (keeping a copy), and then `hallpass ledger adopt --pass {0} --preview` adopts the ledger in place and carries the counted line from the witness",
-                        pass_path.display(),
+                        shell_path(pass_path),
                         BACKUP.replacen('R', "r", 1),
                         parsed.seq
                     )
                 } else {
                     format!(
                         "If that line is whole and only its line end is missing, `hallpass ledger repair --pass {0} --restore-final-newline --preview` checks it against the witness and adds the line end. Otherwise: {1}. With no backup, the last resort is to move the ledger aside (keep it) and run `hallpass ledger adopt --pass {0} --preview`, then `hallpass ledger adopt --pass {0} --reason \"...\" --token TOKEN`: the pass is then ledger-missing, and the adoption starts a new ledger that carries the witness totals. The receipts in the moved ledger are not in the new chain",
-                        pass_path.display(),
+                        shell_path(pass_path),
                         BACKUP.replacen('R', "r", 1)
                     )
                 },
@@ -436,7 +437,7 @@ fn parse_prefix(
     .map_err(|e| match e {
         Error::LedgerCorrupt { line, detail, .. } => Error::Usage(format!(
             "the ledger {} is damaged at line {line}, before its cut-short last line: {}. Dropping the last line would not repair it, so nothing was changed. {BACKUP}",
-            path.display(),
+            shell_path(path),
             detail.strip_suffix('.').unwrap_or(&detail)
         )),
         other => other,
@@ -557,7 +558,7 @@ fn keep_copy(ledger: &Path, next: u64, bytes: &[u8]) -> Result<PathBuf, Error> {
     }
     Err(Error::Usage(format!(
         "{} and 99 numbered copies beside it already exist; nothing was changed. Move the old copies of removed lines elsewhere, then run the command again",
-        first.display()
+        shell_path(&first)
     )))
 }
 

@@ -194,7 +194,7 @@ pub fn display_quoted(text: &str) -> String {
 }
 
 /// Whether [`display_safe`] writes `c` as `\u{…}`.
-pub(super) fn needs_escape(c: char) -> bool {
+pub fn needs_escape(c: char) -> bool {
     c.is_control() || is_disguising(c)
 }
 

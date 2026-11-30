@@ -1,4 +1,5 @@
 use super::*;
+use crate::error::shell_path;
 
 /// Counter name, amount spent, and the pass's total for it.
 pub(super) type Total<'a> = (&'a str, u64, Option<u64>);
@@ -204,9 +205,13 @@ pub(super) fn ledger_text(
     let (entries, debits, adoptions) = (&selected.entries, &selected.debits, &selected.adoptions);
     let pass = &loaded.pass;
     let mut text = String::new();
-    let ledger_shown = safe(&view.path.display().to_string()).into_owned();
+    let ledger_shown = shell_path(&view.path);
     if view.exists {
-        let _ = writeln!(text, "Ledger of pass {} ({ledger_shown})", pass.id);
+        let _ = writeln!(
+            text,
+            "Ledger of pass {} ({ledger_shown})",
+            crate::error::short_id(&pass.id)
+        );
         text.push_str(&rehearsal_text(view));
         if let Some(c) = counter {
             let _ = writeln!(
@@ -270,7 +275,7 @@ pub(super) fn ledger_text(
         let _ = writeln!(
             text,
             "No ledger yet for pass {} ({ledger_shown} does not exist): nothing has been spent.",
-            pass.id
+            crate::error::short_id(&pass.id)
         );
     }
     text.push_str("Totals:\n");

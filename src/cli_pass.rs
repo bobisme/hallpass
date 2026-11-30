@@ -1,4 +1,5 @@
 use super::*;
+use crate::error::shell_path;
 
 pub(super) fn window_json(pass: &Pass, state: &WindowState) -> Value {
     let seconds = |d: &Duration| d.whole_seconds().max(0);
@@ -57,8 +58,8 @@ pub(super) fn init(file: &Path) -> Output {
             json: json!({ "command": "init", "result": "ok", "file": file.display().to_string() }),
             text: format!(
                 "Wrote {} (mode 0600). It approves nothing: fill it in from the owner's written approval, then run `hallpass check --pass {}`.\n",
-                file.display(),
-                file.display()
+                shell_path(file),
+                shell_path(file)
             ),
         },
         Err(e) => error_output("init", Some(file), &e),
@@ -111,8 +112,8 @@ pub(super) fn check(file: &Path, clock: &Clock) -> Output {
                 }),
                 text: format!(
                     "{}: OK, pass {} with {} destination(s) and {} ceiling(s). Declared breadth: IPv4 {}, IPv6 {}. The window is checked by `hallpass status`.\nDigest: {}\n{required_term}{target_term}",
-                    file.display(),
-                    loaded.pass.id,
+                    shell_path(file),
+                    crate::error::short_id(&loaded.pass.id),
                     loaded.pass.destinations.len(),
                     loaded.pass.ceilings.len(),
                     breadth.ipv4,
@@ -144,7 +145,8 @@ pub(super) fn consumer_coverage(file: &Path, tokens: &[String]) -> Output {
     };
     let mut text = format!(
         "Declared consumer coverage for {} ({}): {result}.\n",
-        report.pass_id, report.digest
+        crate::error::short_id(&report.pass_id),
+        report.digest
     );
     for f in &report.findings {
         let _ = writeln!(text, "{f}");
@@ -195,7 +197,7 @@ pub(super) fn review_lint(file: &Path, clock: &Clock, strict: bool) -> Output {
         "{} advisory finding(s) and {} warning(s) for {}\n",
         findings.len() + ports.len() + edges.len(),
         warnings.len(),
-        loaded.pass.id
+        crate::error::short_id(&loaded.pass.id)
     );
     if truncated {
         text.push_str("Additional overlaps omitted after 256 findings.\n");
@@ -434,9 +436,9 @@ pub(super) fn status_text(
     let pass = &loaded.pass;
     let mut text = format!(
         "Pass {} {} ({})\nApproved by: {} (reference: {})\nOperator: {}\nWindow: {}\n",
-        pass.id,
+        crate::error::short_id(&pass.id),
         quoted(&pass.name),
-        safe(&file.display().to_string()),
+        shell_path(file),
         safe(&pass.approval.owner),
         safe(&pass.approval.reference),
         safe(&pass.approval.operator),
@@ -538,7 +540,8 @@ pub(super) fn rehearse(file: &Path, scenario: &Path) -> Output {
     };
     let mut text = format!(
         "Simulation: {outcome} for {} ({})\n",
-        report.pass_id, report.digest
+        crate::error::short_id(&report.pass_id),
+        report.digest
     );
     for step in &report.steps {
         let _ = writeln!(text, "  {} at {}: {}", step.id, step.at, step.status);

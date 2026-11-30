@@ -19,6 +19,8 @@
 //!   for ("If ...", "For a ledger, ..."). The rule drops explanation, never a command that is the
 //!   only way out, because `Next:` and the pointer always remain.
 
+use crate::error::shell_path;
+pub use crate::error::shell_word;
 use crate::{BLANK_LINE, COPY_IN_USE, CUT_SHORT, Error, LastResort, MOVED_ON_PURPOSE, NUL_LINE};
 
 use super::readable::{self, BULLETS};
@@ -52,7 +54,7 @@ pub fn error(
             let seen = if same_file(&m.last_seen, &m.path) {
                 String::new()
             } else {
-                format!("; the ledger was last seen at {}", m.last_seen)
+                format!("; the ledger was last seen at {}", shell_word(&m.last_seen))
             };
             let mut b = vec![format!(
                 "the witness recorded sequence {} (spent: {}){seen}.",
@@ -64,7 +66,7 @@ pub fn error(
                 "Put the ledger back beside the pass if a copy exists. {MOVED_ON_PURPOSE}"
             ));
             if !read_only {
-                let pass = shell_word(&m.pass.display().to_string());
+                let pass = shell_path(&m.pass);
                 b.push(if m.rehearsal {
                     format!("If it is really lost: `hallpass ledger adopt --pass {pass} --preview --carry-rehearsal`.")
                 } else {
@@ -76,7 +78,7 @@ pub fn error(
         Error::LedgerElsewhere(e) => {
             let mut b = vec![format!(
                 "the intact ledger is {} (last logical sequence {}, spent: {}).",
-                e.live.display(),
+                shell_path(&e.live),
                 e.seq,
                 crate::totals_text(&e.totals)
             )];
@@ -87,7 +89,7 @@ pub fn error(
             }
             b.push(e.live_pass.as_ref().map_or_else(
                 || "No pass file is beside it, so this pass file may be that pass, moved without its ledger.".to_owned(),
-                |lp| format!("The pass file beside it is {}, so this is a second pass file with the same id.", lp.display()),
+                |lp| format!("The pass file beside it is {}, so this is a second pass file with the same id.", shell_path(lp)),
             ));
             if !read_only {
                 b.push("Do not run `hallpass ledger adopt` on this pass file: the ledger is not lost.".to_owned());
@@ -135,7 +137,7 @@ pub fn error(
             if !read_only {
                 b.push(format!(
                     "Last resort: `hallpass ledger adopt --pass {} --preview` adopts it in place, keeping its verified entries as receipts.",
-                    shell_word(&pass.display().to_string()),
+                    shell_path(pass),
                 ));
             }
             Some(b)
@@ -172,8 +174,9 @@ fn corrupt(
     read_only: bool,
     counted: bool,
 ) -> Vec<String> {
-    let ledger = path.display().to_string();
-    let pass = shell_word(ledger.strip_suffix(".ledger").unwrap_or("PASS"));
+    let raw = path.display().to_string();
+    let ledger = shell_word(&raw);
+    let pass = shell_word(raw.strip_suffix(".ledger").unwrap_or("PASS"));
     let mut b = vec![format!(
         "{ledger}, line {line}: {}.",
         what.strip_suffix('.').unwrap_or(what)
@@ -528,19 +531,6 @@ pub fn without_repeats(lines: &[String], given: &str) -> Vec<String> {
         }
     }
     out
-}
-
-/// A word as a shell would need it typed.
-pub fn shell_word(word: &str) -> String {
-    let plain = !word.is_empty()
-        && word
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || "-_./=:@%+,".contains(c));
-    if plain {
-        word.to_owned()
-    } else {
-        format!("'{}'", word.replace('\'', "'\\''"))
-    }
 }
 
 /// The short form of a list of warnings, for a reply whose text is short

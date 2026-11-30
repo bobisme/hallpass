@@ -13,7 +13,7 @@ use crate::pass::Problem;
 #[non_exhaustive]
 pub enum Error {
     /// The file could not be read or written.
-    #[error("{}: {message}", path.display())]
+    #[error("{}: {message}", shell_path(path))]
     Io {
         /// The file.
         path: PathBuf,
@@ -23,7 +23,7 @@ pub enum Error {
     /// The path is a symbolic link, which hallpass never follows.
     #[error(
         "{} is a symbolic link; hallpass does not follow links for a pass, a ledger or any other file it reads. Use the path of the real file.",
-        path.display()
+        shell_path(path)
     )]
     Symlink {
         /// The link.
@@ -38,7 +38,7 @@ pub enum Error {
     /// The file is larger than a pass can be.
     #[error(
         "{} is larger than {limit} bytes, too large for a pass; a pass is a short text file: check that this is the pass file.",
-        path.display()
+        shell_path(path)
     )]
     TooLarge {
         /// The file.
@@ -48,9 +48,8 @@ pub enum Error {
     },
     /// Other users may change the file.
     #[error(
-        "{} has mode {mode:04o}, so {who}; run `chmod {fix} {}`, then {advice}.",
-        path.display(),
-        path.display()
+        "{0} has mode {mode:04o}, so {who}; run `chmod {fix} {0}`, then {advice}.",
+        shell_path(path)
     )]
     Insecure {
         /// The file.
@@ -66,10 +65,8 @@ pub enum Error {
     },
     /// Any user can rename or delete files in the directory that holds the pass.
     #[error(
-        "{} has mode {mode:04o}: any user can write it and it lacks the sticky bit, so another user can rename or delete the pass, its ledger and its lock file there, or put an older copy of the pass back; run `chmod go-w {}` (or `chmod +t {}` if the directory must stay shared), then check that the pass is the one the owner approved. Nothing was recorded.",
-        path.display(),
-        path.display(),
-        path.display()
+        "{0} has mode {mode:04o}: any user can write it and it lacks the sticky bit, so another user can rename or delete the pass, its ledger and its lock file there, or put an older copy of the pass back; run `chmod go-w {0}` (or `chmod +t {0}` if the directory must stay shared), then check that the pass is the one the owner approved. Nothing was recorded.",
+        shell_path(path)
     )]
     SharedDirectory {
         /// The directory.
@@ -78,14 +75,17 @@ pub enum Error {
         mode: u32,
     },
     /// A mutable approval must be controlled by the caller or system administrator.
-    #[error("{} is owned by UID {owner}; use a file owned by effective UID {effective} or root after verifying its content", path.display())]
+    #[error(
+        "{} is owned by UID {owner}; use a file owned by effective UID {effective} or root after verifying its content",
+        shell_path(path)
+    )]
     UntrustedOwner {
         path: PathBuf,
         owner: u32,
         effective: u32,
     },
     /// The pass does not validate.
-    #[error("{} is not a valid pass ({} problem(s)); {}", path.display(), problems.len(), invalid_advice(problems))]
+    #[error("{} is not a valid pass ({} problem(s)); {}", shell_path(path), problems.len(), invalid_advice(problems))]
     Invalid {
         /// The pass file.
         path: PathBuf,
@@ -95,7 +95,7 @@ pub enum Error {
     /// The ledger cannot be trusted.
     #[error(
         "the ledger {} is damaged at line {line}: {}. hallpass will not guess the count, so nothing more can be spent under this pass until it is repaired: {}",
-        path.display(),
+        shell_path(path),
         without_stop(detail),
         corrupt_advice(path, *line, detail, *last, *complete)
     )]
@@ -115,8 +115,10 @@ pub enum Error {
     },
     /// The ledger belongs to a different pass id.
     #[error(
-        "the ledger {} belongs to pass `{ledger_id}`, but the pass now says `{pass_id}`. Changing the id does not start a new count. If the owner gave a new approval, write it as a new pass file; otherwise restore id = \"{ledger_id}\".",
-        path.display()
+        "the ledger {} belongs to pass `{shown_ledger}`, but the pass now says `{shown_pass}`. Changing the id does not start a new count. If the owner gave a new approval, write it as a new pass file; otherwise restore id = \"{ledger_id}\".",
+        shell_path(path),
+        shown_ledger = short_id(ledger_id),
+        shown_pass = short_id(pass_id)
     )]
     LedgerForeign {
         /// The ledger file.
@@ -152,9 +154,9 @@ pub enum Error {
     /// The ledger does not contain the line the witness recorded.
     #[error(
         "the ledger {} was changed outside hallpass: {detail} (witness: {}). hallpass will not trust its count. Restore the ledger hallpass last wrote (from a backup); if this ledger is the one to keep, run `hallpass ledger adopt --pass {2} --preview`, review what it carries, then `hallpass ledger adopt --pass {2} --reason \"...\" --token TOKEN`, which records the adoption in the ledger and never lowers a count below what the witness recorded. {3}",
-        path.display(),
-        witness.display(),
-        pass.display(),
+        shell_path(path),
+        shell_path(witness),
+        shell_path(pass),
         LastResort::AdoptInPlace.receipts(None)
     )]
     LedgerChanged {
@@ -185,11 +187,11 @@ pub enum Error {
     /// The witness cannot be read or written, so a spend cannot be checked
     /// against it.
     #[error(
-        "the witness for pass `{pass_id}` cannot be used: {}. hallpass keeps a record of each ledger's last line in its state directory ({}) so that a lost or rewound ledger is noticed, and does not record a spend without it.{}",
+        "the witness for pass `{pass_id_s}` cannot be used: {}. hallpass keeps a record of each ledger's last line in its state directory ({}) so that a lost or rewound ledger is noticed, and does not record a spend without it.{}",
         without_stop(detail),
-        dir.as_ref().map_or_else(|| "none".to_owned(), |d| crate::display_quoted(&d.display().to_string())),
+        dir.as_ref().map_or_else(|| "none".to_owned(), shell_path),
         witness_advice(detail)
-    )]
+    , pass_id_s = crate::error::short_id(pass_id))]
     WitnessUnavailable {
         /// The pass id.
         pass_id: String,
@@ -202,7 +204,7 @@ pub enum Error {
     /// updated afterwards.
     #[error(
         "the spend was recorded in {} as entry {seq}, but the witness could not be updated afterwards ({detail}). Treat this spend as NOT permitted; it still counts against the ceiling. The next command accepts the ledger, since it only adds to what the witness recorded.",
-        path.display()
+        shell_path(path)
     )]
     WitnessNotUpdated {
         /// The ledger file.
@@ -213,7 +215,10 @@ pub enum Error {
         detail: String,
     },
     /// Append or sync failed. Reconcile the ledger before another attempt.
-    #[error("could not confirm the {event} in {} ({detail}); inspect the ledger before continuing.", path.display())]
+    #[error(
+        "could not confirm the {event} in {} ({detail}); inspect the ledger before continuing.",
+        shell_path(path)
+    )]
     AppendUncertain {
         path: PathBuf,
         event: String,
@@ -223,7 +228,10 @@ pub enum Error {
     /// length before the write and synced it, still under the lock, before
     /// the witness was updated: the ledger holds its previous bytes and
     /// nothing was recorded.
-    #[error("could not write the {event} to {} ({detail}); hallpass left the ledger as it was before the write, so nothing was recorded. Free disk space or raise the file size limit, then run the command again.", path.display())]
+    #[error(
+        "could not write the {event} to {} ({detail}); hallpass left the ledger as it was before the write, so nothing was recorded. Free disk space or raise the file size limit, then run the command again.",
+        shell_path(path)
+    )]
     AppendRolledBack {
         path: PathBuf,
         event: String,
@@ -231,10 +239,16 @@ pub enum Error {
     },
     /// The lock-wait budget ran out before the command took the lock, so it
     /// read and recorded nothing.
-    #[error("timed out waiting for the lock on {}, which another process holds; this command recorded nothing. Retry, or find and stop the process holding it (`fuser {}`). The lock is released automatically when its holder exits or crashes, so a stale lock does not need removing.", path.display(), path.display())]
+    #[error(
+        "timed out waiting for the lock on {0}, which another process holds; this command recorded nothing. Retry, or find and stop the process holding it (`fuser {0}`). The lock is released automatically when its holder exits or crashes, so a stale lock does not need removing.",
+        shell_path(path)
+    )]
     LockTimeout { path: PathBuf },
     /// The file already exists (`init` and `archive get --output` never overwrite).
-    #[error("{} already exists; hallpass never overwrites a file or follows a link (`init`, `archive get --output`). Choose another path.", path.display())]
+    #[error(
+        "{} already exists; hallpass never overwrites a file or follows a link (`init`, `archive get --output`). Choose another path.",
+        shell_path(path)
+    )]
     Exists {
         /// The file.
         path: PathBuf,
@@ -268,9 +282,10 @@ fn unwitnessed_message(
     seq: u64,
 ) -> String {
     format!(
-        "the ledger {} for pass `{id}` has entries (last logical sequence {seq}) but no witness in this state directory: it was copied or moved here. hallpass cannot tell whether it is the whole history, so nothing is recorded on it until it is adopted. If it is the whole history, run `hallpass ledger adopt --pass {} --preview`, then adopt with a reason and the token. {COPY_IN_USE} {MOVED_ON_PURPOSE}",
-        path.display(),
-        pass.display()
+        "the ledger {} for pass `{id_s}` has entries (last logical sequence {seq}) but no witness in this state directory: it was copied or moved here. hallpass cannot tell whether it is the whole history, so nothing is recorded on it until it is adopted. If it is the whole history, run `hallpass ledger adopt --pass {} --preview`, then adopt with a reason and the token. {COPY_IN_USE} {MOVED_ON_PURPOSE}",
+        shell_path(path),
+        shell_path(pass),
+        id_s = crate::error::short_id(id)
     )
 }
 
@@ -281,7 +296,7 @@ fn clock_mix_message(path: &std::path::Path, seq: u64, rehearsal: bool) -> Strin
         aside.push(".rehearsal");
         format!(
             "the ledger {} is a rehearsal ledger: entry {seq} was recorded under a test clock (HALLPASS_UNSAFE_TEST_CLOCK), and this command uses the real clock. Rehearsal and live lines must not mix in one ledger, so nothing was recorded. To go on rehearsing, use a debug build with HALLPASS_UNSAFE_TEST_CLOCK set. To go live with this pass, move the rehearsal ledger aside and keep it (`mv -n {} {}`), then run `hallpass ledger adopt --pass {} --preview --drop-rehearsal {}`: when that file proves that every entry the witness counts was a rehearsal, the adoption starts a live ledger that carries nothing. If it refuses, use a pass with a new id, with no ledger yet.",
-            path.display(),
+            shell_path(path),
             crate::witness::quote_path(path),
             crate::witness::quote_path(&aside),
             crate::witness::quote_path(path.with_extension("")),
@@ -290,7 +305,7 @@ fn clock_mix_message(path: &std::path::Path, seq: u64, rehearsal: bool) -> Strin
     } else {
         format!(
             "the ledger {} is a live ledger: entry {seq} was recorded at the real time, and this command runs under a test clock (HALLPASS_UNSAFE_TEST_CLOCK). Rehearsal and live lines must not mix in one ledger, so nothing was recorded. Unset HALLPASS_UNSAFE_TEST_CLOCK to record at the real time; to rehearse, use a copy of the pass with a new id and its own state directory (XDG_STATE_HOME).",
-            path.display()
+            shell_path(path)
         )
     }
 }
@@ -364,7 +379,7 @@ impl Error {
                 format!(
                     "{} {COPY_IN_USE} This command only reads and changed nothing; run `hallpass doctor --pass {}`, which names the safe step.",
                     &text[..from],
-                    shell_word(&pass.display().to_string())
+                    shell_path(pass)
                 )
             }
             Self::LedgerCorrupt { .. } => {
@@ -447,7 +462,7 @@ impl Error {
         let doctor = |pass: &std::path::Path| {
             Some(format!(
                 "run `hallpass doctor --pass {}`, which names the safe step",
-                shell_word(&pass.display().to_string())
+                shell_path(pass)
             ))
         };
         let (headline, next): (String, Option<String>) = match self {
@@ -474,7 +489,7 @@ impl Error {
                 } else {
                     Some(format!(
                         "run `hallpass ledger adopt --pass {} --preview`, which records nothing",
-                        shell_word(&pass.display().to_string())
+                        shell_path(pass)
                     ))
                 },
             ),
@@ -496,8 +511,8 @@ impl Error {
                 } else {
                     Some(format!(
                         "move the live ledger here: `mv {} {}`",
-                        shell_word(&e.live.display().to_string()),
-                        shell_word(&e.path.display().to_string())
+                        shell_path(&e.live),
+                        shell_path(&e.path)
                     ))
                 },
             ),
@@ -505,7 +520,7 @@ impl Error {
                 "the ledger has CRLF line ends, so its line endings were converted from LF; nothing more can be spent".into(),
                 Some(format!(
                     "keep a copy, then convert the line ends back to LF: `sed -i 's/\\r$//' {}`",
-                    shell_word(&path.display().to_string())
+                    shell_path(path)
                 )),
             ),
             Self::LedgerCorrupt {
@@ -523,8 +538,8 @@ impl Error {
                 } else {
                     Some(format!(
                         "restore the ledger from a backup: `hallpass ledger backups --pass {} {} BACKUP...` shows the good copy",
-                        shell_word(&pass_of(path).display().to_string()),
-                        shell_word(&path.display().to_string())
+                        shell_path(pass_of(path)),
+                        shell_path(path)
                     ))
                 },
             ),
@@ -551,7 +566,7 @@ impl Error {
                     }
                     Some(dir) if !witness_advice(detail).is_empty() => Some(format!(
                         "make the state directory {} exist and be writable by this user",
-                        shell_word(&dir.display().to_string())
+                        shell_path(dir)
                     )),
                     _ => None,
                 },
@@ -564,7 +579,7 @@ impl Error {
                 "another process holds the lock, and the wait ran out; nothing was recorded".into(),
                 Some(format!(
                     "run the command again, or find the process that holds the lock with `fuser {}`",
-                    shell_word(&path.display().to_string())
+                    shell_path(path)
                 )),
             ),
             Self::AppendUncertain { event, .. } => (
@@ -577,7 +592,7 @@ impl Error {
                     if detail.contains("No space left") {
                         format!(
                             "the disk is full: free space, then run `hallpass doctor --pass {}`",
-                            shell_word(&pass_of(path).display().to_string())
+                            shell_path(pass_of(path))
                         )
                     } else {
                         "free disk space or raise the file size limit, then run the command again"
@@ -602,14 +617,14 @@ impl Error {
                 ),
                 Some(format!(
                     "run `chmod {fix} {}`",
-                    shell_word(&path.display().to_string())
+                    shell_path(path)
                 )),
             ),
             Self::SharedDirectory { path, .. } => (
                 "the pass directory is writable by any user and lacks the sticky bit".into(),
                 Some(format!(
                     "run `chmod go-w {}`",
-                    shell_word(&path.display().to_string())
+                    shell_path(path)
                 )),
             ),
             Self::Invalid { path, problems } => (
@@ -625,7 +640,7 @@ impl Error {
                 } else {
                     format!(
                         "fix each problem below, then run `hallpass check --pass {}`",
-                        shell_word(&path.display().to_string())
+                        shell_path(path)
                     )
                 }),
             ),
@@ -708,8 +723,8 @@ impl Error {
             path: dir.to_path_buf(),
             message: format!(
                 "permission denied: hallpass cannot create the ledger {} in this directory because this user cannot write to it. Run `chmod u+w {}` (or ask the directory's owner to), then run the command again.",
-                crate::display_quoted(&ledger.display().to_string()),
-                crate::display_quoted(&dir.display().to_string())
+                shell_path(ledger),
+                shell_path(dir)
             ),
         }
     }
@@ -722,7 +737,7 @@ impl Error {
                 path: ledger.to_path_buf(),
                 message: format!(
                     "permission denied: this user cannot write to the ledger. Run `chmod 600 {}` (or ask the file's owner to), then run the command again.",
-                    crate::display_quoted(&ledger.display().to_string())
+                    shell_path(ledger)
                 ),
             },
             other => other,
@@ -863,7 +878,7 @@ fn is_ledger_name(path: &std::path::Path) -> bool {
 /// any other path is a pass or other input, so it is pointed at the real
 /// file.
 fn not_regular_text(path: &std::path::Path) -> String {
-    let shown = path.display();
+    let shown = shell_path(path);
     let what = "(it is a directory, pipe, device or other special file). hallpass reads only regular files.";
     if is_ledger_name(path) {
         format!(
@@ -884,7 +899,10 @@ fn pass_of(ledger: &std::path::Path) -> PathBuf {
         .map_or_else(|| PathBuf::from("PASS"), |pass| ledger.with_file_name(pass))
 }
 
-/// A word as a shell would need it typed, for a command in a next step.
+/// A word as a shell would need it typed: the one quoting helper for every
+/// command and path a message shows. A word with a control or disguising
+/// character is shown in the escaped double-quoted form instead, so it cannot
+/// forge terminal output; such a word is not copyable.
 pub fn shell_word(word: &str) -> String {
     let plain = !word.is_empty()
         && word
@@ -892,9 +910,51 @@ pub fn shell_word(word: &str) -> String {
             .all(|c| c.is_ascii_alphanumeric() || "-_./=:@%+,".contains(c));
     if plain {
         word.to_owned()
+    } else if word.chars().any(crate::ledger::needs_escape) {
+        crate::display_quoted(word)
     } else {
         format!("'{}'", word.replace('\'', "'\\''"))
     }
+}
+
+/// How many hexadecimal digits of a derived pass id human text shows.
+///
+/// 16 digits are 64 bits. By chance, two of ten thousand passes on one
+/// machine share them with a probability near 3e-12. On purpose, a look-alike
+/// needs about 2^64 hashes of a made-up owner and reference, which is out of
+/// reach; 12 digits (48 bits) would need about 2^48, which one GPU does in
+/// hours. The short form is for reading: the full id is in every JSON reply,
+/// in the ledger, in `pass id`, and in `--verbose` text.
+pub const SHORT_ID_DIGITS: usize = 16;
+
+static SHORT_IDS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Show a derived pass id in its short form in human text ([`short_id`]).
+/// Off unless the command line turns it on, so a library caller always gets
+/// the full id.
+pub fn set_short_ids(on: bool) {
+    SHORT_IDS.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// A pass id for human text: a derived id (`hp1-` and 52 hexadecimal
+/// digits) is cut to `hp1-` and its first [`SHORT_ID_DIGITS`] digits when the
+/// command shows short ids; an id the owner chose, and every id in JSON or
+/// with `--verbose`, is shown in full.
+pub fn short_id(id: &str) -> std::borrow::Cow<'_, str> {
+    let derived = id.strip_prefix("hp1-").is_some_and(|hex| {
+        hex.len() == 52 && hex.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+    });
+    if derived && SHORT_IDS.load(std::sync::atomic::Ordering::Relaxed) {
+        std::borrow::Cow::Borrowed(&id[..4 + SHORT_ID_DIGITS])
+    } else {
+        std::borrow::Cow::Borrowed(id)
+    }
+}
+
+/// A path as a shell would need it typed ([`shell_word`]), for a path in
+/// prose and for a path in a command alike.
+pub fn shell_path(path: impl AsRef<Path>) -> String {
+    shell_word(&path.as_ref().display().to_string())
 }
 
 /// The details of [`Error::LedgerMissing`].
@@ -927,22 +987,22 @@ impl std::fmt::Display for MissingLedger {
         write!(
             f,
             "the ledger {} for pass `{}` is missing, but the witness {} says its last logical ledger sequence was {} (spent: {}); the ledger was last seen at {} on {}. hallpass will not count from zero. Put the ledger back beside the pass (move it from there, or restore it from a backup); {}. {} If this pass is a different approval that reused the id, give it its own id",
-            self.path.display(),
-            self.pass_id,
-            self.witness.display(),
+            shell_path(&self.path),
+            short_id(&self.pass_id),
+            shell_path(&self.witness),
             self.seq,
             crate::witness::totals_text(&self.totals),
-            self.last_seen,
+            shell_word(&self.last_seen),
             self.updated,
             if self.rehearsal {
                 format!(
                     "if it is really lost, run `hallpass ledger adopt --pass {} --preview --carry-rehearsal`, which carries those totals: the witness marks them as a rehearsal's. If it is a rehearsal ledger you moved aside, use `--drop-rehearsal FILE` with that file instead: hallpass checks it, then carries nothing",
-                    self.pass.display()
+                    shell_path(&self.pass)
                 )
             } else {
                 format!(
                     "if it is really lost, run `hallpass ledger adopt --pass {0} --preview`, review what it carries, then `hallpass ledger adopt --pass {0} --reason \"...\" --token TOKEN`, which starts a new ledger that carries those totals",
-                    self.pass.display()
+                    shell_path(&self.pass)
                 )
             },
             MOVED_ON_PURPOSE
@@ -992,25 +1052,25 @@ impl ElsewhereLedger {
     #[allow(clippy::too_many_lines)]
     pub fn lines(&self, read_only: bool) -> Vec<String> {
         let (pass, expected, live) = (
-            self.pass.display(),
-            self.path.display(),
-            self.live.display(),
+            shell_path(&self.pass),
+            shell_path(&self.path),
+            shell_path(&self.live),
         );
         let mut out = vec![
             if self.stale_seq.is_some() && self.expected_exists {
                 format!(
                     "the ledger beside this pass file is an older copy of the ledger hallpass recorded for pass `{}`, which is intact elsewhere, and hallpass will not start a second count.",
-                    self.pass_id
+                    short_id(&self.pass_id)
                 )
             } else if self.expected_exists {
                 format!(
                     "the ledger hallpass recorded for pass `{}` is not beside this pass file, but it is intact elsewhere, and hallpass will not start a second count.",
-                    self.pass_id
+                    short_id(&self.pass_id)
                 )
             } else {
                 format!(
                     "the ledger for pass `{}` is not beside this pass file, but an intact one exists elsewhere, and hallpass will not count from zero.",
-                    self.pass_id
+                    short_id(&self.pass_id)
                 )
             },
             format!("This pass file: {pass}."),
@@ -1055,7 +1115,7 @@ impl ElsewhereLedger {
         ];
         out.push(self.live_pass.as_ref().map_or_else(
             || "No pass file is beside the live ledger, so this pass file may be that pass, moved without its ledger.".to_owned(),
-            |lp| format!("Pass file beside the live ledger: {}, so this pass file is a second pass file with the same id.", lp.display()),
+            |lp| format!("Pass file beside the live ledger: {}, so this pass file is a second pass file with the same id.", shell_path(lp)),
         ));
         if read_only {
             out.push("This command only reads and changed nothing; run `hallpass status` on the pass to see how to recover.".to_owned());
@@ -1102,11 +1162,7 @@ impl ElsewhereLedger {
 /// replacing anything.
 fn aside_command(path: &Path, seq: u64) -> String {
     let aside = aside_path(path, seq);
-    format!(
-        "mv -n {} {}",
-        shell_word(&path.display().to_string()),
-        shell_word(&aside.display().to_string())
-    )
+    format!("mv -n {} {}", shell_path(path), shell_path(&aside))
 }
 
 /// Where a stale older copy of the ledger at `path` goes: beside it, named
@@ -1177,7 +1233,7 @@ fn room_step(detail: &str, ledger: &std::path::Path) -> Option<String> {
         crate::MOVE_LEDGER,
         &format!(
             "run `hallpass doctor --pass {}`",
-            shell_word(&pass_of(ledger).display().to_string())
+            shell_path(pass_of(ledger))
         ),
     )
 }
@@ -1228,7 +1284,7 @@ fn corrupt_advice(
     last: bool,
     complete: bool,
 ) -> String {
-    let pass = pass_of(path).display().to_string();
+    let pass = shell_path(pass_of(path));
     let backup = format!(
         "Restore the ledger from a backup: `hallpass ledger backups` shows which copy is the good one. With no backup, the last resort is to move the ledger aside (keep it) and run `hallpass ledger adopt --pass {pass} --preview`, then `hallpass ledger adopt --pass {pass} --reason \"...\" --token TOKEN`: the pass is then ledger-missing, and the adoption starts a new ledger that carries the witness totals, but the receipts in the moved ledger are not in the new chain."
     );

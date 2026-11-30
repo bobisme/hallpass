@@ -28,7 +28,7 @@ pub(super) fn preview_adopt(
                 &format!(
                     "ADOPTION PREVIEW: {} for {} at sequence {}. Present: {}. Carry: {}{}{}{}. Projected: {}. Token: {}",
                     p.case.as_str(),
-                    p.pass_id,
+                    crate::error::short_id(&p.pass_id),
                     p.seq,
                     crate::totals_text(&p.present),
                     crate::totals_text(&p.carried),
@@ -108,8 +108,9 @@ pub(super) fn checkpoint_warning(
     )
 }
 
-/// The stop condition for a missing ledger: a move to another account.
 use crate::MOVED_ON_PURPOSE;
+/// The stop condition for a missing ledger: a move to another account.
+use crate::error::shell_path;
 
 /// The warning for an adoption that carries totals the ledger cannot
 /// confirm: they come from the witness alone.
@@ -121,7 +122,7 @@ pub(super) fn carried_from_witness(p: &crate::AdoptPreview) -> Option<String> {
     };
     let behind = p.last_seen_unchecked.as_ref().map(|(at, why)| format!(
         " The witness last saw the ledger at {}, and a file is there that hallpass could not check ({why}): the witness may be behind that ledger, so the count there may be higher. Check that file, and put it back if it is the ledger, before you adopt.",
-        at.display()
+        shell_path(at)
     ));
     if p.carried.is_empty() {
         return behind.map(|b| b.trim_start().to_owned());
@@ -169,7 +170,7 @@ pub(super) fn rehearsal_units_text(
     match rehearsal {
         Some(crate::RehearsalTotals::Drop(file)) => format!(
             " (the witness's {units} are rehearsal units: {} proves that every entry was recorded under a test clock, so --drop-rehearsal carries none of them)",
-            quoted(&file.display().to_string())
+            shell_path(file)
         ),
         Some(crate::RehearsalTotals::Carry) => format!(
             " (rehearsal units: the witness's {units} were recorded under a test clock, and they count against the ceilings)"
@@ -241,7 +242,7 @@ pub(super) fn lossy_without_token(
     }
     let mut command = format!(
         "hallpass ledger adopt --pass {} --preview",
-        shell_arg(&file.display().to_string())
+        shell_path(file)
     );
     if carry_noted {
         command.push_str(" --carry-noted-totals");
@@ -250,13 +251,13 @@ pub(super) fn lossy_without_token(
         crate::RehearsalTotals::Carry => command.push_str(" --carry-rehearsal"),
         crate::RehearsalTotals::Drop(proof) => {
             command.push_str(" --drop-rehearsal ");
-            command.push_str(&shell_arg(&proof.display().to_string()));
+            command.push_str(&shell_path(proof));
         }
         _ => {}
     }
     if let Some(cp) = checkpoint {
         command.push_str(" --checkpoint ");
-        command.push_str(&shell_arg(&cp.display().to_string()));
+        command.push_str(&shell_path(cp));
     }
     let what = if preview.carried.is_empty() {
         "may lose ledger lines that hallpass recorded"
@@ -267,19 +268,6 @@ pub(super) fn lossy_without_token(
         "this adoption {what}, so it needs the token of a preview you reviewed (carry: {}); nothing was recorded. Run `{command}`, check what it carries, then run this command again with `--token` and the token it prints",
         crate::totals_text(&preview.carried)
     )))
-}
-
-/// A shell-safe spelling of one argument, in single quotes when needed.
-pub(super) fn shell_arg(word: &str) -> String {
-    if !word.is_empty()
-        && word
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b"-_./=:@%+,".contains(&b))
-    {
-        word.to_owned()
-    } else {
-        format!("'{}'", word.replace('\'', "'\\''"))
-    }
 }
 
 pub(super) fn adopt(
@@ -334,8 +322,8 @@ pub(super) fn adopt(
     let text = readable::prose(
         &format!(
             "ADOPTED: {} for pass {} ({what}). Recorded as ledger entry {} with the reason {}. {}: {}{}{}. Spent now: {}.",
-            safe(&outcome.ledger.display().to_string()),
-            outcome.pass_id,
+            shell_path(&outcome.ledger),
+            crate::error::short_id(&outcome.pass_id),
             a.seq,
             quoted(&a.reason),
             if a.checkpoint.is_some() && outcome.case == crate::AdoptCase::CheckpointBehind {
@@ -402,8 +390,8 @@ pub(super) fn reconcile_references(
             "RECONCILED: {} caller reference(s) for the adoption at sequence {} of pass {}, recorded in {} as entry {} with the reason {}. From here on a guarded spend (--require-new-ref) refuses a listed reference as duplicate-reference, and the adoption at sequence {} no longer makes other references inconclusive.",
             r.references.len(),
             r.adoption,
-            outcome.pass_id,
-            safe(&outcome.ledger.display().to_string()),
+            crate::error::short_id(&outcome.pass_id),
+            shell_path(&outcome.ledger),
             r.seq,
             quoted(&r.reason),
             r.adoption,

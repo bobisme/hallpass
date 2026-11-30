@@ -1,4 +1,5 @@
 use super::*;
+use crate::error::shell_path;
 
 /// The commands that read the clock, and so honour the test clock. The
 /// "Test clock" section of `docs/spec.md` lists the same names, which
@@ -194,7 +195,7 @@ pub(super) fn adopt_preview_flags(
     carry_rehearsal: bool,
     checkpoint: Option<&Path>,
 ) -> String {
-    let word = |p: &Path| cli_short::shell_word(&p.display().to_string());
+    let word = |p: &Path| shell_path(p);
     let mut flags = format!("--pass {}", word(file));
     if carry_noted {
         flags.push_str(" --carry-noted-totals");

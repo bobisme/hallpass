@@ -17,6 +17,7 @@
 //! A token from the preview guards the cut: the pass, the ledger and the
 //! witness must be as the preview saw them.
 
+use crate::error::shell_path;
 use std::fs::File;
 use std::io::{BufReader, Read as _, Seek as _, SeekFrom};
 use std::os::unix::fs::FileExt as _;
@@ -89,7 +90,7 @@ pub fn drop_blank_tail(
         return Err(Error::Usage(format!(
             "{} is not a repair token (a token looks like {TOKEN_PREFIX}sha256:<64 hex digits>); nothing was changed. Run `hallpass ledger repair --pass {} --drop-blank-tail --preview` and use the token it prints",
             super::display_quoted(token),
-            pass_path.display()
+            shell_path(pass_path)
         )));
     }
     crate::files::refuse_world_writable_directory(pass_path)?;
@@ -105,7 +106,7 @@ pub fn drop_blank_tail(
     if loaded.pass.id != id || done.token != token {
         return Err(Error::Usage(format!(
             "the repair token is stale: the pass, the ledger or the witness changed since that preview; nothing was changed. Run `hallpass ledger repair --pass {} --drop-blank-tail --preview` again and use the new token",
-            pass_path.display()
+            shell_path(pass_path)
         )));
     }
     file.set_len(done.kept_bytes)
@@ -161,14 +162,14 @@ fn inspect(
     };
     let status = format!(
         "Run `hallpass status --pass {}` to see whether the ledger is damaged",
-        pass_path.display()
+        shell_path(pass_path)
     );
     let len = file.metadata().map_err(|e| Error::io(path, &e))?.len();
     let Some(kept) = kept_length(file, len).map_err(|e| Error::io(path, &e))? else {
         return Err(refuse(
             format!(
                 "after its last line of content, the ledger {} has no line end to cut back to (it has no complete line, or its last line is cut short)",
-                path.display()
+                shell_path(path)
             ),
             "If the last line is cut short, `hallpass ledger repair --drop-torn-tail --preview` may apply. Otherwise restore the ledger from a backup: `hallpass ledger backups` shows which copy is the good one",
         ));
@@ -177,7 +178,7 @@ fn inspect(
         return Err(refuse(
             format!(
                 "the ledger {} does not end with an empty line or white space",
-                path.display()
+                shell_path(path)
             ),
             &status,
         ));
@@ -204,7 +205,7 @@ fn inspect(
             return Err(refuse(
                 format!(
                     "the last line of the ledger {} (sequence {}) is not the line the witness recorded (sequence {}, tail {})",
-                    path.display(),
+                    shell_path(path),
                     parsed.seq,
                     witness.seq,
                     witness.tail
@@ -264,7 +265,7 @@ fn parse_kept(
     .map_err(|e| match e {
         Error::LedgerCorrupt { line, detail, .. } => Error::Usage(format!(
             "the ledger {} is damaged at line {line}, before its blank tail, so removing the tail would not repair it: {}. Nothing was changed. {BACKUP}",
-            path.display(),
+            shell_path(path),
             detail.strip_suffix('.').unwrap_or(&detail)
         )),
         other => other,

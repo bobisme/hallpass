@@ -316,8 +316,9 @@ pub(super) fn lock_for_writing_inner(
     };
     if loaded.pass.id != id {
         return Err(Error::Usage(format!(
-            "the pass id changed from `{id}` to `{}` while waiting for the ledger; nothing was recorded. Run the command again",
-            loaded.pass.id
+            "the pass id changed from `{id_s}` to `{}` while waiting for the ledger; nothing was recorded. Run the command again",
+            loaded.pass.id,
+            id_s = crate::error::short_id(&id)
         )));
     }
     let parsed = scan_ledger(

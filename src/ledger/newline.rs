@@ -14,6 +14,7 @@
 //! guards the repair: the pass, the ledger and the witness must be as the
 //! preview saw them.
 
+use crate::error::shell_path;
 use std::fs::File;
 use std::io::{BufReader, Read as _, Seek as _, SeekFrom};
 use std::os::unix::fs::FileExt as _;
@@ -85,7 +86,7 @@ pub fn restore_final_newline(
         return Err(Error::Usage(format!(
             "{} is not a repair token (a token looks like {TOKEN_PREFIX}sha256:<64 hex digits>); nothing was changed. Run `hallpass ledger repair --pass {} --restore-final-newline --preview` and use the token it prints",
             super::display_quoted(token),
-            pass_path.display()
+            shell_path(pass_path)
         )));
     }
     crate::files::refuse_world_writable_directory(pass_path)?;
@@ -101,7 +102,7 @@ pub fn restore_final_newline(
     if loaded.pass.id != id || done.token != token {
         return Err(Error::Usage(format!(
             "the repair token is stale: the pass, the ledger or the witness changed since that preview; nothing was changed. Run `hallpass ledger repair --pass {} --restore-final-newline --preview` again and use the new token",
-            pass_path.display()
+            shell_path(pass_path)
         )));
     }
     file.write_all_at(b"\n", done.length)
@@ -127,7 +128,7 @@ fn inspect(
     };
     let status = format!(
         "Run `hallpass status --pass {}` to see whether the ledger is damaged",
-        pass_path.display()
+        shell_path(pass_path)
     );
     let len = file.metadata().map_err(|e| Error::io(path, &e))?.len();
     let kept = last_line_end(file, len).map_err(|e| Error::io(path, &e))?;
@@ -135,7 +136,7 @@ fn inspect(
         return Err(refuse(
             format!(
                 "the last line of the ledger {} already ends with a line end",
-                path.display()
+                shell_path(path)
             ),
             &status,
         ));
@@ -144,7 +145,7 @@ fn inspect(
         return Err(refuse(
             format!(
                 "the ledger {} has no complete line, not even its header",
-                path.display()
+                shell_path(path)
             ),
             BACKUP,
         ));
@@ -153,7 +154,7 @@ fn inspect(
         return Err(refuse(
             format!(
                 "there is no witness for pass `{}`, so nothing proves that the last line is the one that was counted",
-                loaded.pass.id
+                crate::error::short_id(&loaded.pass.id)
             ),
             BACKUP,
         ));
@@ -168,7 +169,7 @@ fn inspect(
             Error::LedgerCorrupt { line, detail, .. } => refuse(
                 format!(
                     "the ledger {} is damaged at line {line}, so adding a line end would not repair it: {}",
-                    path.display(),
+                    shell_path(path),
                     detail.strip_suffix('.').unwrap_or(&detail)
                 ),
                 BACKUP,
@@ -191,7 +192,7 @@ fn inspect(
         return Err(refuse(
             format!(
                 "the last line of the ledger {} (sequence {}) is not the line the witness recorded (sequence {}, tail {})",
-                path.display(),
+                shell_path(path),
                 parsed.seq,
                 witness.seq,
                 witness.tail
