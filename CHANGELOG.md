@@ -1,8 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.2.0 - 2026-11-30
 
-Changes since commit d70c09f.
+First release on crates.io. Changes since commit d70c09f.
 
 ### Compatibility
 

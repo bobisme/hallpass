@@ -3,7 +3,12 @@ name = "hallpass"
 version = "0.2.0"
 edition = "2024"
 license = "MIT OR Apache-2.0"
-description = "A written permission slip for authorized testing: who approved what, to which literal addresses, until when, and how much"
+description = "Keeps authorized network tests inside what the owner approved: a written pass, one shared budget, and a hash-chained ledger"
+repository = "https://github.com/bobisme/hallpass"
+readme = "README.md"
+keywords = ["pentest", "authorization", "load-testing", "ledger", "security"]
+categories = ["command-line-utilities", "development-tools::testing", "network-programming"]
+exclude = [".bones/", "Justfile", "rustfmt.toml", "docs/hallpass.webp"]
 
 [lints.rust]
 unsafe_code = "forbid"
