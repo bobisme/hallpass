@@ -2,18 +2,34 @@
 
 ![HALLPASS — Permission slips for authorized tests. Two cloaked figures exchange a paper pass beside a misty stone bridge.](docs/hallpass.webp)
 
-A pass is the written permission slip for an authorized test: who approved
-it, which literal network destinations may be touched, from when until
-when, and how much. hallpass reads a pass, says whether something is
-permitted right now, and keeps count of what has been spent, across
-processes.
+hallpass keeps authorized network tests inside what the owner approved.
 
-It is a Rust library and a command line tool (`hallpass`). Rust tools use
-the library; other tools run the command with `--json`.
+Before a test tool touches a system that isn't yours, such as a
+penetration test, a SIP or HTTP load test, a chaos or canary run, or an AI
+agent sending probes, it asks hallpass: "may I send this to
+192.0.2.10:5060/udp right now?" hallpass checks the owner's written
+approval (the *pass*: who approved, which exact addresses and ports, from
+when until when, and how many calls, requests or bytes) and answers yes or
+no. On yes, it records the spend, so every process in the run draws on the
+same budget and none can overshoot it.
 
-hallpass is advisory. It answers tools that ask it, and a tool must obey
-the answer. It does not filter packets or see traffic; pair it with an
-egress filter if you need enforcement.
+Use it when a mistake would be yours to explain: one wrong address, a
+window that has closed, a test that ran ten times longer than agreed.
+Compared with an allowlist in a config file, hallpass also:
+
+- refuses on the exact boundary: the network and broadcast addresses of a
+  range, IPv4 hidden inside IPv6, link-local cloud metadata;
+- keeps counting across crashes, and notices a deleted, rolled-back or
+  copied ledger instead of starting from zero;
+- keeps a revoked approval revoked, even if an old copy of the pass is put
+  back;
+- leaves evidence afterwards: what was spent, against which destination,
+  under which approval, checked against the signed pass when there is one.
+
+It is advisory: it answers tools that ask, and they must obey. It does not
+filter traffic (pair it with an egress filter for enforcement), share a
+budget between machines, or rate-limit individual packets. It is a Rust
+library and a command line tool; other tools run the command with `--json`.
 
 ## Install
 
