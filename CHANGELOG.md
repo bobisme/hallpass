@@ -1,5 +1,51 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- A spend or `status` racing another first spend on a new pass no longer
+  fails as `ledger-missing`, and a reader no longer calls a state file
+  replaced mid-read a symbolic link (bn-32kx). Neither could overspend; both
+  failed closed.
+- `hallpass doctor`'s `next` always makes progress: a repair or adoption
+  comes with the token doctor computed and `--reason <TEXT>`, and where only
+  the operator can know (a copy may still be spent elsewhere, which pass file
+  is in use) `next` is null and the step says what to decide. It never
+  names `ledger backups` with only the ledger it diagnoses. `problem` is set
+  for `needs-action` (a held lock reads `lock-held` in JSON), doctor and
+  `pass lint` JSON carry `test_clock`, and doctor names temporary files left
+  by writers that died (bn-29vs).
+- `ledger show` labels a carry from a checkpoint as such; an empty checkpoint
+  fails as `checkpoint-empty` instead of a usage error (bn-1drk).
+
+### Added
+
+- Audits list every adoption (`adoptions` in JSON) and report the gap
+  `adoption-unwitnessed` when an adoption accepted ledger lines that the
+  state directory's witness did not record: a copy adopted elsewhere is a
+  second budget. Audit reports give `audited_at`, `hallpass_version` and the
+  ledger `tip` (which `ledger verify` accepts as a checkpoint), and
+  `audit charges` gives per-counter `totals` against ceilings (bn-1drk).
+- The conformance decoder checks `spend --batch` replies
+  (`inspect_batch_reply`, corpus version 5); plain `help spend` mentions
+  `--batch` (bn-vh9y).
+- CI runs fmt, clippy, the tests (also with TMPDIR on tmpfs) and the
+  conformance corpora; `just check` runs the same gates (bn-32kx).
+
+### Docs
+
+- INTEGRATING.md, EVIDENCE.md, WALKTHROUGH.md, PASS-FORMAT.md, DESIGN.md,
+  docs/*.toml and both callers use the current `pass`/`ledger`/`audit`/
+  `archive` verbs and `--pass`. INTEGRATING's multi-charge script and the
+  rustdoc examples run in tests (the crate example now compiles in a crate
+  that depends on hallpass alone). README and tldr state the full JSON
+  caller rule, and `evidence::ReceiptLookup` documents `found`, `absent`
+  and `ambiguous` (bn-vh9y, bn-pnu0, bn-175v).
+- The ledger event names are pinned by a test. The reconciliation event
+  stays `ledger references`, as 0.2.0 writes it; the CLI reshape had renamed
+  it from `reconcile-references` by accident.
+
 ## 0.2.0 - 2026-11-30
 
 First release on crates.io. Changes since commit d70c09f.
