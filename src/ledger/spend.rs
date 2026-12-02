@@ -509,6 +509,8 @@ pub(super) fn validate_spend_policy(request: &SpendPolicy<'_>) -> Result<(), Err
 ///
 /// A witness that recorded lines for a ledger that is missing is still the
 /// error it always was, and nothing is read that the locked path would not.
+/// When the ledger is there again after that witness was read, another
+/// first spend started it meanwhile, and the locked path decides.
 pub(super) fn refusal_without_ledger<T>(
     pass_path: &Path,
     state: &StateDir,
@@ -523,6 +525,10 @@ pub(super) fn refusal_without_ledger<T>(
     let mut loaded = load(pass_path)?;
     let id = loaded.pass.id.clone();
     let witness = state.read(&id)?;
+    if appeared_meanwhile(&path, witness.as_ref())? {
+        // Another first spend started the ledger: decide under the locks.
+        return Ok(None);
+    }
     compare(pass_path, &path, None, witness.as_ref(), state, &id)?;
     state.peek_revision(&mut loaded);
     let mut warnings: Vec<String> = Vec::new();

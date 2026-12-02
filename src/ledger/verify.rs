@@ -52,6 +52,21 @@ pub(super) fn exists(path: &Path) -> Result<bool, Error> {
     }
 }
 
+/// Whether the ledger at `path`, found absent before `witness` was read,
+/// is there now while that witness records lines. A first spend creates the
+/// ledger and then writes the witness, so a call that looks for the ledger
+/// before it and reads the witness after it sees a witness of recorded lines
+/// and no ledger: that is not a missing ledger, and the caller reads the
+/// ledger again. A witness of recorded lines read before the ledger is found
+/// absent is a ledger that went away after it was written.
+pub(super) fn appeared_meanwhile(path: &Path, witness: Option<&Witnessed>) -> Result<bool, Error> {
+    if witness.is_some_and(|w| w.seq > 0) {
+        exists(path)
+    } else {
+        Ok(false)
+    }
+}
+
 /// Compare the ledger (or its absence) with the witness. The errors are the
 /// cases that fail closed; the second value is where the witness last saw
 /// the ledger, when that was another path.
@@ -608,6 +623,34 @@ pub(super) fn read_view(
     visit_view(loaded, state, collect, &mut |_| Ok(()))
 }
 
+/// A ledger under a shared lock, and the witness read after it.
+type SharedWithWitness = (Option<fs::File>, Result<Option<Witnessed>, Error>);
+
+/// The ledger at `path` under a shared lock (`None` when there is none),
+/// and the witness read after it. A ledger another first spend started
+/// meanwhile is opened then, with its witness read again.
+fn shared_with_witness(
+    path: &Path,
+    state: &StateDir,
+    id: &str,
+) -> Result<SharedWithWitness, Error> {
+    let open = || -> Result<Option<fs::File>, Error> {
+        if !exists(path)? {
+            return Ok(None);
+        }
+        let file = open_no_follow(path, OpenOptions::new().read(true))?;
+        check_private(path, &file)?;
+        lock_shared(&file, path)?;
+        Ok(Some(file))
+    };
+    let file = open()?;
+    let witness = state.read(id);
+    if file.is_none() && appeared_meanwhile(path, witness.as_ref().ok().and_then(Option::as_ref))? {
+        return Ok((open()?, state.read(id)));
+    }
+    Ok((file, witness))
+}
+
 pub(super) fn visit_view(
     loaded: &LoadedPass,
     state: &StateDir,
@@ -616,15 +659,7 @@ pub(super) fn visit_view(
 ) -> Result<LedgerView, Error> {
     let path = ledger_path(&loaded.path);
     let id = &loaded.pass.id;
-    let file = if exists(&path)? {
-        let file = open_no_follow(&path, OpenOptions::new().read(true))?;
-        check_private(&path, &file)?;
-        lock_shared(&file, &path)?;
-        Some(file)
-    } else {
-        None
-    };
-    let saved_witness = state.read(id);
+    let (file, saved_witness) = shared_with_witness(&path, state, id)?;
     let requested = saved_witness
         .as_ref()
         .ok()

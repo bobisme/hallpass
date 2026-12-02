@@ -346,13 +346,18 @@ fn the_readme_example_is_the_real_output() {
     fs::write(d.join("engagement.pass.toml"), readme_pass()).expect("pass");
     settle(&d.join("engagement.pass.toml"));
     let text = readme();
+    // The sample is the README's one `console` block.
     let sample = text
-        .split("```text\n")
+        .split("```console\n")
         .nth(1)
-        .expect("sample")
+        .expect("the README has no ```console block")
         .split("```")
         .next()
         .expect("sample");
+    assert!(
+        sample.matches("\n$ ").count() >= 4 && sample.starts_with("$ "),
+        "the README's console block has too few `$ ` commands to check:\n{sample}"
+    );
     let bin = Path::new(BIN).parent().expect("bin dir");
     let path = format!(
         "{}:{}",

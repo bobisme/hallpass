@@ -182,10 +182,16 @@ fn tree(root: &Path) -> BTreeMap<PathBuf, (u32, u64, SystemTime)> {
             let meta = fs::symlink_metadata(&path).expect("metadata");
             // Doctor's write probe (a temporary file created and removed at
             // once) changes a directory's modification time, and nothing else.
-            let modified = if meta.is_dir() {
-                SystemTime::UNIX_EPOCH
+            // A directory's size is not compared either: on tmpfs it counts
+            // the entries (20 bytes each), so it grows when doctor writes the
+            // first revision note into a state file that did not exist (a
+            // notes-only `<id>.state`, left out below, bn-3hq5). On ext4 it
+            // stays 4096. Every other entry is listed by name here, so a file
+            // doctor left behind still shows.
+            let (len, modified) = if meta.is_dir() {
+                (0, SystemTime::UNIX_EPOCH)
             } else {
-                meta.modified().expect("mtime")
+                (meta.len(), meta.modified().expect("mtime"))
             };
             // The revocation notes are state-directory metadata that doctor
             // does write (bn-3hq5); the rest of the tree must not change. They
@@ -198,10 +204,7 @@ fn tree(root: &Path) -> BTreeMap<PathBuf, (u32, u64, SystemTime)> {
                     );
                 }
             } else {
-                out.insert(
-                    path.clone(),
-                    (meta.permissions().mode(), meta.len(), modified),
-                );
+                out.insert(path.clone(), (meta.permissions().mode(), len, modified));
             }
             if meta.is_dir() {
                 stack.push(path);

@@ -126,16 +126,19 @@ pub fn export_checkpoint_observed(
     if matches!(std::fs::symlink_metadata(&path), Err(e) if e.kind() == std::io::ErrorKind::NotFound)
     {
         let witness = state.read(&loaded.pass.id)?;
-        // A witness of recorded spends with no ledger is an error here.
-        compare(
-            &loaded.path,
-            &path,
-            None,
-            witness.as_ref(),
-            state,
-            &loaded.pass.id,
-        )?;
-        return Ok(CheckpointExport::Empty);
+        // A ledger another first spend started meanwhile is read below.
+        if !appeared_meanwhile(&path, witness.as_ref())? {
+            // A witness of recorded spends with no ledger is an error here.
+            compare(
+                &loaded.path,
+                &path,
+                None,
+                witness.as_ref(),
+                state,
+                &loaded.pass.id,
+            )?;
+            return Ok(CheckpointExport::Empty);
+        }
     }
     let file = open_no_follow(&path, OpenOptions::new().read(true))?;
     check_private(&path, &file)?;

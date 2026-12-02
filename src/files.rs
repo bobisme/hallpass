@@ -501,7 +501,26 @@ impl FileId {
 /// The open itself neither follows a link nor blocks: a FIFO or a device
 /// swapped in after the check is opened without waiting for a writer, then
 /// refused as [`Error::NotRegular`].
+///
+/// A regular file replaced by a rename between the check and the open (as
+/// hallpass replaces the state file while a reader holds no lock) is
+/// checked and opened again, a few times, each time as strictly as the
+/// first.
 pub fn open_no_follow(path: &Path, options: &OpenOptions) -> Result<File, Error> {
+    const ATTEMPTS: usize = 3;
+    for _ in 1..ATTEMPTS {
+        if let Some(file) = open_checked(path, options)? {
+            return Ok(file);
+        }
+    }
+    open_checked(path, options)?.ok_or_else(|| Error::Symlink {
+        path: path.to_path_buf(),
+    })
+}
+
+/// One attempt of [`open_no_follow`]: `None` when the file opened is not
+/// the one checked.
+fn open_checked(path: &Path, options: &OpenOptions) -> Result<Option<File>, Error> {
     use rustix::fs::OFlags;
     use std::os::unix::fs::OpenOptionsExt as _;
     let before = fs::symlink_metadata(path).map_err(|e| Error::io(path, &e))?;
@@ -533,16 +552,14 @@ pub fn open_no_follow(path: &Path, options: &OpenOptions) -> Result<File, Error>
         });
     }
     if after.dev() != before.dev() || after.ino() != before.ino() {
-        return Err(Error::Symlink {
-            path: path.to_path_buf(),
-        });
+        return Ok(None);
     }
     // Reads and writes of a regular file do not block anyway; clear the
     // flag so that the descriptor is the one a plain open gives.
     let flags = rustix::fs::fcntl_getfl(&file).map_err(|e| Error::io(path, &e.into()))?;
     rustix::fs::fcntl_setfl(&file, flags - OFlags::NONBLOCK)
         .map_err(|e| Error::io(path, &e.into()))?;
-    Ok(file)
+    Ok(Some(file))
 }
 
 /// Write `bytes` at the end of `file` (a file opened to append, or a new

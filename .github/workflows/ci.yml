@@ -1,0 +1,38 @@
+# The gates every change must pass. `just check` runs the same commands:
+# keep the two in step.
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      # Edition 2024 and File::lock: Rust 1.89 or later.
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+      - name: Format
+        run: cargo fmt --all -- --check
+      - name: Clippy
+        run: cargo clippy --all-targets --all-features -- -D warnings
+      - name: Tests
+        run: cargo test --all-features
+      - name: Conformance corpora
+        run: python3 docs/conformance/check.py
+      # On tmpfs a directory's size counts its entries and files are created
+      # and synced fast, which shows races and size checks that ext4 hides.
+      - name: Tests with TMPDIR on tmpfs
+        run: |
+          dir=$(mktemp -d /dev/shm/hallpass-test.XXXXXX)
+          TMPDIR="$dir" cargo test --all-features
