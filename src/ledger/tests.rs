@@ -1531,3 +1531,13 @@ fn adoption_records_survive_parsing_and_damage_is_caught() {
         );
     }
 }
+
+/// The `event` names are ledger bytes, not command names: a command rename
+/// must not change them (see `scan::KNOWN_EVENTS`).
+#[test]
+fn the_ledger_event_names_are_pinned() {
+    assert_eq!(
+        scan::KNOWN_EVENTS,
+        ["debit", "debit-batch", "adopt", "ledger references"]
+    );
+}

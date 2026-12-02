@@ -628,6 +628,13 @@ pub(super) fn scan_ledger(
 }
 
 /// The events that the line shapes of this hallpass record.
+///
+/// These are ledger bytes, hashed into the chain: they are not command
+/// names, and renaming a command must not change them. The CLI reshape
+/// (bn-1fkw) renamed the reconciliation event from `reconcile-references` to
+/// `ledger references` by accident; 0.2.0 shipped with that name, so it
+/// stays (owner decision 2026-12-01), and
+/// `the_ledger_event_names_are_pinned` keeps all four fixed.
 pub(super) const KNOWN_EVENTS: [&str; 4] = [
     "debit",
     DEBIT_BATCH_EVENT,
