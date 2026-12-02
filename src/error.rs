@@ -80,8 +80,11 @@ pub enum Error {
         shell_path(path)
     )]
     UntrustedOwner {
+        /// The file or directory.
         path: PathBuf,
+        /// The user id that owns it.
         owner: u32,
+        /// The effective user id of this process.
         effective: u32,
     },
     /// The pass does not validate.
@@ -220,8 +223,11 @@ pub enum Error {
         shell_path(path)
     )]
     AppendUncertain {
+        /// The ledger file.
         path: PathBuf,
+        /// What was being written, such as `spend`.
         event: String,
+        /// What went wrong.
         detail: String,
     },
     /// Writing the line failed, and hallpass cut the ledger back to its
@@ -233,8 +239,11 @@ pub enum Error {
         shell_path(path)
     )]
     AppendRolledBack {
+        /// The ledger file.
         path: PathBuf,
+        /// What was being written, such as `spend`.
         event: String,
+        /// What went wrong.
         detail: String,
     },
     /// The lock-wait budget ran out before the command took the lock, so it
@@ -243,7 +252,10 @@ pub enum Error {
         "timed out waiting for the lock on {0}, which another process holds; this command recorded nothing. Retry, or find and stop the process holding it (`fuser {0}`). The lock is released automatically when its holder exits or crashes, so a stale lock does not need removing.",
         shell_path(path)
     )]
-    LockTimeout { path: PathBuf },
+    LockTimeout {
+        /// The locked file.
+        path: PathBuf,
+    },
     /// The file already exists (`init` and `archive get --output` never overwrite).
     #[error(
         "{} already exists; hallpass never overwrites a file or follows a link (`init`, `archive get --output`). Choose another path.",

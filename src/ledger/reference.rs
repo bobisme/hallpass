@@ -35,6 +35,7 @@ pub(super) const RECONCILE_EVENT: &str = "ledger references";
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[non_exhaustive]
 pub struct ReferenceEvidence {
+    /// The caller reference of the refused debit.
     pub caller_ref: String,
     /// Every occurrence in a debit, including those beyond the detail limit.
     pub match_count: u64,

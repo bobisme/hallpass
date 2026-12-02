@@ -109,11 +109,19 @@ impl From<&DebitReceipt> for ReceiptView {
     }
 }
 
+/// One debit whose receipt carries the reference looked up, in a
+/// [`ReceiptLookup`].
 #[derive(Debug, Serialize)]
 pub struct FoundReceipt {
+    /// The debit's ledger sequence.
     pub seq: u64,
+    /// When the debit was recorded, in RFC 3339 (UTC), as the ledger wrote
+    /// it.
     pub time: String,
+    /// The digest of the pass the debit was decided under, as `sha256:<hex>`
+    /// ([`Digest`]).
     pub digest: String,
+    /// The counters charged and their amounts, in the order of the request.
     pub charges: Vec<DebitCharge>,
     /// The recorded receipt, as in `spend` and `ledger`: `caller_ref` and
     /// `targets`, every key present.
@@ -123,20 +131,63 @@ pub struct FoundReceipt {
     pub test_clock: bool,
 }
 
+/// Where a pass's verified ledger history shows one caller reference: the
+/// reply of [`crate::Hallpass::receipt`] and [`lookup_receipt`].
+///
+/// Read [`ReceiptLookup::result`] first. A receipt shows that a debit was
+/// recorded, not that the work it counted was done.
 #[derive(Debug, Serialize)]
 pub struct ReceiptLookup {
+    /// The id of the pass whose ledger was read.
     pub pass_id: String,
+    /// The reference looked up, exactly as given.
     pub caller_ref: String,
+    /// What the history shows, as one of three words:
+    ///
+    /// - `"found"`: exactly one debit carries the reference, so the unit was
+    ///   counted. Do not spend it again. Compare its sequence, digest,
+    ///   charges and targets ([`ReceiptLookup::matches`]) with your run
+    ///   record.
+    /// - `"absent"`: no debit in the available history carries it. Read
+    ///   [`ReceiptLookup::warnings`]: after an adoption
+    ///   ([`ReceiptLookup::adoption_count`],
+    ///   [`ReceiptLookup::reconciled_at`]) the debit may be in lines the
+    ///   adoption lost, so this does not prove that it was never counted.
+    ///   Reconcile with your run record before a retry, and retry with the
+    ///   same reference and [`crate::SpendRequest::require_new_ref`], which
+    ///   refuses the spend when the reference is in the history or its
+    ///   absence cannot be shown.
+    /// - `"ambiguous"`: more than one debit carries it (for example, spends
+    ///   made without `require_new_ref`), so the unit was counted at least
+    ///   once and this history cannot say which debit is it. Do not spend it
+    ///   again: reconcile every match with your run record.
+    ///
+    /// The command line's `hallpass ledger receipt` exits 0 on `"found"` and
+    /// 2 on the other two.
     pub result: &'static str,
+    /// How many debits carry the reference, including any beyond the first
+    /// [`DETAIL_LIMIT`] kept in [`ReceiptLookup::matches`].
     pub match_count: u64,
+    /// The first [`DETAIL_LIMIT`] matching debits, in ledger order.
     pub matches: Vec<FoundReceipt>,
+    /// True when [`ReceiptLookup::matches`] omits some matches.
     pub truncated: bool,
+    /// How many adoptions the history holds. An adoption carries totals
+    /// forward, and the lines it replaced may have held receipts that are
+    /// no longer here.
     pub adoption_count: u64,
     /// The first 64 sequences of reference reconciliations that list the
     /// reference: the operator recorded that a debit for it may be in lines
     /// an adoption lost.
     pub reconciled_at: Vec<u64>,
+    /// How the ledger compared with its witness, as
+    /// [`crate::WitnessStatus::as_str`] spells it: `"fresh"`, `"matches"`,
+    /// `"extended"` or `"missing"`. A witness that cannot be read is an
+    /// error instead.
     pub witness: &'static str,
+    /// What the operator should know about this history, in words: no
+    /// match, an adoption, a reference reconciliation that lists the
+    /// reference, a debit recorded under a test clock.
     pub warnings: Vec<String>,
 }
 

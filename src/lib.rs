@@ -16,6 +16,8 @@
 //! - [`Hallpass::capacity`]: how many units like this one still fit?
 //! - [`Hallpass::spend`]: decide one unit ([`SpendRequest`]) and record it,
 //!   all under one lock; [`Hallpass::spend_batch`] does several all or none.
+//! - [`Hallpass::receipt`]: was the unit with this caller reference
+//!   recorded? Ask it after an error from a spend, before a retry.
 //! - [`Hallpass::status`] and [`Hallpass::ledger`]: what the pass allows and
 //!   what the ledger has recorded.
 //!
@@ -24,12 +26,19 @@
 //! directory, [`StateDir`], so that a lost or rewound ledger is refused
 //! instead of counting from zero), and only then samples the clock.
 //!
+//! The example needs only hallpass as a dependency: it uses `time` through
+//! the re-export [`hallpass::time`](time). The `time::macros::datetime!`
+//! macro is not usable that way, because it expands to paths in the `time`
+//! crate itself: to use it, add `time` to your own dependencies.
+//!
 //! ```
 //! use hallpass::{Charge, Hallpass, NamedTarget, SpendRequest, StateDir};
-//! use hallpass::time::{Duration, macros::datetime};
+//! use hallpass::time::{Duration, OffsetDateTime, format_description::well_known::Rfc3339};
 //! # use std::{fs, os::unix::fs::PermissionsExt};
-//! # let dir = tempfile::tempdir()?;
-//! # let pass_file = dir.path().join("engagement.pass.toml");
+//! # let dir = std::env::temp_dir().join(format!("hallpass-doc-{}", std::process::id()));
+//! # let _ = fs::remove_dir_all(&dir);
+//! # fs::create_dir(&dir)?;
+//! # let pass_file = dir.join("engagement.pass.toml");
 //! # fs::write(&pass_file, r#"format = 1
 //! # id = "voice-2026-11"
 //! # name = "Example voice edge"
@@ -52,13 +61,12 @@
 //! # calls = 2
 //! # "#)?;
 //! # fs::set_permissions(&pass_file, fs::Permissions::from_mode(0o600))?;
-//! # let state = StateDir::new(dir.path().join("state"));
+//! # let state = StateDir::new(dir.join("state"));
 //!
 //! // A handle on the pass. A test keeps the witness in a temporary
 //! // directory and fixes the clock; a real caller needs neither.
-//! let pass = Hallpass::open(&pass_file)
-//!     .state_dir(state)
-//!     .at(datetime!(2026-11-20 09:00 UTC));
+//! let nine = OffsetDateTime::parse("2026-11-20T09:00:00Z", &Rfc3339)?;
+//! let pass = Hallpass::open(&pass_file).state_dir(state).at(nine);
 //!
 //! // Once, at the start: validate the pass, show it, keep its digest.
 //! let digest = pass.load()?.digest;
@@ -79,6 +87,7 @@
 //! assert_eq!(refusal.code.as_str(), "ceiling-reached");
 //! assert_eq!(third.charges[0].remaining, Some(0));
 //! assert_eq!(pass.status()?.ledger.tally.spent("calls"), 2);
+//! # fs::remove_dir_all(&dir)?;
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 //!
