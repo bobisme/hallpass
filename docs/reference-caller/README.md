@@ -223,7 +223,7 @@ by other callers or without a reference, not judged; use --all to list them.`
 `handoff` output and the journal can be copied. The ledger must be moved,
 not copied: a copy on an account with another state directory has no
 witness, so every `run` there stops at its first check (`hallpass
-permits`) with `hallpass error (ledger-unwitnessed)`, before anything is
+permits`) with `hallpass error (ledger-unwitnessed)`, before anything is <!-- not-a-command: the caller's error line -->
 journaled, until `hallpass ledger adopt`; and the old copy would stay spendable,
 so an adopted copy is a second budget.
 After a move, the old account is refused and must not run `ledger adopt` or spend.

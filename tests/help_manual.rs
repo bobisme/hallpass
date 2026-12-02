@@ -131,7 +131,11 @@ fn no_message_in_the_source_names_a_docs_file() {
                 stack.push(path);
                 continue;
             }
-            if path.extension().is_none_or(|e| e != "rs") {
+            // The test-only command_mentions modules read the docs on purpose.
+            let test_only = path
+                .file_name()
+                .is_some_and(|n| n.to_string_lossy().starts_with("command_mentions"));
+            if path.extension().is_none_or(|e| e != "rs") || test_only {
                 continue;
             }
             let text = fs::read_to_string(&path).expect("source");

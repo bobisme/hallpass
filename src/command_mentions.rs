@@ -13,6 +13,9 @@ use clap::Parser as _;
 
 use super::{Cli, cli_help};
 
+#[path = "command_mentions_docs.rs"]
+mod docs;
+
 /// Every `.rs` file under `src`.
 fn sources() -> Vec<(PathBuf, String)> {
     fn walk(dir: &Path, out: &mut Vec<(PathBuf, String)>) {
@@ -84,6 +87,7 @@ fn filled(words: &[String]) -> Vec<String> {
         }
         let placeholder = word.contains('{')
             || word == "..."
+            || word.starts_with('<') && word.ends_with('>')
             || word.contains('$')
             || (word.chars().any(|c| c.is_ascii_uppercase())
                 && word
@@ -279,7 +283,10 @@ fn every_command_hallpass_names_parses() {
     let mut checked = 0;
     let mut failures = Vec::new();
     for (path, text) in sources() {
-        if path.ends_with("command_mentions.rs") {
+        if path
+            .file_name()
+            .is_some_and(|name| name.to_string_lossy().starts_with("command_mentions"))
+        {
             continue;
         }
         let mut found: Vec<(String, Vec<String>, bool)> = Vec::new();
