@@ -1,5 +1,5 @@
 {
-  "version": 4,
+  "version": 5,
   "expected": {
     "pass_id": "example-2026-11",
     "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
@@ -278,6 +278,655 @@
       "exit": 0,
       "stdout": "{\"command\":\"spend\",\"result\":\"allowed\",\"test_clock\":false,\"seq\":1,\"warnings\":[],\"pass_id\":\"example-2026-11\",\"digest\":\"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"counter\":\"calls\",\"n\":1,\"spent\":1,\"total\":1,\"remaining\":0,\"targets\":[{\"target\":\"192.0.2.10:5060/udp\",\"name\":\"sip.example.net\",\"label\":\"sip-edge\"},{\"target\":\"[2001:db8::1]:443/tcp\",\"name\":null,\"label\":\"web\"}],\"target\":\"192.0.2.10:5060/udp\",\"name\":\"sip.example.net\",\"label\":\"sip-edge\",\"receipt\":{\"caller_ref\":\"unit-42\",\"targets\":[{\"target\":\"192.0.2.10:5060/udp\",\"name\":\"sip.example.net\",\"label\":\"sip-edge\"},{\"target\":\"[2001:db8::1]:443/tcp\",\"name\":null,\"label\":\"web\"}]},\"refusal\":null,\"refused_target\":null,\"note\":null,\"file\":\"review.pass.toml\"}",
       "action": "stop"
+    },
+    {
+      "id": "batch-allowed",
+      "exit": 0,
+      "stdout": "{\"advice\":[],\"charges\":[{\"counter\":\"calls\",\"n\":2,\"projected_spent\":null,\"remaining\":1,\"spent\":2,\"total\":3},{\"counter\":\"bytes\",\"n\":100,\"projected_spent\":null,\"remaining\":100,\"spent\":100,\"total\":200}],\"command\":\"spend\",\"digest\":\"sha256:9baa3c2b0ee2cdae2f499f696a40c88196267b2647267c0639ae03147ad97028\",\"file\":\"review.pass.toml\",\"now\":\"2026-12-02T01:55:13Z\",\"pass_discovered\":false,\"pass_id\":\"example-2026-11\",\"reference_evidence\":null,\"refusal\":null,\"refused_target\":null,\"refused_unit\":null,\"result\":\"allowed\",\"test_clock\":false,\"units\":[{\"caller_ref\":\"unit-50\",\"charges\":[{\"counter\":\"calls\",\"n\":1},{\"counter\":\"bytes\",\"n\":100}],\"note\":null,\"receipt\":{\"caller_ref\":\"unit-50\",\"targets\":[{\"label\":\"sip-edge\",\"name\":\"sip.example.net\",\"target\":\"192.0.2.10:5060/udp\"},{\"label\":\"web\",\"name\":null,\"target\":\"[2001:db8::1]:443/tcp\"}]},\"seq\":1,\"targets\":[{\"label\":\"sip-edge\",\"name\":\"sip.example.net\",\"target\":\"192.0.2.10:5060/udp\"},{\"label\":\"web\",\"name\":null,\"target\":\"[2001:db8::1]:443/tcp\"}]},{\"caller_ref\":\"unit-51\",\"charges\":[{\"counter\":\"calls\",\"n\":1}],\"note\":\"second leg\",\"receipt\":{\"caller_ref\":\"unit-51\",\"targets\":[{\"label\":\"sip-edge\",\"name\":\"sip.example.net\",\"target\":\"192.0.2.10:5060/udp\"}]},\"seq\":2,\"targets\":[{\"label\":\"sip-edge\",\"name\":\"sip.example.net\",\"target\":\"192.0.2.10:5060/udp\"}]}],\"warnings\":[]}",
+      "expected": {
+        "file": "review.pass.toml",
+        "pass_id": "example-2026-11",
+        "digest": "sha256:9baa3c2b0ee2cdae2f499f696a40c88196267b2647267c0639ae03147ad97028",
+        "units": [
+          {
+            "caller_ref": "unit-50",
+            "charges": [
+              {
+                "counter": "calls",
+                "n": 1
+              },
+              {
+                "counter": "bytes",
+                "n": 100
+              }
+            ],
+            "targets": [
+              {
+                "target": "192.0.2.10:5060/udp",
+                "name": "sip.example.net"
+              },
+              {
+                "target": "[2001:db8::1]:443/tcp",
+                "name": null
+              }
+            ]
+          },
+          {
+            "caller_ref": "unit-51",
+            "charges": [
+              {
+                "counter": "calls",
+                "n": 1
+              }
+            ],
+            "targets": [
+              {
+                "target": "192.0.2.10:5060/udp",
+                "name": "sip.example.net"
+              }
+            ],
+            "note": "second leg"
+          }
+        ]
+      },
+      "action": "proceed"
+    },
+    {
+      "id": "batch-refused",
+      "exit": 2,
+      "stdout": "{\"advice\":[],\"charges\":[{\"counter\":\"calls\",\"n\":2,\"projected_spent\":null,\"remaining\":1,\"spent\":2,\"total\":3}],\"command\":\"spend\",\"digest\":\"sha256:9baa3c2b0ee2cdae2f499f696a40c88196267b2647267c0639ae03147ad97028\",\"file\":\"review.pass.toml\",\"now\":\"2026-12-02T01:55:13Z\",\"pass_discovered\":false,\"pass_id\":\"example-2026-11\",\"reference_evidence\":null,\"refusal\":{\"code\":\"ceiling-reached\",\"message\":\"unit 2 of the atomic batch charges 1 from `calls`, which would exceed the ceiling 3: 2 actually spent before the batch, 1 charged by the units before it, 0 left; this batch is all-or-none, so this refusal commits 0 of 2 units; stop, submit a smaller atomic batch, or ask the owner to raise the ceiling in writing\"},\"refused_target\":null,\"refused_unit\":1,\"result\":\"refused\",\"test_clock\":false,\"units\":[],\"warnings\":[]}",
+      "expected": {
+        "file": "review.pass.toml",
+        "pass_id": "example-2026-11",
+        "digest": "sha256:9baa3c2b0ee2cdae2f499f696a40c88196267b2647267c0639ae03147ad97028",
+        "units": [
+          {
+            "caller_ref": "unit-52",
+            "charges": [
+              {
+                "counter": "calls",
+                "n": 1
+              }
+            ],
+            "targets": [
+              {
+                "target": "192.0.2.10:5060/udp",
+                "name": "sip.example.net"
+              }
+            ]
+          },
+          {
+            "caller_ref": "unit-53",
+            "charges": [
+              {
+                "counter": "calls",
+                "n": 1
+              }
+            ],
+            "targets": [
+              {
+                "target": "192.0.2.10:5060/udp",
+                "name": "sip.example.net"
+              }
+            ]
+          }
+        ]
+      },
+      "action": "stop"
+    },
+    {
+      "id": "batch-reply-not-written",
+      "exit": 1,
+      "stdout": "",
+      "expected": {
+        "file": "review.pass.toml",
+        "pass_id": "example-2026-11",
+        "digest": "sha256:9baa3c2b0ee2cdae2f499f696a40c88196267b2647267c0639ae03147ad97028",
+        "units": [
+          {
+            "caller_ref": "unit-54",
+            "charges": [
+              {
+                "counter": "bytes",
+                "n": 50
+              }
+            ],
+            "targets": [
+              {
+                "target": "[2001:db8::1]:443/tcp",
+                "name": null
+              }
+            ]
+          }
+        ]
+      },
+      "action": "reconcile"
+    },
+    {
+      "id": "batch-reply-for-a-single-request",
+      "exit": 0,
+      "stdout": "{\"advice\":[],\"charges\":[{\"counter\":\"calls\",\"n\":2,\"projected_spent\":null,\"remaining\":1,\"spent\":2,\"total\":3},{\"counter\":\"bytes\",\"n\":100,\"projected_spent\":null,\"remaining\":100,\"spent\":100,\"total\":200}],\"command\":\"spend\",\"digest\":\"sha256:9baa3c2b0ee2cdae2f499f696a40c88196267b2647267c0639ae03147ad97028\",\"file\":\"review.pass.toml\",\"now\":\"2026-12-02T01:55:13Z\",\"pass_discovered\":false,\"pass_id\":\"example-2026-11\",\"reference_evidence\":null,\"refusal\":null,\"refused_target\":null,\"refused_unit\":null,\"result\":\"allowed\",\"test_clock\":false,\"units\":[{\"caller_ref\":\"unit-50\",\"charges\":[{\"counter\":\"calls\",\"n\":1},{\"counter\":\"bytes\",\"n\":100}],\"note\":null,\"receipt\":{\"caller_ref\":\"unit-50\",\"targets\":[{\"label\":\"sip-edge\",\"name\":\"sip.example.net\",\"target\":\"192.0.2.10:5060/udp\"},{\"label\":\"web\",\"name\":null,\"target\":\"[2001:db8::1]:443/tcp\"}]},\"seq\":1,\"targets\":[{\"label\":\"sip-edge\",\"name\":\"sip.example.net\",\"target\":\"192.0.2.10:5060/udp\"},{\"label\":\"web\",\"name\":null,\"target\":\"[2001:db8::1]:443/tcp\"}]},{\"caller_ref\":\"unit-51\",\"charges\":[{\"counter\":\"calls\",\"n\":1}],\"note\":\"second leg\",\"receipt\":{\"caller_ref\":\"unit-51\",\"targets\":[{\"label\":\"sip-edge\",\"name\":\"sip.example.net\",\"target\":\"192.0.2.10:5060/udp\"}]},\"seq\":2,\"targets\":[{\"label\":\"sip-edge\",\"name\":\"sip.example.net\",\"target\":\"192.0.2.10:5060/udp\"}]}],\"warnings\":[]}",
+      "action": "stop"
+    },
+    {
+      "id": "batch-unit-without-seq",
+      "exit": 0,
+      "expected": {
+        "file": "review.pass.toml",
+        "pass_id": "example-2026-11",
+        "digest": "sha256:9baa3c2b0ee2cdae2f499f696a40c88196267b2647267c0639ae03147ad97028",
+        "units": [
+          {
+            "caller_ref": "unit-50",
+            "charges": [
+              {
+                "counter": "calls",
+                "n": 1
+              },
+              {
+                "counter": "bytes",
+                "n": 100
+              }
+            ],
+            "targets": [
+              {
+                "target": "192.0.2.10:5060/udp",
+                "name": "sip.example.net"
+              },
+              {
+                "target": "[2001:db8::1]:443/tcp",
+                "name": null
+              }
+            ]
+          },
+          {
+            "caller_ref": "unit-51",
+            "charges": [
+              {
+                "counter": "calls",
+                "n": 1
+              }
+            ],
+            "targets": [
+              {
+                "target": "192.0.2.10:5060/udp",
+                "name": "sip.example.net"
+              }
+            ],
+            "note": "second leg"
+          }
+        ]
+      },
+      "action": "stop",
+      "stdout": "{\"advice\":[],\"charges\":[{\"counter\":\"calls\",\"n\":2,\"projected_spent\":null,\"remaining\":1,\"spent\":2,\"total\":3},{\"counter\":\"bytes\",\"n\":100,\"projected_spent\":null,\"remaining\":100,\"spent\":100,\"total\":200}],\"command\":\"spend\",\"digest\":\"sha256:9baa3c2b0ee2cdae2f499f696a40c88196267b2647267c0639ae03147ad97028\",\"file\":\"review.pass.toml\",\"now\":\"2026-12-02T01:55:13Z\",\"pass_discovered\":false,\"pass_id\":\"example-2026-11\",\"reference_evidence\":null,\"refusal\":null,\"refused_target\":null,\"refused_unit\":null,\"result\":\"allowed\",\"test_clock\":false,\"units\":[{\"caller_ref\":\"unit-50\",\"charges\":[{\"counter\":\"calls\",\"n\":1},{\"counter\":\"bytes\",\"n\":100}],\"note\":null,\"receipt\":{\"caller_ref\":\"unit-50\",\"targets\":[{\"label\":\"sip-edge\",\"name\":\"sip.example.net\",\"target\":\"192.0.2.10:5060/udp\"},{\"label\":\"web\",\"name\":null,\"target\":\"[2001:db8::1]:443/tcp\"}]},\"seq\":1,\"targets\":[{\"label\":\"sip-edge\",\"name\":\"sip.example.net\",\"target\":\"192.0.2.10:5060/udp\"},{\"label\":\"web\",\"name\":null,\"target\":\"[2001:db8::1]:443/tcp\"}]},{\"caller_ref\":\"unit-51\",\"charges\":[{\"counter\":\"calls\",\"n\":1}],\"note\":\"second leg\",\"receipt\":{\"caller_ref\":\"unit-51\",\"targets\":[{\"label\":\"sip-edge\",\"name\":\"sip.example.net\",\"target\":\"192.0.2.10:5060/udp\"}]},\"seq\":null,\"targets\":[{\"label\":\"sip-edge\",\"name\":\"sip.example.net\",\"target\":\"192.0.2.10:5060/udp\"}]}],\"warnings\":[]}"
+    },
+    {
+      "id": "batch-units-share-a-seq",
+      "exit": 0,
+      "expected": {
+        "file": "review.pass.toml",
+        "pass_id": "example-2026-11",
+        "digest": "sha256:9baa3c2b0ee2cdae2f499f696a40c88196267b2647267c0639ae03147ad97028",
+        "units": [
+          {
+            "caller_ref": "unit-50",
+            "charges": [
+              {
+                "counter": "calls",
+                "n": 1
+              },
+              {
+                "counter": "bytes",
+                "n": 100
+              }
+            ],
+            "targets": [
+              {
+                "target": "192.0.2.10:5060/udp",
+                "name": "sip.example.net"
+              },
+              {
+                "target": "[2001:db8::1]:443/tcp",
+                "name": null
+              }
+            ]
+          },
+          {
+            "caller_ref": "unit-51",
+            "charges": [
+              {
+                "counter": "calls",
+                "n": 1
+              }
+            ],
+            "targets": [
+              {
+                "target": "192.0.2.10:5060/udp",
+                "name": "sip.example.net"
+              }
+            ],
+            "note": "second leg"
+          }
+        ]
+      },
+      "action": "stop",
+      "stdout": "{\"advice\":[],\"charges\":[{\"counter\":\"calls\",\"n\":2,\"projected_spent\":null,\"remaining\":1,\"spent\":2,\"total\":3},{\"counter\":\"bytes\",\"n\":100,\"projected_spent\":null,\"remaining\":100,\"spent\":100,\"total\":200}],\"command\":\"spend\",\"digest\":\"sha256:9baa3c2b0ee2cdae2f499f696a40c88196267b2647267c0639ae03147ad97028\",\"file\":\"review.pass.toml\",\"now\":\"2026-12-02T01:55:13Z\",\"pass_discovered\":false,\"pass_id\":\"example-2026-11\",\"reference_evidence\":null,\"refusal\":null,\"refused_target\":null,\"refused_unit\":null,\"result\":\"allowed\",\"test_clock\":false,\"units\":[{\"caller_ref\":\"unit-50\",\"charges\":[{\"counter\":\"calls\",\"n\":1},{\"counter\":\"bytes\",\"n\":100}],\"note\":null,\"receipt\":{\"caller_ref\":\"unit-50\",\"targets\":[{\"label\":\"sip-edge\",\"name\":\"sip.example.net\",\"target\":\"192.0.2.10:5060/udp\"},{\"label\":\"web\",\"name\":null,\"target\":\"[2001:db8::1]:443/tcp\"}]},\"seq\":1,\"targets\":[{\"label\":\"sip-edge\",\"name\":\"sip.example.net\",\"target\":\"192.0.2.10:5060/udp\"},{\"label\":\"web\",\"name\":null,\"target\":\"[2001:db8::1]:443/tcp\"}]},{\"caller_ref\":\"unit-51\",\"charges\":[{\"counter\":\"calls\",\"n\":1}],\"note\":\"second leg\",\"receipt\":{\"caller_ref\":\"unit-51\",\"targets\":[{\"label\":\"sip-edge\",\"name\":\"sip.example.net\",\"target\":\"192.0.2.10:5060/udp\"}]},\"seq\":1,\"targets\":[{\"label\":\"sip-edge\",\"name\":\"sip.example.net\",\"target\":\"192.0.2.10:5060/udp\"}]}],\"warnings\":[]}"
+    },
+    {
+      "id": "batch-unit-missing",
+      "exit": 0,
+      "expected": {
+        "file": "review.pass.toml",
+        "pass_id": "example-2026-11",
+        "digest": "sha256:9baa3c2b0ee2cdae2f499f696a40c88196267b2647267c0639ae03147ad97028",
+        "units": [
+          {
+            "caller_ref": "unit-50",
+            "charges": [
+              {
+                "counter": "calls",
+                "n": 1
+              },
+              {
+                "counter": "bytes",
+                "n": 100
+              }
+            ],
+            "targets": [
+              {
+                "target": "192.0.2.10:5060/udp",
+                "name": "sip.example.net"
+              },
+              {
+                "target": "[2001:db8::1]:443/tcp",
+                "name": null
+              }
+            ]
+          },
+          {
+            "caller_ref": "unit-51",
+            "charges": [
+              {
+                "counter": "calls",
+                "n": 1
+              }
+            ],
+            "targets": [
+              {
+                "target": "192.0.2.10:5060/udp",
+                "name": "sip.example.net"
+              }
+            ],
+            "note": "second leg"
+          }
+        ]
+      },
+      "action": "stop",
+      "stdout": "{\"advice\":[],\"charges\":[{\"counter\":\"calls\",\"n\":2,\"projected_spent\":null,\"remaining\":1,\"spent\":2,\"total\":3},{\"counter\":\"bytes\",\"n\":100,\"projected_spent\":null,\"remaining\":100,\"spent\":100,\"total\":200}],\"command\":\"spend\",\"digest\":\"sha256:9baa3c2b0ee2cdae2f499f696a40c88196267b2647267c0639ae03147ad97028\",\"file\":\"review.pass.toml\",\"now\":\"2026-12-02T01:55:13Z\",\"pass_discovered\":false,\"pass_id\":\"example-2026-11\",\"reference_evidence\":null,\"refusal\":null,\"refused_target\":null,\"refused_unit\":null,\"result\":\"allowed\",\"test_clock\":false,\"units\":[{\"caller_ref\":\"unit-50\",\"charges\":[{\"counter\":\"calls\",\"n\":1},{\"counter\":\"bytes\",\"n\":100}],\"note\":null,\"receipt\":{\"caller_ref\":\"unit-50\",\"targets\":[{\"label\":\"sip-edge\",\"name\":\"sip.example.net\",\"target\":\"192.0.2.10:5060/udp\"},{\"label\":\"web\",\"name\":null,\"target\":\"[2001:db8::1]:443/tcp\"}]},\"seq\":1,\"targets\":[{\"label\":\"sip-edge\",\"name\":\"sip.example.net\",\"target\":\"192.0.2.10:5060/udp\"},{\"label\":\"web\",\"name\":null,\"target\":\"[2001:db8::1]:443/tcp\"}]}],\"warnings\":[]}"
+    },
+    {
+      "id": "batch-unit-unknown-key",
+      "exit": 0,
+      "expected": {
+        "file": "review.pass.toml",
+        "pass_id": "example-2026-11",
+        "digest": "sha256:9baa3c2b0ee2cdae2f499f696a40c88196267b2647267c0639ae03147ad97028",
+        "units": [
+          {
+            "caller_ref": "unit-50",
+            "charges": [
+              {
+                "counter": "calls",
+                "n": 1
+              },
+              {
+                "counter": "bytes",
+                "n": 100
+              }
+            ],
+            "targets": [
+              {
+                "target": "192.0.2.10:5060/udp",
+                "name": "sip.example.net"
+              },
+              {
+                "target": "[2001:db8::1]:443/tcp",
+                "name": null
+              }
+            ]
+          },
+          {
+            "caller_ref": "unit-51",
+            "charges": [
+              {
+                "counter": "calls",
+                "n": 1
+              }
+            ],
+            "targets": [
+              {
+                "target": "192.0.2.10:5060/udp",
+                "name": "sip.example.net"
+              }
+            ],
+            "note": "second leg"
+          }
+        ]
+      },
+      "action": "stop",
+      "stdout": "{\"advice\":[],\"charges\":[{\"counter\":\"calls\",\"n\":2,\"projected_spent\":null,\"remaining\":1,\"spent\":2,\"total\":3},{\"counter\":\"bytes\",\"n\":100,\"projected_spent\":null,\"remaining\":100,\"spent\":100,\"total\":200}],\"command\":\"spend\",\"digest\":\"sha256:9baa3c2b0ee2cdae2f499f696a40c88196267b2647267c0639ae03147ad97028\",\"file\":\"review.pass.toml\",\"now\":\"2026-12-02T01:55:13Z\",\"pass_discovered\":false,\"pass_id\":\"example-2026-11\",\"reference_evidence\":null,\"refusal\":null,\"refused_target\":null,\"refused_unit\":null,\"result\":\"allowed\",\"test_clock\":false,\"units\":[{\"caller_ref\":\"unit-50\",\"charges\":[{\"counter\":\"calls\",\"n\":1},{\"counter\":\"bytes\",\"n\":100}],\"note\":null,\"receipt\":{\"caller_ref\":\"unit-50\",\"targets\":[{\"label\":\"sip-edge\",\"name\":\"sip.example.net\",\"target\":\"192.0.2.10:5060/udp\"},{\"label\":\"web\",\"name\":null,\"target\":\"[2001:db8::1]:443/tcp\"}]},\"seq\":1,\"targets\":[{\"label\":\"sip-edge\",\"name\":\"sip.example.net\",\"target\":\"192.0.2.10:5060/udp\"},{\"label\":\"web\",\"name\":null,\"target\":\"[2001:db8::1]:443/tcp\"}],\"committed\":false},{\"caller_ref\":\"unit-51\",\"charges\":[{\"counter\":\"calls\",\"n\":1}],\"note\":\"second leg\",\"receipt\":{\"caller_ref\":\"unit-51\",\"targets\":[{\"label\":\"sip-edge\",\"name\":\"sip.example.net\",\"target\":\"192.0.2.10:5060/udp\"}]},\"seq\":2,\"targets\":[{\"label\":\"sip-edge\",\"name\":\"sip.example.net\",\"target\":\"192.0.2.10:5060/udp\"}]}],\"warnings\":[]}"
+    },
+    {
+      "id": "batch-test-clock",
+      "exit": 0,
+      "expected": {
+        "file": "review.pass.toml",
+        "pass_id": "example-2026-11",
+        "digest": "sha256:9baa3c2b0ee2cdae2f499f696a40c88196267b2647267c0639ae03147ad97028",
+        "units": [
+          {
+            "caller_ref": "unit-50",
+            "charges": [
+              {
+                "counter": "calls",
+                "n": 1
+              },
+              {
+                "counter": "bytes",
+                "n": 100
+              }
+            ],
+            "targets": [
+              {
+                "target": "192.0.2.10:5060/udp",
+                "name": "sip.example.net"
+              },
+              {
+                "target": "[2001:db8::1]:443/tcp",
+                "name": null
+              }
+            ]
+          },
+          {
+            "caller_ref": "unit-51",
+            "charges": [
+              {
+                "counter": "calls",
+                "n": 1
+              }
+            ],
+            "targets": [
+              {
+                "target": "192.0.2.10:5060/udp",
+                "name": "sip.example.net"
+              }
+            ],
+            "note": "second leg"
+          }
+        ]
+      },
+      "action": "stop",
+      "stdout": "{\"advice\":[],\"charges\":[{\"counter\":\"calls\",\"n\":2,\"projected_spent\":null,\"remaining\":1,\"spent\":2,\"total\":3},{\"counter\":\"bytes\",\"n\":100,\"projected_spent\":null,\"remaining\":100,\"spent\":100,\"total\":200}],\"command\":\"spend\",\"digest\":\"sha256:9baa3c2b0ee2cdae2f499f696a40c88196267b2647267c0639ae03147ad97028\",\"file\":\"review.pass.toml\",\"now\":\"2026-12-02T01:55:13Z\",\"pass_discovered\":false,\"pass_id\":\"example-2026-11\",\"reference_evidence\":null,\"refusal\":null,\"refused_target\":null,\"refused_unit\":null,\"result\":\"allowed\",\"test_clock\":true,\"units\":[{\"caller_ref\":\"unit-50\",\"charges\":[{\"counter\":\"calls\",\"n\":1},{\"counter\":\"bytes\",\"n\":100}],\"note\":null,\"receipt\":{\"caller_ref\":\"unit-50\",\"targets\":[{\"label\":\"sip-edge\",\"name\":\"sip.example.net\",\"target\":\"192.0.2.10:5060/udp\"},{\"label\":\"web\",\"name\":null,\"target\":\"[2001:db8::1]:443/tcp\"}]},\"seq\":1,\"targets\":[{\"label\":\"sip-edge\",\"name\":\"sip.example.net\",\"target\":\"192.0.2.10:5060/udp\"},{\"label\":\"web\",\"name\":null,\"target\":\"[2001:db8::1]:443/tcp\"}]},{\"caller_ref\":\"unit-51\",\"charges\":[{\"counter\":\"calls\",\"n\":1}],\"note\":\"second leg\",\"receipt\":{\"caller_ref\":\"unit-51\",\"targets\":[{\"label\":\"sip-edge\",\"name\":\"sip.example.net\",\"target\":\"192.0.2.10:5060/udp\"}]},\"seq\":2,\"targets\":[{\"label\":\"sip-edge\",\"name\":\"sip.example.net\",\"target\":\"192.0.2.10:5060/udp\"}]}],\"warnings\":[]}"
+    },
+    {
+      "id": "batch-total-short",
+      "exit": 0,
+      "expected": {
+        "file": "review.pass.toml",
+        "pass_id": "example-2026-11",
+        "digest": "sha256:9baa3c2b0ee2cdae2f499f696a40c88196267b2647267c0639ae03147ad97028",
+        "units": [
+          {
+            "caller_ref": "unit-50",
+            "charges": [
+              {
+                "counter": "calls",
+                "n": 1
+              },
+              {
+                "counter": "bytes",
+                "n": 100
+              }
+            ],
+            "targets": [
+              {
+                "target": "192.0.2.10:5060/udp",
+                "name": "sip.example.net"
+              },
+              {
+                "target": "[2001:db8::1]:443/tcp",
+                "name": null
+              }
+            ]
+          },
+          {
+            "caller_ref": "unit-51",
+            "charges": [
+              {
+                "counter": "calls",
+                "n": 1
+              }
+            ],
+            "targets": [
+              {
+                "target": "192.0.2.10:5060/udp",
+                "name": "sip.example.net"
+              }
+            ],
+            "note": "second leg"
+          }
+        ]
+      },
+      "action": "stop",
+      "stdout": "{\"advice\":[],\"charges\":[{\"counter\":\"calls\",\"n\":1,\"projected_spent\":null,\"remaining\":1,\"spent\":2,\"total\":3},{\"counter\":\"bytes\",\"n\":100,\"projected_spent\":null,\"remaining\":100,\"spent\":100,\"total\":200}],\"command\":\"spend\",\"digest\":\"sha256:9baa3c2b0ee2cdae2f499f696a40c88196267b2647267c0639ae03147ad97028\",\"file\":\"review.pass.toml\",\"now\":\"2026-12-02T01:55:13Z\",\"pass_discovered\":false,\"pass_id\":\"example-2026-11\",\"reference_evidence\":null,\"refusal\":null,\"refused_target\":null,\"refused_unit\":null,\"result\":\"allowed\",\"test_clock\":false,\"units\":[{\"caller_ref\":\"unit-50\",\"charges\":[{\"counter\":\"calls\",\"n\":1},{\"counter\":\"bytes\",\"n\":100}],\"note\":null,\"receipt\":{\"caller_ref\":\"unit-50\",\"targets\":[{\"label\":\"sip-edge\",\"name\":\"sip.example.net\",\"target\":\"192.0.2.10:5060/udp\"},{\"label\":\"web\",\"name\":null,\"target\":\"[2001:db8::1]:443/tcp\"}]},\"seq\":1,\"targets\":[{\"label\":\"sip-edge\",\"name\":\"sip.example.net\",\"target\":\"192.0.2.10:5060/udp\"},{\"label\":\"web\",\"name\":null,\"target\":\"[2001:db8::1]:443/tcp\"}]},{\"caller_ref\":\"unit-51\",\"charges\":[{\"counter\":\"calls\",\"n\":1}],\"note\":\"second leg\",\"receipt\":{\"caller_ref\":\"unit-51\",\"targets\":[{\"label\":\"sip-edge\",\"name\":\"sip.example.net\",\"target\":\"192.0.2.10:5060/udp\"}]},\"seq\":2,\"targets\":[{\"label\":\"sip-edge\",\"name\":\"sip.example.net\",\"target\":\"192.0.2.10:5060/udp\"}]}],\"warnings\":[]}"
+    },
+    {
+      "id": "batch-other-endpoint",
+      "exit": 0,
+      "stdout": "{\"advice\":[],\"charges\":[{\"counter\":\"calls\",\"n\":2,\"projected_spent\":null,\"remaining\":1,\"spent\":2,\"total\":3},{\"counter\":\"bytes\",\"n\":100,\"projected_spent\":null,\"remaining\":100,\"spent\":100,\"total\":200}],\"command\":\"spend\",\"digest\":\"sha256:9baa3c2b0ee2cdae2f499f696a40c88196267b2647267c0639ae03147ad97028\",\"file\":\"review.pass.toml\",\"now\":\"2026-12-02T01:55:13Z\",\"pass_discovered\":false,\"pass_id\":\"example-2026-11\",\"reference_evidence\":null,\"refusal\":null,\"refused_target\":null,\"refused_unit\":null,\"result\":\"allowed\",\"test_clock\":false,\"units\":[{\"caller_ref\":\"unit-50\",\"charges\":[{\"counter\":\"calls\",\"n\":1},{\"counter\":\"bytes\",\"n\":100}],\"note\":null,\"receipt\":{\"caller_ref\":\"unit-50\",\"targets\":[{\"label\":\"sip-edge\",\"name\":\"sip.example.net\",\"target\":\"192.0.2.10:5060/udp\"},{\"label\":\"web\",\"name\":null,\"target\":\"[2001:db8::1]:443/tcp\"}]},\"seq\":1,\"targets\":[{\"label\":\"sip-edge\",\"name\":\"sip.example.net\",\"target\":\"192.0.2.10:5060/udp\"},{\"label\":\"web\",\"name\":null,\"target\":\"[2001:db8::1]:443/tcp\"}]},{\"caller_ref\":\"unit-51\",\"charges\":[{\"counter\":\"calls\",\"n\":1}],\"note\":\"second leg\",\"receipt\":{\"caller_ref\":\"unit-51\",\"targets\":[{\"label\":\"sip-edge\",\"name\":\"sip.example.net\",\"target\":\"192.0.2.10:5060/udp\"}]},\"seq\":2,\"targets\":[{\"label\":\"sip-edge\",\"name\":\"sip.example.net\",\"target\":\"192.0.2.10:5060/udp\"}]}],\"warnings\":[]}",
+      "action": "stop",
+      "expected": {
+        "file": "review.pass.toml",
+        "pass_id": "example-2026-11",
+        "digest": "sha256:9baa3c2b0ee2cdae2f499f696a40c88196267b2647267c0639ae03147ad97028",
+        "units": [
+          {
+            "caller_ref": "unit-50",
+            "charges": [
+              {
+                "counter": "calls",
+                "n": 1
+              },
+              {
+                "counter": "bytes",
+                "n": 100
+              }
+            ],
+            "targets": [
+              {
+                "target": "192.0.2.10:5060/udp",
+                "name": "sip.example.net"
+              },
+              {
+                "target": "[2001:db8::2]:443/tcp",
+                "name": null
+              }
+            ]
+          },
+          {
+            "caller_ref": "unit-51",
+            "charges": [
+              {
+                "counter": "calls",
+                "n": 1
+              }
+            ],
+            "targets": [
+              {
+                "target": "192.0.2.10:5060/udp",
+                "name": "sip.example.net"
+              }
+            ],
+            "note": "second leg"
+          }
+        ]
+      }
+    },
+    {
+      "id": "batch-other-note",
+      "exit": 0,
+      "stdout": "{\"advice\":[],\"charges\":[{\"counter\":\"calls\",\"n\":2,\"projected_spent\":null,\"remaining\":1,\"spent\":2,\"total\":3},{\"counter\":\"bytes\",\"n\":100,\"projected_spent\":null,\"remaining\":100,\"spent\":100,\"total\":200}],\"command\":\"spend\",\"digest\":\"sha256:9baa3c2b0ee2cdae2f499f696a40c88196267b2647267c0639ae03147ad97028\",\"file\":\"review.pass.toml\",\"now\":\"2026-12-02T01:55:13Z\",\"pass_discovered\":false,\"pass_id\":\"example-2026-11\",\"reference_evidence\":null,\"refusal\":null,\"refused_target\":null,\"refused_unit\":null,\"result\":\"allowed\",\"test_clock\":false,\"units\":[{\"caller_ref\":\"unit-50\",\"charges\":[{\"counter\":\"calls\",\"n\":1},{\"counter\":\"bytes\",\"n\":100}],\"note\":null,\"receipt\":{\"caller_ref\":\"unit-50\",\"targets\":[{\"label\":\"sip-edge\",\"name\":\"sip.example.net\",\"target\":\"192.0.2.10:5060/udp\"},{\"label\":\"web\",\"name\":null,\"target\":\"[2001:db8::1]:443/tcp\"}]},\"seq\":1,\"targets\":[{\"label\":\"sip-edge\",\"name\":\"sip.example.net\",\"target\":\"192.0.2.10:5060/udp\"},{\"label\":\"web\",\"name\":null,\"target\":\"[2001:db8::1]:443/tcp\"}]},{\"caller_ref\":\"unit-51\",\"charges\":[{\"counter\":\"calls\",\"n\":1}],\"note\":\"second leg\",\"receipt\":{\"caller_ref\":\"unit-51\",\"targets\":[{\"label\":\"sip-edge\",\"name\":\"sip.example.net\",\"target\":\"192.0.2.10:5060/udp\"}]},\"seq\":2,\"targets\":[{\"label\":\"sip-edge\",\"name\":\"sip.example.net\",\"target\":\"192.0.2.10:5060/udp\"}]}],\"warnings\":[]}",
+      "action": "stop",
+      "expected": {
+        "file": "review.pass.toml",
+        "pass_id": "example-2026-11",
+        "digest": "sha256:9baa3c2b0ee2cdae2f499f696a40c88196267b2647267c0639ae03147ad97028",
+        "units": [
+          {
+            "caller_ref": "unit-50",
+            "charges": [
+              {
+                "counter": "calls",
+                "n": 1
+              },
+              {
+                "counter": "bytes",
+                "n": 100
+              }
+            ],
+            "targets": [
+              {
+                "target": "192.0.2.10:5060/udp",
+                "name": "sip.example.net"
+              },
+              {
+                "target": "[2001:db8::1]:443/tcp",
+                "name": null
+              }
+            ]
+          },
+          {
+            "caller_ref": "unit-51",
+            "charges": [
+              {
+                "counter": "calls",
+                "n": 1
+              }
+            ],
+            "targets": [
+              {
+                "target": "192.0.2.10:5060/udp",
+                "name": "sip.example.net"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "batch-expected-unknown-key",
+      "exit": 0,
+      "stdout": "{\"advice\":[],\"charges\":[{\"counter\":\"calls\",\"n\":2,\"projected_spent\":null,\"remaining\":1,\"spent\":2,\"total\":3},{\"counter\":\"bytes\",\"n\":100,\"projected_spent\":null,\"remaining\":100,\"spent\":100,\"total\":200}],\"command\":\"spend\",\"digest\":\"sha256:9baa3c2b0ee2cdae2f499f696a40c88196267b2647267c0639ae03147ad97028\",\"file\":\"review.pass.toml\",\"now\":\"2026-12-02T01:55:13Z\",\"pass_discovered\":false,\"pass_id\":\"example-2026-11\",\"reference_evidence\":null,\"refusal\":null,\"refused_target\":null,\"refused_unit\":null,\"result\":\"allowed\",\"test_clock\":false,\"units\":[{\"caller_ref\":\"unit-50\",\"charges\":[{\"counter\":\"calls\",\"n\":1},{\"counter\":\"bytes\",\"n\":100}],\"note\":null,\"receipt\":{\"caller_ref\":\"unit-50\",\"targets\":[{\"label\":\"sip-edge\",\"name\":\"sip.example.net\",\"target\":\"192.0.2.10:5060/udp\"},{\"label\":\"web\",\"name\":null,\"target\":\"[2001:db8::1]:443/tcp\"}]},\"seq\":1,\"targets\":[{\"label\":\"sip-edge\",\"name\":\"sip.example.net\",\"target\":\"192.0.2.10:5060/udp\"},{\"label\":\"web\",\"name\":null,\"target\":\"[2001:db8::1]:443/tcp\"}]},{\"caller_ref\":\"unit-51\",\"charges\":[{\"counter\":\"calls\",\"n\":1}],\"note\":\"second leg\",\"receipt\":{\"caller_ref\":\"unit-51\",\"targets\":[{\"label\":\"sip-edge\",\"name\":\"sip.example.net\",\"target\":\"192.0.2.10:5060/udp\"}]},\"seq\":2,\"targets\":[{\"label\":\"sip-edge\",\"name\":\"sip.example.net\",\"target\":\"192.0.2.10:5060/udp\"}]}],\"warnings\":[]}",
+      "action": "stop",
+      "expected": {
+        "file": "review.pass.toml",
+        "pass_id": "example-2026-11",
+        "digest": "sha256:9baa3c2b0ee2cdae2f499f696a40c88196267b2647267c0639ae03147ad97028",
+        "units": [
+          {
+            "caller_ref": "unit-50",
+            "charges": [
+              {
+                "counter": "calls",
+                "n": 1
+              },
+              {
+                "counter": "bytes",
+                "n": 100
+              }
+            ],
+            "targets": [
+              {
+                "target": "192.0.2.10:5060/udp",
+                "name": "sip.example.net"
+              },
+              {
+                "target": "[2001:db8::1]:443/tcp",
+                "name": null
+              }
+            ]
+          },
+          {
+            "caller_ref": "unit-51",
+            "charges": [
+              {
+                "counter": "calls",
+                "n": 1
+              }
+            ],
+            "targets": [
+              {
+                "target": "192.0.2.10:5060/udp",
+                "name": "sip.example.net"
+              }
+            ],
+            "note": "second leg"
+          }
+        ],
+        "mode": "batch"
+      }
+    },
+    {
+      "id": "batch-recording-uncertain",
+      "exit": 1,
+      "expected": {
+        "file": "review.pass.toml",
+        "pass_id": "example-2026-11",
+        "digest": "sha256:9baa3c2b0ee2cdae2f499f696a40c88196267b2647267c0639ae03147ad97028",
+        "units": [
+          {
+            "caller_ref": "unit-50",
+            "charges": [
+              {
+                "counter": "calls",
+                "n": 1
+              },
+              {
+                "counter": "bytes",
+                "n": 100
+              }
+            ],
+            "targets": [
+              {
+                "target": "192.0.2.10:5060/udp",
+                "name": "sip.example.net"
+              },
+              {
+                "target": "[2001:db8::1]:443/tcp",
+                "name": null
+              }
+            ]
+          },
+          {
+            "caller_ref": "unit-51",
+            "charges": [
+              {
+                "counter": "calls",
+                "n": 1
+              }
+            ],
+            "targets": [
+              {
+                "target": "192.0.2.10:5060/udp",
+                "name": "sip.example.net"
+              }
+            ],
+            "note": "second leg"
+          }
+        ]
+      },
+      "action": "reconcile",
+      "stdout": "{\"command\":\"spend\",\"result\":\"error\",\"error\":{\"recording\":\"uncertain\"},\"file\":\"review.pass.toml\"}"
     }
   ]
 }

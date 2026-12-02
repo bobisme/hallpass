@@ -36,7 +36,7 @@ To see the whole contract in one short file, read the [minimal
 caller](minimal-caller/minimal_caller.py). It asks `permits` first, runs one
 `spend --to ... --caller-ref ... --require-new-ref` before the work, checks
 the reply with `inspect_reply` and runs the work only on `proceed`. A refusal
-(exit 2), an unknown outcome and a possible debit (`audit manifest`) each stop the
+(exit 2), an unknown outcome and a possible debit (`reconcile`) each stop the
 work. It charges one unit to the counter `requests`; give a fourth
 argument, `minimal_caller.py PASS TARGET REF COUNTER`, to charge another
 ceiling counter (for example `calls`). It journals nothing and does not
@@ -252,7 +252,8 @@ what a real disk gives. All the numbers, with the setup, are in
   On this disk 100 single spends took about 0.9 to 1.6 s and one 100-unit
   batch about 20 to 30 ms (release build). Send unit `i` only when the exit
   is 0 and `units[i].seq` is set. On exit 1, look up each `caller_ref` with
-  `ledger receipt` before retrying. `hallpass help spend` has an example.
+  `ledger receipt` before retrying. `hallpass help spend` names the
+  option; `hallpass --verbose help spend` has an example.
 - **The trade-off:** a spend reserves the budget before the work, and
   hallpass never returns it. A group that stops early still counts its unsent
   part, so batching can count more than was sent, never less. Keep groups
@@ -266,10 +267,10 @@ what a real disk gives. All the numbers, with the setup, are in
 
 - **Judge by `result`, then by the exit code; require both.** `--help` or
   `-h` requests help and exits 0. In JSON mode its object has
-  `command = "help"` and `result = "ok"`. Put every
-  option first, then `--`, then the pass path and the counter, as above:
-  nothing after `--` is read as an option, so a file named `-h` is a file.
-  Never build the command line through a shell.
+  `command = "help"` and `result = "ok"`. Give the pass as one argument,
+  `--pass=FILE`, so a file named `-h` is a file, and put `--` before the
+  counter, as above: nothing after `--` is read as an option. Never build
+  the command line through a shell.
 - **Give literal addresses.** hallpass never resolves a name. Resolve the
   name yourself, ask about the address you will connect to, and connect to
   exactly that address. `--name` narrows; it never grants.
@@ -298,7 +299,7 @@ what a real disk gives. All the numbers, with the setup, are in
   (`ledger-clock-mix`), and audits never call a marked ledger `complete`.
   A Rust caller that passes its own clock marks its lines with
   `hallpass::with_test_clock`.
-  `spend --dry-run`, `permits` and `capacity` refuse a mixed ledger the
+  `spend --dry-run`, `permits` and `pass capacity` refuse a mixed ledger the
   same way, so a preflight never says yes where a spend would say no.
   `status` still exits 0, but warns and names `hallpass doctor --pass PASS`.
   A rehearsal run by mistake on the live pass is not lost work: move the
@@ -309,8 +310,9 @@ what a real disk gives. All the numbers, with the setup, are in
   that carries nothing. Without a flag such an adoption is refused, so
   rehearsal units never reach the live count by accident;
   `--carry-rehearsal` counts them on purpose. If the file does not prove
-  the rehearsal, use a pass with a new id. In Rust, use
-  `adopt_guarded_rehearsal` with `RehearsalTotals::Drop(path)`.
+  the rehearsal, use a pass with a new id. The library has no call for
+  this: run `hallpass ledger adopt` with `--drop-rehearsal` or
+  `--carry-rehearsal`.
   A caller in rehearsal mode needs the opposite: it accepts `true` and
   refuses `false`, before it runs the work. A release build ignores the
   variable, so a rehearsal against it would debit live. Such a build says
@@ -325,9 +327,9 @@ what a real disk gives. All the numbers, with the setup, are in
   `~/.local/state/hallpass`). A caller that runs hallpass in a container or
   with a temporary home gives every run a new witness and loses that
   protection. A spend (guarded or not, and `--dry-run`), `permits` and
-  `capacity` on a nonempty ledger without a witness are refused as
+  `pass capacity` on a nonempty ledger without a witness are refused as
   `ledger-unwitnessed` (exit 1, `recording` `not-recorded`) until `hallpass
-  adopt` records the ledger's arrival as it stands (only when it is the
+  ledger adopt` records the ledger's arrival as it stands (only when it is the
   complete history and no copy is still spent on elsewhere). A CI runner
   with a new state directory that checks out a committed ledger meets this
   on every run: keep `XDG_STATE_HOME` across runs instead. A ledger with no
@@ -337,25 +339,25 @@ what a real disk gives. All the numbers, with the setup, are in
   are `ledger-unwitnessed` until `hallpass ledger adopt`, and the original stays
   spendable: an adopted copy is two budgets for one approval. Move the ledger
   to the new account and adopt it there. The old account, whose witness
-  remains, is then refused as `ledger-missing`; it must not run `adopt` or
-  spend on that pass. The commands and their output are in
+  remains, is then refused as `ledger-missing`; it must not run `ledger
+  adopt` or spend on that pass. The commands and their output are in
   [step 9 of the walkthrough](WALKTHROUGH.md#9-hand-the-pass-to-another-account).
 - **Keep the ledger beside the pass.** `PASS.ledger` is the count. Do not
   copy the pass elsewhere to "start fresh". While the original ledger is
-  intact, the copy is refused as `ledger-elsewhere`, and `adopt` refuses it
-  too. Apply an amended approval by replacing the content of the existing
-  pass file, not by saving a second file with the same id. Only a ledger
-  that is really lost (`ledger-missing`) is recovered with `hallpass
-  adopt`. Read `warnings` from `adopt --preview` before you adopt: an
-  adoption that carries totals makes every later `--require-new-ref` spend
-  on that ledger `reference-inconclusive`, until you reconcile the
-  references (below).
+  intact, the copy is refused as `ledger-elsewhere`, and `ledger adopt`
+  refuses it too. Apply an amended approval by replacing the content of the
+  existing pass file, not by saving a second file with the same id. Only a
+  ledger that is really lost (`ledger-missing`) is recovered with `hallpass
+  ledger adopt`. Read `warnings` from `ledger adopt --preview` before you
+  adopt: an adoption that carries totals makes every later
+  `--require-new-ref` spend on that ledger `reference-inconclusive`, until
+  you reconcile the references (below).
 - **Reconcile references after a lossy adoption.** The lost lines may have
   held caller references, so hallpass cannot tell a new reference from one
   already used. Collect every reference that the run records of every
   caller on this pass used, whatever its outcome, into
   `{"version": 1, "pass_id": "ID", "references": [...]}`, read the adoption's
-  sequence from the refusal message or from `ledger --format json`
+  sequence from the refusal message or from `ledger show --format json`
   (`unreconciled_adoption`), and run `hallpass ledger references --pass PASS
   --adoption SEQ --references REFERENCES.json --reason TEXT`. The list and the reason
   go into the ledger. Guarded spends then refuse a listed reference as
@@ -370,7 +372,7 @@ what a real disk gives. All the numbers, with the setup, are in
   unit with an unknown outcome as possibly debited, and its `handoff` says
   such a unit may be in the lost lines (never "not debited") until the
   reconciliation is recorded.
-- **`permits`, `status` and `ledger` are read-only and more forgiving than
+- **`permits`, `status` and `ledger show` are read-only and more forgiving than
   `spend`**: when the witness cannot be checked they still answer, with a
   warning and `"witness": "not-checked"`. Only a `spend` is the permission
   to send a counted unit.
@@ -397,13 +399,14 @@ immediately. Only a subsequent recorded spend permits the counted operation.
 Use `permits --digest DIGEST` for later uncounted destinations in the same
 unit so a pass edit requires fresh review.
 
-For identical units, query budget capacity at one decision instant. With
-10 requests and 100 bytes remaining, this unit fits four times. Bytes limit
-the count, leaving 4 bytes and 6 requests after the four units.
+For identical units, query budget capacity at one decision instant. On the
+worked example's pass after its first call, one more call fits (`"units": 1`),
+and `calls` limits the count. With several `--charge` costs, the counters
+that run out first are in `limiting_counters`.
 
 ```text
 hallpass --format json pass capacity --pass engagement.pass.toml \
-  --charge requests=1 --charge bytes=24 --to 192.0.2.10:443/tcp
+  --charge calls=1 --to 192.0.2.10:5060/udp --duration 120
 ```
 
 Use the same targets, duration and digest pin as the live spend. Read
@@ -431,8 +434,8 @@ never panics. After a command recorded something (a spend, an adoption, a
 reconciliation, a repair, an archive), it says so on stderr, for example `the
 reply could not be written (...); the debit IS recorded as ledger entry 4
 (caller reference "run-9"): reconcile before retrying`, and exits 1 with an
-empty stdout. Treat exit 1 with an empty stdout from `spend` as `audit manifest`,
-not as `stop`: the debit may exist. Look the reference up with `receipt`. A
+empty stdout. Treat exit 1 with an empty stdout from `spend` as `reconcile`,
+not as `stop`: the debit may exist. Look the reference up with `ledger receipt`. A
 refusal keeps exit 2 and a success becomes exit 1, with nothing recorded to
 reconcile. A read-only command whose reader closed the pipe (`hallpass ledger show --pass
 FILE | head -1`) says nothing and keeps its own exit status.
@@ -441,7 +444,7 @@ Always connect hallpass's stdout to something your caller reads. If the caller
 starts hallpass with stdout closed (`>&-`), the program runtime reopens it on
 `/dev/null` before hallpass runs, so the reply is discarded, the exit status is
 the normal one, and hallpass cannot tell this from a caller that chose
-`/dev/null`. Use `--caller-ref` and `receipt` to find out what was recorded.
+`/dev/null`. Use `--caller-ref` and `ledger receipt` to find out what was recorded.
 
 A failed write that hallpass rolled back is `error.code =
 "ledger-append-failed"` with `recording = "not-recorded"`: nothing was
@@ -467,12 +470,13 @@ other read (an audit) takes it from
 `hallpass::with_lock_wait(Some(limit), None, || ...)` around the call.
 
 A `witness-unavailable` error also has `recording = "not-recorded"`: the
-spend stopped before it appended a debit. The exception is `adopt` when the
-adoption was appended and only the witness update failed. That error has a
-null `recording`, and the adoption counts. Inspect the ledger before you run
-`adopt` again. A `usage` error, and any error of a command that never appends
-to a ledger, has `recording = "not-recorded"`. A different error from `spend`,
-`adopt`, such as an `io` error on the ledger, has a null `recording`: hallpass
+spend stopped before it appended a debit. The exception is `ledger adopt`
+when the adoption was appended and only the witness update failed. That
+error has a null `recording`, and the adoption counts. Inspect the ledger
+before you run `ledger adopt` again. A `usage` error, and any error of a
+command that never appends to a ledger, has `recording = "not-recorded"`. A
+different error from `spend` or `ledger adopt`, such as an `io` error on the
+ledger, has a null `recording`: hallpass
 cannot say whether the write happened. An error that stopped the pass from being
 read (a missing, unreadable or invalid pass) is `not-recorded`, as is any error
 of `status`.
@@ -489,7 +493,7 @@ reconcile must invoke zero callbacks.
 The integration suite also supplies real CLI output acquired with the
 production clock. [Fixtures](conformance/cases.json) · [Reference decoder](conformance/check.py)
 
-Build the version 4 `expected` object from the outgoing request before running
+Build the version 5 `expected` object from the outgoing request before running
 the CLI. Record the exact pass path argument in `file`. Pin the reviewed `digest` with `--digest`, and record its `pass_id`.
 List the ordered costs as `charges` with `counter` and positive integer `n`,
 one entry for a positional COUNTER too. List ordered `targets` with a canonical literal
@@ -502,6 +506,18 @@ The requested duration is evaluated by Hallpass
 and is absent from the spend reply. A sequence identifies the committed debit.
 The caller retains responsibility for correlating each subprocess with its request.
 The decoder passes a targetless unit and shows its warning.
+
+For `spend --batch`, use `inspect_batch_reply`. Its `expected` object has
+exactly `file`, `pass_id`, `digest` and `units`: one entry per line of the
+batch, in order, each with `caller_ref`, `charges` and optional `targets`
+and `note`, as above. The reply has no single `seq`: it has `units`, and
+`charges` holds the totals of the whole batch. The decoder returns `proceed`
+only when every unit matches its request exactly, has its own receipt and a
+`seq` higher than the unit before it; then it calls the callback once per
+unit, in order. An unknown key in a unit or in `expected`, or any other
+shape, is `stop`. A lost reply or an error with `recording` `recorded` or
+`uncertain` is `reconcile`: look up each `caller_ref` with `ledger receipt`.
+The corpus has a real allowed, refused and lost-reply batch.
 
 For the shortest caller that applies this check, see the [minimal
 caller](minimal-caller/minimal_caller.py). For a complete caller that journals each unit, gates its callback with
@@ -546,8 +562,9 @@ before sending. On ambiguous outcomes, inspect the ledger and avoid blind
 retries. A witness-update failure reports the sequence that already synced.
 
 For an isolated run with the debug binary, create a pass and charge it as
-shown below. Both subprocesses use the same pass and witness. At most one
-can consume the available request and bytes.
+shown below. The script needs `jq`. Both subprocesses use the same pass and
+witness. At most one can consume the available request and bytes.
+`tests/integrating_script.rs` runs this script.
 
 ~~~sh
 set -eu
@@ -592,25 +609,26 @@ requests = 1
 bytes = 100
 PASS
 
-digest=$("$hallpass_bin" --format json digest "$pass" | jq -er .digest)
+digest=$("$hallpass_bin" --format json pass digest --pass "$pass" | jq -er .digest)
 spend() {
-    "$hallpass_bin" --format json spend "$pass" \
+    "$hallpass_bin" --format json spend --pass "$pass" \
         --charge requests=1 --charge "bytes=$1" \
         --to 192.0.2.10:5060/udp@sip.example.net \
         --to '[2001:db8::1]:443/tcp@edge.example.net' --digest "$digest" \
         --caller-ref "$2"
 }
 # A preview observes the current balances without reserving them.
-"$hallpass_bin" --format json spend "$pass" --dry-run \
+"$hallpass_bin" --format json spend --pass "$pass" --dry-run \
     --charge requests=1 --charge bytes=100 \
     --to 192.0.2.10:5060/udp@sip.example.net \
     --to '[2001:db8::1]:443/tcp@edge.example.net' \
     | jq -e '.result == "would-allow" and .seq == null'
 test ! -e "$pass.ledger"
 
-# This refusal charges neither counter and leaves the initial ledger header.
+# This refusal charges neither counter and records nothing: no ledger yet.
 spend 101 run-81/too-large >"$work/refusal.json" || test "$?" -eq 2
-cp "$pass.ledger" "$work/initial.ledger"
+jq -e '.refusal.code == "ceiling-reached"' "$work/refusal.json"
+test ! -e "$pass.ledger"
 
 spend 100 run-81/unit-a >"$work/a.json" &
 a=$!
@@ -624,21 +642,29 @@ jq -s -e 'map(select(.result == "allowed")) |
     if length == 1 then .[0] | {ref: .receipt.caller_ref, seq, digest, charges}
     else error("expected exactly one committed debit") end' \
     "$work/a.json" "$work/b.json"
-"$hallpass_bin" status "$pass"
-"$hallpass_bin" ledger "$pass" --counter bytes
+"$hallpass_bin" status --pass "$pass"
+"$hallpass_bin" ledger show --pass "$pass" --counter bytes
 
-# Deliberately restore the header-only copy to exercise adoption.
-cp "$work/initial.ledger" "$pass.ledger"
+# Lose the ledger on purpose to exercise adoption: the witness still holds
+# the totals, so every spend is refused until the loss is adopted.
+mv "$pass.ledger" "$work/lost.ledger"
+spend 1 run-81/after-loss >"$work/lost.json" || test "$?" -eq 1
+jq -e '.error.code == "ledger-missing"' "$work/lost.json"
 # The adoption carries the witness's totals, so it needs the token of a preview.
-token=$("$hallpass_bin" --format json adopt "$pass" --preview | jq -er .token)
-"$hallpass_bin" adopt "$pass" --reason "restored example ledger" --token "$token"
-"$hallpass_bin" ledger "$pass" --counter requests
+token=$("$hallpass_bin" --format json ledger adopt --pass "$pass" --preview | jq -er .token)
+"$hallpass_bin" ledger adopt --pass "$pass" --reason "lost example ledger" --token "$token"
+"$hallpass_bin" ledger show --pass "$pass" --counter requests
+# The carried totals still count: the next unit is refused.
+spend 1 run-81/after-adoption >"$work/after.json" || test "$?" -eq 2
+jq -e '.refusal.code == "ceiling-reached"' "$work/after.json"
 ~~~
 
-The refused 101-byte request spends zero requests and zero bytes. The
-successful 100-byte request leaves both counters at zero remaining. After
-adoption the ledger records both charges as witness carry-forward. The
-caller reference correlates the ledger receipt with a caller-run record.
+The refused 101-byte request spends zero requests and zero bytes and
+creates no ledger file. The successful 100-byte request leaves both counters
+at zero remaining. The ledger is then lost on purpose: spends are refused as
+`ledger-missing`, and the adoption carries both totals from the witness, so
+the next unit is still refused. The caller reference correlates the ledger
+receipt with a caller-run record.
 The caller should include the pass id when references can span passes.
 References are correlation data rather than idempotency keys. Take into
 account who can read the ledger and its exports: a debit stores the
@@ -739,7 +765,7 @@ with a distinct sequence, its charges and the exact receipt retained in the
 ledger. Persist the intended
 references before calling and persist those outcomes before sending. After
 any error, send nothing and reconcile every reference with
-`evidence::lookup_receipt`; a synced batch with a failed witness update is
+`Hallpass::receipt`; a synced batch with a failed witness update is
 visible there as all of its ordinary receipts. A partial append is one
 incomplete final line, never a valid subset of the batch, and the ledger
 fails closed until recovered.
@@ -753,15 +779,17 @@ actual durable balance.
 
 `Pass::permits` and `Pass::permits_named` are pure: they answer for a
 `Pass` already in memory and read nothing. Use them for further addresses of
-a unit that `spend` has counted, and load the pass again (`hallpass::load`)
+a unit that `spend` has counted, and load the pass again
+(`hallpass::load(Path::new("engagement.pass.toml"))`, which takes a `&Path`)
 when the answer must reflect an edit or a revocation; `spend` always reads
 the file again.
 
 ## What an "allowed" guarantees
 
 - The pass file validated in full at the moment of the decision: format
-  version, every field, no unknown key, private file mode, not a link, a
-  final newline. Its modification time showed no write in the quarter second
+  version, every field, no unknown key, owned by the user or root and not
+  writable by group or others (0600 or 0644), not a link, a final
+  newline. Its modification time showed no write in the quarter second
   before hallpass used its bytes.
 - The window was open at `now` and stays open for `--duration`; the pass
   was not marked revoked; `valid_until` is exclusive.
@@ -827,7 +855,7 @@ shows one way to keep the caller-side record that this reconciliation needs.
 
 After a restore of the whole machine, the ledger and its witness come back
 together and agree, so a caller sees nothing wrong while spends are lost.
-Keep a periodic `checkpoint` outside the machine's backup set and run
+Keep a periodic `ledger checkpoint` outside the machine's backup set and run
 `ledger verify` before the next spend:
 [After a restore](EVIDENCE.md#after-a-restore).
 
@@ -925,7 +953,7 @@ whose principals use a pattern, such as `*@example.org`, `principal_match` is
 the owner's key.
 The response gives that record as `approval`, with `provenance` set to
 `signature-recorded`. `audit receipts` and `audit charges` read these records
-to tell revisions with a signature from revisions stored by plain `archive`,
+to tell revisions with a signature from revisions stored by plain `pass archive`,
 and with `--allowed-signers` they verify each signature again
 ([what the audits prove](EVIDENCE.md#what-an-audit-proves)). Keep the trusted
 signers file and the expected principal separately: a record alone does not
@@ -957,7 +985,7 @@ reports it `widened`, and how the audits treat the new revision.
 The [reference caller](reference-caller/README.md#pinning-a-signed-revision)
 does these steps for you and refuses to pin an unsigned edit. Its `pin
 --require-signature PRINCIPAL --allowed-signers FILE` runs `pass verify`
-itself, then `archive`, and pins only a digest that both agree on, with the
+itself, then `pass archive`, and pins only a digest that both agree on, with the
 signature record for that principal. A pin made without the option rests on
 review alone. An end-to-end run, from the owner's signature to the spend:
 

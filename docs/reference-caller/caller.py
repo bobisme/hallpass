@@ -245,9 +245,9 @@ def signed_digest(a):
 
     The pin must rest on a verified signature, never on a record in the archive:
     anyone who can write the archive can write a record. So this runs
-    `verify-approval` with the operator's own signers file and principal, which
+    `pass verify` with the operator's own signers file and principal, which
     publishes the verified bytes with their signature to the archive, and then
-    `archive` on whatever is on disk now. An unsigned edit made between the two
+    `pass archive` on whatever is on disk now. An unsigned edit made between the two
     archives different bytes, so the digests differ and the pin is refused.
 
     A key that the signers file trusts only through a pattern line (`*@example.org`)
@@ -312,7 +312,7 @@ def pin(a):
 
     Without --require-signature this pins whatever is on disk: the digest rests
     on a review, not on a signature. With it, the digest must be one that
-    `verify-approval` verified for the named principal."""
+    `pass verify` verified for the named principal."""
     if a.require_signature is None and (a.allowed_signers or a.signature):
         fail("--allowed-signers and --signature are used only with --require-signature PRINCIPAL")
     if a.allow_pattern_principals and a.require_signature is None:
@@ -722,7 +722,9 @@ def reconcile_references(a):
         reply = decode(out)
         if code != 0 or reply.get("result") != "ok" or not isinstance(reply.get("seq"), int):
             left = f" Part {number} of {len(parts)} failed; {recorded} references are recorded and the rest are not. " \
-                   f"Spend nothing until the rest are recorded with `hallpass reconcile-references --adoption {adoption}`." \
+                   f"Spend nothing until the rest are recorded with `hallpass ledger references --pass {a.pass_file} " \
+                   f"--adoption {adoption} --references FILE --reason TEXT`, each FILE holding at most " \
+                   f"{MAX_REFERENCES} of the journal references after the first {recorded}." \
                 if recorded else ""
             fail(f"reconcile-references failed: {message(reply)}.{left}")
         recorded += len(part)
@@ -750,7 +752,7 @@ def main():
         command.add_argument("pass_file", metavar="pass")
     pin_command.add_argument("archive")
     pin_command.add_argument("--require-signature", default=None, metavar="PRINCIPAL",
-                             help="pin only a revision that verify-approval verified for this principal")
+                             help="pin only a revision that pass verify verified for this principal")
     pin_command.add_argument("--allowed-signers", default=None, metavar="FILE",
                              help="the operator's trusted signers file (with --require-signature)")
     pin_command.add_argument("--signature", default=None, metavar="FILE",

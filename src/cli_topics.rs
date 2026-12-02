@@ -416,7 +416,7 @@ receipt {caller_ref, targets[{target, name, label}]}, or null. targets[] in
 spend and permits are the targets checked; receipt.targets, those kept.
 Indices in a reply (refused_target, refused_unit) are zero-based; text
 replies count from 1. pass_discovered: it found the pass itself.
-Give literal addresses, put options before -- and the pass path, build no
+Give literal addresses, write --pass=FILE, put -- before COUNTER, build no
 command line through a shell, keep XDG_STATE_HOME stable.
 See also: references, counters, locks.",
     },

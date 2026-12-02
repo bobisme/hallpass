@@ -134,8 +134,9 @@ stable for the length of an engagement.
 ## From a script or another tool
 
 Add `--json` and follow one rule: send only after `spend` exits 0 with
-`"result": "allowed"` and a `seq` (for `--batch`, on each unit). Exit 2
-is a refusal and records nothing; exit 1 is an error, described on
+`"command": "spend"`, `"result": "allowed"`, `"test_clock": false`, a `seq`
+(for `--batch`, on each unit), and the targets and charges you asked for.
+Exit 2 is a refusal and records nothing; exit 1 is an error, described on
 standard output.
 
 ```shell

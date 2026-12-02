@@ -226,7 +226,7 @@ witness, so every `run` there stops at its first check (`hallpass
 permits`) with `hallpass error (ledger-unwitnessed)`, before anything is
 journaled, until `hallpass ledger adopt`; and the old copy would stay spendable,
 so an adopted copy is a second budget.
-After a move, the old account is refused and must not run `adopt` or spend.
+After a move, the old account is refused and must not run `ledger adopt` or spend.
 [Step 9 of the walkthrough](../WALKTHROUGH.md#9-hand-the-pass-to-another-account)
 shows the commands and what they print.
 
