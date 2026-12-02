@@ -256,19 +256,43 @@ fn a_counted_torn_tail_gives_the_same_steps_in_message_and_next_step() {
     let message = report["message"].as_str().expect("message");
     let next = report["next_step"].as_str().expect("next_step");
     // The last resort keeps the complete lines (bn-r5m6): remove the
-    // counted line with --counted, then adopt the ledger in place.
-    for text in [message, next] {
-        assert!(
-            text.contains(
-                "`hallpass ledger repair --pass p.toml --drop-torn-tail --counted --preview`"
-            ),
-            "{text}"
-        );
-        assert!(
-            text.contains("`hallpass ledger adopt --pass p.toml --preview`"),
-            "{text}"
-        );
-    }
+    // counted line with --counted, then adopt the ledger in place. The
+    // message names the previews; doctor names the repair with its token,
+    // and says the adoption in place comes next (bn-29vs).
+    assert!(
+        message.contains(
+            "`hallpass ledger repair --pass p.toml --drop-torn-tail --counted --preview`"
+        ),
+        "{message}"
+    );
+    assert!(
+        message.contains("`hallpass ledger adopt --pass p.toml --preview`"),
+        "{message}"
+    );
+    let argv: Vec<&str> = report["next"]
+        .as_array()
+        .expect("next")
+        .iter()
+        .map(|w| w.as_str().expect("word"))
+        .collect();
+    assert_eq!(
+        argv[..8],
+        [
+            "hallpass",
+            "ledger",
+            "repair",
+            "--pass",
+            "p.toml",
+            "--drop-torn-tail",
+            "--counted",
+            "--token"
+        ],
+        "{report}"
+    );
+    assert!(
+        next.contains("doctor then names the adoption in place"),
+        "{next}"
+    );
 }
 
 #[test]

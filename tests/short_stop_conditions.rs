@@ -144,8 +144,11 @@ fn the_default_doctor_keeps_the_moved_account_condition() {
     let case = Case::new(NOW);
     case.lose_ledger();
     let msg = text(&case, &["doctor", "--pass", "engagement.pass.toml"], NOW);
-    assert!(msg.contains("Next: hallpass ledger adopt"), "{msg}");
+    // A lost ledger is the operator's decision (bn-29vs): doctor names no
+    // command, and keeps both stop conditions in the short text.
+    assert!(msg.contains("Next: no command. You must decide"), "{msg}");
     assert!(msg.contains(MOVED), "{msg}");
+    assert!(msg.contains("two budgets for one approval"), "{msg}");
     let body = without_clock_warning(&msg);
     assert!(body.len() <= 600, "{} chars: {body}", body.len());
     // The full text still says it once.

@@ -291,18 +291,21 @@ fn moved_aside_the_rehearsal_is_adopted_with_nothing_carried() {
     let (code, doctor) = env.run(&["doctor", "--pass", "p.toml"], None);
     assert_eq!(code, 2, "{doctor}");
     assert_eq!(doctor["problem"], "ledger-missing", "{doctor}");
+    let next = doctor["next"].as_array().expect("next");
     assert_eq!(
-        doctor["next"],
-        json!([
+        next[..10],
+        [
             "hallpass",
             "ledger",
             "adopt",
             "--pass",
             "p.toml",
-            "--preview",
             "--drop-rehearsal",
-            "p.toml.ledger.rehearsal"
-        ]),
+            "p.toml.ledger.rehearsal",
+            "--reason",
+            "<TEXT>",
+            "--token"
+        ],
         "{doctor}"
     );
     let step = doctor["next_step"].as_str().expect("step");

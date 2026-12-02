@@ -454,9 +454,25 @@ fn last_resort(reply: &Value) -> Option<&Value> {
 /// caller would: it adds only the token a preview prints, a reason where
 /// the command takes one, and the references of its run record.
 fn follow_one(env: &Env, argv: &[String], log: &mut Vec<String>) {
-    log.push(argv.join(" "));
+    // Doctor names repairs and adoptions with their token (logged as TOKEN)
+    // and `<TEXT>` for the reason the operator writes.
+    let mut shown: Vec<&str> = argv.iter().map(String::as_str).collect();
+    if let Some(at) = shown.iter().position(|w| *w == "--token") {
+        shown[at + 1] = "TOKEN";
+    }
+    log.push(shown.join(" "));
     assert_eq!(argv[0], "hallpass", "{argv:?}; steps: {log:#?}");
-    let given: Vec<&str> = argv.iter().skip(1).map(String::as_str).collect();
+    let given: Vec<&str> = argv
+        .iter()
+        .skip(1)
+        .map(|w| {
+            if w == "<TEXT>" {
+                "the counted last line was cut short; no backup"
+            } else {
+                w.as_str()
+            }
+        })
+        .collect();
     if given.starts_with(&["ledger", "references"]) {
         let list = json!({"version": 1, "pass_id": ID, "references": REFS});
         fs::write(env.path("REFERENCES.json"), list.to_string()).expect("references");
@@ -564,10 +580,8 @@ fn a_counted_torn_line_keeps_the_complete_lines_through_an_adoption_in_place() {
     let (_, doctor) = env.json(&["doctor", "--pass", "p.toml"]);
     assert_eq!(doctor["problem"], "ledger-corrupt", "{doctor}");
     let step = doctor["next_step"].as_str().expect("step");
-    assert!(
-        step.contains("--drop-torn-tail --counted --preview"),
-        "{step}"
-    );
+    assert_eq!(words(&doctor["next"])[..7], COUNTED[..7], "{doctor}");
+    assert!(step.starts_with("Only if no backup copy"), "{step}");
     assert!(step.contains("keeps the 2 verified entries"), "{step}");
     assert!(!step.contains("mv -n"), "{step}");
     let (_, compared) = env.json(&["ledger", "backups", "--pass", "p.toml", "p.toml.ledger"]);
@@ -578,11 +592,9 @@ fn a_counted_torn_line_keeps_the_complete_lines_through_an_adoption_in_place() {
     assert_eq!(
         steps,
         [
-            "hallpass ledger backups --pass p.toml p.toml.ledger",
-            &COUNTED.join(" "),
-            "hallpass ledger backups --pass p.toml p.toml.ledger",
-            "hallpass ledger adopt --pass p.toml --preview",
-            "hallpass ledger references --pass p.toml --adoption 3 --references REFERENCES.json --reason REASON",
+            "hallpass ledger repair --pass p.toml --drop-torn-tail --counted --token TOKEN",
+            "hallpass ledger adopt --pass p.toml --reason <TEXT> --token TOKEN",
+            "hallpass ledger references --pass p.toml --adoption 3 --references REFERENCES.json --reason <TEXT>",
         ],
         "{steps:#?}"
     );

@@ -1865,7 +1865,8 @@ in the same directory.
   sentence: the verdict line of the text output), `message` (what is wrong,
   or that nothing is), `next` (the one command to run, as an argv array
   with real paths, or null), `next_step` (what to do, in words) and
-  `findings` (list of `{code, message}`: other problems and warnings).
+  `findings` (list of `{code, message}`: other problems and warnings),
+  `test_clock`. For `needs-action`, `problem` is that issue's code.
 - **ledger show**: `ledger` (its path), `exists`, `pass_id`, `digest` (of the
   pass now), `counter` (the `--counter` filter or null), `verified` (always
   `true` on success: a chain that does not verify is an error), `shown`
@@ -1999,7 +2000,7 @@ in the same directory.
   message}`, then `host-on-network-edge` rows `{code, severity, label, address,
   network_label, network, edge, allowed, message}`; see "Name overlaps and
   declared breadth"), `truncated`,
-  `window_warnings` (as in "Window warnings").
+  `window_warnings` (as in "Window warnings"), `test_clock`.
 - **pass test**: `cases` (the suite path), `digest`, `results`,
   `mismatches`; `mutation_strength` with `--strength`.
 - **pass id**: `id`, `owner`, `reference`. When `--owner` or

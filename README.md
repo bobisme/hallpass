@@ -123,8 +123,9 @@ Current pass digest: sha256:b28f258fae01359f444e7c4922e65cffffc727189a53e0dfdb42
 ```
 
 If anything goes wrong, run `hallpass doctor`.
-It changes nothing and names the one command to run next, with the real
-paths.
+It changes nothing in the pass, the ledger or the witness, and names the
+one command to run next with the real paths, or says what only you can
+decide.
 
 hallpass keeps a small state file per pass in `~/.local/state/hallpass`
 (or `$XDG_STATE_HOME/hallpass`). It is how hallpass notices a ledger that

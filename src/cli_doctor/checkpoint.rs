@@ -12,7 +12,7 @@ use std::path::Path;
 
 use crate::{Checkpoint, CheckpointCover, CheckpointGap, Error, LoadedPass, StateDir};
 
-use super::{Diagnosis, Issue, argv, error_issue, lock_issue, shown};
+use super::{Adoption, Diagnosis, Issue, busy, error_issue, reason_text, shown};
 
 /// The checkpoint's findings, or the problem it shows.
 pub(super) fn findings(
@@ -25,7 +25,7 @@ pub(super) fn findings(
 ) {
     let named = crate::display_quoted(&shown(path));
     match crate::compare_checkpoint(loaded, cp) {
-        Err(Error::LockTimeout { path }) => d.block(lock_issue(file, &path)),
+        Err(Error::LockTimeout { path }) => busy(d, file, &path),
         Err(e) => d.block(error_issue(file, state, &e)),
         Ok(CheckpointCover::Holds { added }) => d.find(
             "checkpoint-holds",
@@ -47,7 +47,7 @@ pub(super) fn findings(
             ),
         ),
         Ok(CheckpointCover::Behind(gap) | CheckpointCover::Parted(gap)) => {
-            d.block(behind_issue(file, path, &named, cp, &gap));
+            d.block(behind_issue(file, state, path, &named, cp, &gap));
         }
         Ok(CheckpointCover::Contradicted(contradiction)) => d.block(Issue {
             code: "checkpoint-contradicted".to_owned(),
@@ -87,6 +87,7 @@ pub(super) fn findings(
 /// holds another line at its sequence.
 fn behind_issue(
     file: &Path,
+    state: &StateDir,
     path: &Path,
     named: &str,
     cp: &Checkpoint,
@@ -138,8 +139,42 @@ fn behind_issue(
             step: no_merge_step(path, cp.seq),
         };
     }
-    let pass = shown(file);
-    let cp_file = shown(path);
+    let carry = format!(
+        "carries, per counter, what the checkpoint records beyond {what} ({}), so no count goes down",
+        crate::totals_text(&gap.carry),
+        what = if gap.exact() {
+            "the ledger".to_owned()
+        } else if gap.shared == 0 {
+            "nothing, counting every ledger entry as new".to_owned()
+        } else {
+            format!(
+                "the ledger's entries 1 to {}, counting its later entries as new",
+                gap.shared
+            )
+        },
+    );
+    let instead = format!(
+        "If a copy of the ledger that holds sequence {} is left (`hallpass ledger verify --pass PASS --ledger COPY --checkpoint {}` says exact or extended for it), put it back instead: it keeps the receipts.",
+        cp.seq,
+        shown(path)
+    );
+    let (next, step) = match Adoption::checkpoint(file, state, path) {
+        Ok(adoption) => (
+            Some(adoption.argv),
+            format!(
+                "Only if no copy of the ledger that holds sequence {seq} is left, run this: it {carry}. {instead} Compare the totals with your run records first. {} After it, a spend with --require-new-ref is refused as reference-inconclusive until the references that may be in the lost entries are reconciled; doctor then names that command.",
+                reason_text("ledger and state restored from an older copy; checkpoint kept apart"),
+                seq = cp.seq,
+            ),
+        ),
+        Err(e) => (
+            None,
+            format!(
+                "{instead} An adoption that {carry} is refused here: {}",
+                e.read_only_message()
+            ),
+        ),
+    };
     Issue {
         code: "checkpoint-behind".to_owned(),
         headline: Some(headline(gap)),
@@ -151,31 +186,8 @@ fn behind_issue(
                 crate::totals_text(&gap.present)
             ),
         ],
-        next: argv([
-            "hallpass",
-            "ledger",
-            "adopt",
-            "--pass",
-            &pass,
-            "--checkpoint",
-            &cp_file,
-            "--preview",
-        ]),
-        step: format!(
-            "If a copy of the ledger that holds sequence {seq} is left (`hallpass ledger verify --pass PASS --ledger COPY --checkpoint {cp_file}` says exact or extended for it), put it back instead: it keeps the receipts. Otherwise the preview shows an adoption that carries, per counter, what the checkpoint records beyond {what} ({carry}), so no count goes down, and prints its token. Compare the totals with your run records, then run `hallpass ledger adopt --pass {pass} --checkpoint {cp_file} --reason \"...\" --token TOKEN`. After it, a spend with --require-new-ref is refused as reference-inconclusive until the references that may be in the lost entries are reconciled; doctor then names that command.",
-            seq = cp.seq,
-            carry = crate::totals_text(&gap.carry),
-            what = if gap.exact() {
-                "the ledger".to_owned()
-            } else if gap.shared == 0 {
-                "nothing, counting every ledger entry as new".to_owned()
-            } else {
-                format!(
-                    "the ledger's entries 1 to {}, counting its later entries as new",
-                    gap.shared
-                )
-            },
-        ),
+        next,
+        step,
     }
 }
 

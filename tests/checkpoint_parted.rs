@@ -308,7 +308,8 @@ fn spends_past_the_checkpoint_after_a_restore_are_counted_on_top_of_it() {
         assert_eq!(rc, 2, "k={k}: {doctor}");
         assert_eq!(doctor["problem"], "checkpoint-behind", "k={k}: {doctor}");
         assert_eq!(doctor["next"][2], "adopt", "k={k}: {doctor}");
-        assert_eq!(doctor["next"][7], "--preview", "k={k}: {doctor}");
+        assert_eq!(doctor["next"][8], "<TEXT>", "k={k}: {doctor}");
+        assert_eq!(doctor["next"][9], "--token", "k={k}: {doctor}");
         let text = doctor_text(&doctor);
         // Only what is proved.
         assert!(

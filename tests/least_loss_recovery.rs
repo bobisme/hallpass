@@ -203,8 +203,24 @@ fn last_resort(reply: &Value) -> Option<&Value> {
 /// caller would: it supplies only a reason, the token a preview prints, and
 /// the references of its run record.
 fn run(case: &Case, argv: &[String], log: &mut Vec<String>) {
-    log.push(argv.join(" "));
-    let strs: Vec<&str> = argv.iter().skip(1).map(String::as_str).collect();
+    // Doctor names repairs and adoptions with their token (logged as TOKEN)
+    // and `<TEXT>` for the reason the caller writes.
+    let mut shown: Vec<&str> = argv.iter().map(String::as_str).collect();
+    if let Some(at) = shown.iter().position(|w| *w == "--token") {
+        shown[at + 1] = "TOKEN";
+    }
+    log.push(shown.join(" "));
+    let strs: Vec<&str> = argv
+        .iter()
+        .skip(1)
+        .map(|w| {
+            if w == "<TEXT>" {
+                "no backup copy exists"
+            } else {
+                w.as_str()
+            }
+        })
+        .collect();
     if argv[0] != "hallpass" {
         let status = case
             .command(&argv[0], &argv[1..])
@@ -234,9 +250,11 @@ fn run(case: &Case, argv: &[String], log: &mut Vec<String>) {
         assert_eq!(rc, 0, "{out}; steps: {log:#?}");
         return;
     }
-    let (_, reply) = case.json(&strs);
+    let (rc, reply) = case.json(&strs);
     if let Some(advice) = last_resort(&reply) {
         run(case, &words(&advice["argv"]), log);
+    } else if strs.contains(&"--token") {
+        assert_eq!(rc, 0, "{reply}; steps: {log:#?}");
     }
 }
 
@@ -280,21 +298,13 @@ fn an_older_backup_put_back_is_adopted_in_place_and_keeps_its_receipts() {
     let (_, doctor) = case.json(&["doctor", "--pass", "p.toml"]);
     assert_eq!(doctor["problem"], "ledger-changed", "{doctor}");
     assert_eq!(
-        words(&doctor["next"]),
+        words(&doctor["next"])[..8],
         [
-            "hallpass",
-            "ledger",
-            "backups",
-            "--pass",
-            "p.toml",
-            "p.toml.ledger"
+            "hallpass", "ledger", "adopt", "--pass", "p.toml", "--reason", "<TEXT>", "--token"
         ]
     );
     let step = doctor["next_step"].as_str().expect("step");
-    assert!(
-        step.contains("`hallpass ledger adopt --pass p.toml --preview`"),
-        "{step}"
-    );
+    assert!(step.starts_with("Only if no backup copy"), "{step}");
     assert!(
         step.contains("The adoption keeps the 2 verified entries of this ledger as receipts."),
         "{step}"
@@ -319,11 +329,8 @@ fn an_older_backup_put_back_is_adopted_in_place_and_keeps_its_receipts() {
 
     let steps = follow(&case);
     assert_eq!(
-        steps[..2],
-        [
-            "hallpass ledger backups --pass p.toml p.toml.ledger",
-            "hallpass ledger adopt --pass p.toml --preview",
-        ],
+        steps[..1],
+        ["hallpass ledger adopt --pass p.toml --reason <TEXT> --token TOKEN"],
         "{steps:#?}"
     );
     assert_eq!(
@@ -346,11 +353,12 @@ fn a_damaged_ledger_is_moved_aside_with_no_clobber_and_its_receipts_leave_the_ch
 
     let (_, doctor) = case.json(&["doctor", "--pass", "p.toml"]);
     assert_eq!(doctor["problem"], "ledger-corrupt", "{doctor}");
-    let step = doctor["next_step"].as_str().expect("step");
-    assert!(
-        step.contains("`mv -n p.toml.ledger p.toml.ledger.damaged`"),
-        "{step}"
+    assert_eq!(
+        words(&doctor["next"]),
+        ["mv", "-n", "p.toml.ledger", "p.toml.ledger.damaged"]
     );
+    let step = doctor["next_step"].as_str().expect("step");
+    assert!(step.starts_with("Only if no backup copy"), "{step}");
     assert!(
         step.contains("The receipts in the moved ledger are not in the new chain."),
         "{step}"
@@ -364,11 +372,10 @@ fn a_damaged_ledger_is_moved_aside_with_no_clobber_and_its_receipts_leave_the_ch
 
     let steps = follow(&case);
     assert_eq!(
-        steps[..3],
+        steps[..2],
         [
-            "hallpass ledger backups --pass p.toml p.toml.ledger",
             "mv -n p.toml.ledger p.toml.ledger.damaged",
-            "hallpass ledger adopt --pass p.toml --preview",
+            "hallpass ledger adopt --pass p.toml --reason <TEXT> --token TOKEN",
         ],
         "{steps:#?}"
     );
@@ -431,7 +438,7 @@ fn a_rehearsal_ledger_moves_aside_without_overwriting_and_no_clock_warning() {
         steps,
         [
             "mv -n p.toml.ledger p.toml.ledger.rehearsal",
-            "hallpass ledger adopt --pass p.toml --preview --drop-rehearsal p.toml.ledger.rehearsal",
+            "hallpass ledger adopt --pass p.toml --drop-rehearsal p.toml.ledger.rehearsal --reason <TEXT> --token TOKEN",
         ],
         "{steps:#?}"
     );

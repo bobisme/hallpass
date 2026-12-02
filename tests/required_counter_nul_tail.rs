@@ -223,7 +223,7 @@ fn a_nul_filled_last_line_is_dropped_and_its_bytes_kept() {
     let last = crash_with(&case, |last| vec![0; last.len()]);
     let (rc, text) = case.run(&["doctor", "--pass", "p.toml"]);
     assert_eq!(rc, 2, "{text}");
-    assert!(text.contains("--drop-torn-tail --preview"), "{text}");
+    assert!(text.contains("--drop-torn-tail --token tail1:"), "{text}");
     assert!(text.contains("NUL bytes"), "{text}");
     let (rc, done) = repair(&case);
     assert_eq!(rc, 0, "{done}");

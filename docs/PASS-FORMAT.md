@@ -443,7 +443,7 @@ digests of those and of the revoked revision. `doctor` writes these two notes
 too, although it writes nothing else: they are state-directory metadata, not
 the ledger. Neither note is created when the state directory does not exist,
 and `doctor` writes them only when the pass's lock file is already there (it
-creates no file).
+creates no lock file and no state directory).
 
 A later pass that is not revoked is refused as `revoked-earlier` when its
 digest is one of the digests read before, or when its declared fields equal

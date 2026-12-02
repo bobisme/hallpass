@@ -213,23 +213,19 @@ fn a_copied_old_backup_is_refused_until_it_is_adopted() {
         "{stdout}"
     );
 
-    // doctor blocks with the adoption preview as its step.
+    // doctor blocks and stops for the operator: only they know whether a
+    // copy is still spent elsewhere (bn-29vs). The step names the adoption.
     let (rc, reply) = b.json(&["doctor", "--pass", "p.toml"]);
     assert_eq!(rc, 2, "{reply}");
     assert_eq!(reply["result"], "blocked", "{reply}");
     assert_eq!(reply["problem"], "ledger-unwitnessed", "{reply}");
-    assert_eq!(
-        reply["next"],
-        json!([
-            "hallpass",
-            "ledger",
-            "adopt",
-            "--pass",
-            "p.toml",
-            "--preview"
-        ])
-    );
+    assert_eq!(reply["next"], Value::Null, "{reply}");
     let step = reply["next_step"].as_str().expect("step");
+    assert!(step.starts_with("You must decide"), "{step}");
+    assert!(
+        step.contains("`hallpass ledger adopt --pass p.toml --reason <TEXT> --token v1:"),
+        "{step}"
+    );
     assert!(step.contains("two budgets"), "{step}");
     assert!(
         step.contains("moved to another account on purpose"),

@@ -870,7 +870,7 @@ impl LastResort {
                 self.receipts(entries)
             ),
             Self::MoveAside => format!(
-                " If no backup copy exists, the last resort is to move this ledger aside (keep it) with `mv -n {ledger} {aside}`, then run doctor again: it shows the adoption preview (`hallpass ledger adopt --pass {pass} --preview`), and `hallpass ledger adopt --pass {pass} --reason \"...\"` with the token starts a new ledger that carries the witness totals. {}",
+                " If no backup copy exists, the last resort is to move this ledger aside (keep it) with `mv -n {ledger} {aside}`, then run doctor again: it names the adoption (`hallpass ledger adopt --pass {pass} --preview` shows it first), and `hallpass ledger adopt --pass {pass} --reason \"...\"` with the token starts a new ledger that carries the witness totals. {}",
                 self.receipts(entries)
             ),
             Self::DropCountedTail => format!(

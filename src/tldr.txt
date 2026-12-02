@@ -75,7 +75,7 @@ PATTERNS
       3. lost the reply? hallpass ledger receipt --caller-ref RUN/UNIT
 
   Recovery
-      hallpass doctor → run the Next: command it prints → doctor again until HEALTHY
+      hallpass doctor → run Next: (your reason for <TEXT>) → doctor again until HEALTHY or you must decide
 
   Concepts (only when a message points you there)
       hallpass help topics

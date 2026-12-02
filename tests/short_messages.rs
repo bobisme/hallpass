@@ -255,11 +255,12 @@ fn a_damaged_or_changed_ledger_names_the_last_resort_and_its_receipts() {
     let (_, doctor) = case.run(&["doctor", "--pass", "p.toml"]);
     assert!(doctor.len() <= SHORT, "{doctor}");
     assert!(
-        doctor.contains("`mv -n p.toml.ledger p.toml.ledger.damaged`"),
+        doctor.contains("Next: mv -n p.toml.ledger p.toml.ledger.damaged\n"),
         "{doctor}"
     );
+    assert!(doctor.contains("Only if no backup copy"), "{doctor}");
     assert!(
-        doctor.contains("the receipts in the moved ledger"),
+        doctor.contains("The receipts in the moved ledger"),
         "{doctor}"
     );
     // An older copy put back: the chain verifies, so it is adopted in place.
@@ -274,7 +275,15 @@ fn a_damaged_or_changed_ledger_names_the_last_resort_and_its_receipts() {
     assert!(short.contains("as receipts"), "{short}");
     let (_, doctor) = case.run(&["doctor", "--pass", "p.toml"]);
     assert!(doctor.len() <= SHORT, "{doctor}");
-    assert!(doctor.contains("adopt this ledger in place"), "{doctor}");
+    assert!(
+        doctor.contains("Next: hallpass ledger adopt --pass p.toml --reason <TEXT> --token "),
+        "{doctor}"
+    );
+    assert!(
+        doctor.contains("it adopts the ledger where it is"),
+        "{doctor}"
+    );
+    assert!(doctor.contains("as a receipt"), "{doctor}");
 }
 
 #[test]

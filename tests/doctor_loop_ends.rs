@@ -5,9 +5,10 @@
 //!
 //! The follower here reads argv arrays only, never prose: doctor's `next`,
 //! and, after a command it names, that command's `advice` entry of type
-//! `last-resort`. It supplies only what a caller holds: a reason, the token
-//! a preview prints, and, for the reconciliation, the caller references of
-//! its own run record and the adoption sequence `hallpass ledger show` gives.
+//! `last-resort`. It supplies only what a caller holds: a reason for
+//! `<TEXT>`, the token a preview prints (for advice that names a preview),
+//! and, for the reconciliation, the caller references of its own run record
+//! and the adoption sequence `hallpass ledger show` gives.
 
 #![cfg(feature = "cli")]
 
@@ -153,8 +154,24 @@ fn last_resort(reply: &Value) -> Option<Vec<String>> {
 
 /// Run one argv that doctor (or the command doctor named) gave.
 fn run(case: &Case, argv: &[String], log: &mut Vec<String>) {
-    log.push(argv.join(" "));
-    let strs: Vec<&str> = argv.iter().skip(1).map(String::as_str).collect();
+    // Doctor names repairs and adoptions with their token (logged as TOKEN)
+    // and `<TEXT>` for the reason the caller writes.
+    let mut shown: Vec<&str> = argv.iter().map(String::as_str).collect();
+    if let Some(at) = shown.iter().position(|w| *w == "--token") {
+        shown[at + 1] = "TOKEN";
+    }
+    log.push(shown.join(" "));
+    let strs: Vec<&str> = argv
+        .iter()
+        .skip(1)
+        .map(|w| {
+            if w == "<TEXT>" {
+                "no backup copy exists"
+            } else {
+                w.as_str()
+            }
+        })
+        .collect();
     if argv[0] != "hallpass" {
         let status = case
             .command(&argv[0], &argv[1..])
@@ -268,42 +285,33 @@ fn edit(path: &Path, from: &str, to: &str, nth_line: Option<usize>) {
     fs::write(path, edited).expect("write");
 }
 
-/// The step doctor names first, and that ledger backups ends the loop
-/// with the last resort for the ledger beside the pass: the adoption in
-/// place for a changed ledger, which verifies as a chain (bn-aao7), and the
-/// move aside for a damaged one.
+/// The step doctor names first is the last resort for the ledger beside
+/// the pass, never `ledger backups` with only that ledger (bn-29vs): the
+/// adoption in place for a changed ledger, which verifies as a chain
+/// (bn-aao7), and the move aside for a damaged one. Its step says what to
+/// do instead with a backup copy.
 fn assert_loop_through_last_resort(case: &Case, problem: &str) {
     let (_, reply) = case.json(&["doctor", "--pass", "c/p.toml"]);
     assert_eq!(reply["problem"], problem, "{reply}");
-    assert_eq!(
-        words(&reply["next"]),
-        [
-            "hallpass",
-            "ledger",
-            "backups",
-            "--pass",
-            "c/p.toml",
-            "c/p.toml.ledger"
-        ]
+    let step = reply["next_step"].as_str().expect("step");
+    assert!(step.starts_with("Only if no backup copy"), "{step}");
+    assert!(
+        step.contains("hallpass ledger backups --pass c/p.toml c/p.toml.ledger BACKUP..."),
+        "{step}"
     );
     let steps = follow(case);
     if problem == "ledger-changed" {
         assert_eq!(
-            steps[..2],
-            [
-                "hallpass ledger backups --pass c/p.toml c/p.toml.ledger",
-                "hallpass ledger adopt --pass c/p.toml --preview",
-            ],
+            steps[0], "hallpass ledger adopt --pass c/p.toml --reason <TEXT> --token TOKEN",
             "{steps:#?}"
         );
         assert!(!case.path("c/p.toml.ledger.damaged").exists(), "not moved");
     } else {
         assert_eq!(
-            steps[..3],
+            steps[..2],
             [
-                "hallpass ledger backups --pass c/p.toml c/p.toml.ledger",
                 "mv -n c/p.toml.ledger c/p.toml.ledger.damaged",
-                "hallpass ledger adopt --pass c/p.toml --preview",
+                "hallpass ledger adopt --pass c/p.toml --reason <TEXT> --token TOKEN",
             ],
             "{steps:#?}"
         );
@@ -415,7 +423,7 @@ fn an_edited_witness_sequence_blames_the_witness() {
     assert_eq!(last_resort(&reply), None, "{reply}");
     let steps = follow(&case);
     assert_eq!(
-        steps[0], "hallpass ledger adopt --pass c/p.toml --preview",
+        steps[0], "hallpass ledger adopt --pass c/p.toml --reason <TEXT> --token TOKEN",
         "{steps:#?}"
     );
     assert_eq!(steps.len(), 1, "{steps:#?}");

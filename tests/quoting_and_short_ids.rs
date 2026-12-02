@@ -581,11 +581,27 @@ fn next_runs_as_printed(fx: &Fx, name: &str) {
     let Some(reply) = &json.json else {
         panic!("{name}: doctor is not JSON: {}", json.text);
     };
+    // The reason placeholder `<TEXT>` is the one word the operator fills
+    // in, in the argv and in the printed line alike.
     let next: Vec<String> = reply["next"].as_array().map_or_default(|a| {
         a.iter()
-            .map(|w| w.as_str().expect("word").to_owned())
+            .map(|w| w.as_str().expect("word"))
+            .map(|w| if w == "<TEXT>" { "a reason" } else { w }.to_owned())
             .collect()
     });
+    if next.is_empty()
+        && reply["next_step"]
+            .as_str()
+            .is_some_and(|s| s.contains("You must decide"))
+    {
+        // An operator decision: nothing to paste (bn-29vs).
+        assert!(
+            text.text.contains("Next: no command."),
+            "{name}: {}",
+            text.text
+        );
+        return;
+    }
     assert!(
         !next.is_empty(),
         "{name}: doctor names no next command: {}",
@@ -595,7 +611,9 @@ fn next_runs_as_printed(fx: &Fx, name: &str) {
         .text
         .lines()
         .find_map(|l| l.strip_prefix("Next: "))
-        .unwrap_or_else(|| panic!("{name}: no Next line in {}", text.text));
+        .unwrap_or_else(|| panic!("{name}: no Next line in {}", text.text))
+        .replace("<TEXT>", "'a reason'");
+    let line = line.as_str();
     fs::write(&fx.argv_log, "").expect("reset log");
     let shell = fx
         .command("sh", &["-c".to_owned(), line.to_owned()])
@@ -614,7 +632,7 @@ fn next_runs_as_printed(fx: &Fx, name: &str) {
         next[1..].iter().map(String::as_str).collect::<Vec<_>>(),
         "{name}: `sh -c` ran other words than doctor's next {next:?} for the line {line:?}"
     );
-    if next[0] == "hallpass" {
+    if next[0] == "hallpass" && !next.iter().any(|w| w == "--token") {
         // A read-only command: the same words run directly give the same
         // output and exit code.
         let direct = fx.command(BIN, &next[1..]).output().expect("direct");

@@ -212,8 +212,10 @@ fn doctor_details_are_bullets_and_its_next_command_pastes() {
         .lines()
         .find_map(|l| l.strip_prefix("Next: "))
         .unwrap_or_else(|| panic!("{shown}"));
-    assert_eq!(
-        next, "hallpass ledger backups --pass p.toml p.toml.ledger",
+    // The last resort for a changed ledger, with the token doctor computed
+    // and the reason the operator writes.
+    assert!(
+        next.starts_with("hallpass ledger adopt --pass p.toml --reason <TEXT> --token v1:sha256:"),
         "{shown}"
     );
     let details = block(&shown, "Details:");
@@ -225,22 +227,9 @@ fn doctor_details_are_bullets_and_its_next_command_pastes() {
         details[1..].iter().all(|l| l.starts_with("    - ")),
         "{shown}"
     );
-    // The adoption preview is named once, under `Next:`, with short paths;
-    // the details do not repeat it.
-    assert!(
-        block(&shown, "Next: ")
-            .iter()
-            .any(|l| l.contains("`hallpass ledger adopt --pass p.toml --preview`")),
-        "{shown}"
-    );
-    assert!(
-        !details
-            .iter()
-            .any(|l| l.contains("`hallpass ledger adopt --pass p.toml --preview`")),
-        "{shown}"
-    );
-    // The command as shown runs in this directory and does what the JSON
-    // argument list does.
+    // The command as shown is the JSON argument list, with the pass path
+    // shortened, so it pastes once the reason is filled in; and it runs in
+    // this directory.
     let (_, reply) = case.json(here, &["doctor", "--pass", &case.arg("p.toml")]);
     let argv: Vec<&str> = reply["next"]
         .as_array()
@@ -248,13 +237,18 @@ fn doctor_details_are_bullets_and_its_next_command_pastes() {
         .iter()
         .map(|w| w.as_str().expect("word"))
         .collect();
-    assert_eq!(argv[1..4], ["ledger", "backups", "--pass"]);
+    assert_eq!(argv[1..4], ["ledger", "adopt", "--pass"]);
     assert_eq!(argv[4], case.arg("p.toml"));
-    let pasted: Vec<&str> = next.split(' ').skip(1).collect();
-    let (pasted_code, pasted_shown) = case.text(here, &pasted);
-    let (argv_code, argv_shown) = case.text(here, &argv[1..]);
-    assert_eq!(pasted_code, argv_code, "{pasted_shown}");
-    assert_eq!(pasted_shown, argv_shown);
+    let pasted: Vec<&str> = next.split(' ').collect();
+    assert_eq!(pasted[..4], argv[..4], "{shown}");
+    assert_eq!(pasted[4], "p.toml", "{shown}");
+    assert_eq!(pasted[5..], argv[5..], "{shown}");
+    let filled: Vec<&str> = pasted[1..]
+        .iter()
+        .map(|w| if *w == "<TEXT>" { "no backup copy" } else { *w })
+        .collect();
+    let (code, adopted) = case.text(here, &filled);
+    assert_eq!(code, Some(0), "{adopted}");
 }
 
 #[test]
@@ -266,7 +260,7 @@ fn a_path_outside_the_current_directory_stays_absolute() {
     );
     assert!(
         shown.contains(&format!(
-            "Next: hallpass ledger backups --pass {0}p.toml {0}p.toml.ledger",
+            "Next: hallpass ledger adopt --pass {0}p.toml --reason <TEXT> --token ",
             case.prefix()
         )),
         "{shown}"

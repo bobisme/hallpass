@@ -253,7 +253,7 @@ pub(super) fn review_lint(file: &Path, clock: &Clock, strict: bool) -> Output {
     }
     Output {
         code: if failed { REFUSED } else { OK },
-        json: json!({"command":"pass lint","result":if failed {"findings"} else {"ok"},"strict":strict,"failing_findings":failing,"file":file.display().to_string(),"digest":loaded.digest.to_string(),"findings":listed,"truncated":truncated,"warnings":warnings,"window_warnings":window}),
+        json: json!({"command":"pass lint","test_clock":clock.test,"result":if failed {"findings"} else {"ok"},"strict":strict,"failing_findings":failing,"file":file.display().to_string(),"digest":loaded.digest.to_string(),"findings":listed,"truncated":truncated,"warnings":warnings,"window_warnings":window}),
         text,
     }
 }

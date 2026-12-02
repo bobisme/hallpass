@@ -238,14 +238,15 @@ fn a_whole_machine_restore_goes_from_blocked_to_healthy_with_the_lost_spends_cou
     );
     assert_eq!(case.spent(), 2);
 
-    // Doctor with the checkpoint blocks and names the preview.
+    // Doctor with the checkpoint blocks and names the adoption, with the
+    // token of the preview it computed and the reason to write.
     let (rc, doctor) = case.doctor();
     assert_eq!(rc, 2, "{doctor}");
     assert_eq!(doctor["result"], "blocked", "{doctor}");
     assert_eq!(doctor["problem"], "checkpoint-behind", "{doctor}");
     let next = words(&doctor["next"]);
     assert_eq!(
-        next,
+        next[..10],
         [
             "hallpass",
             "ledger",
@@ -254,7 +255,9 @@ fn a_whole_machine_restore_goes_from_blocked_to_healthy_with_the_lost_spends_cou
             PASS_FILE,
             "--checkpoint",
             CHECKPOINT,
-            "--preview",
+            "--reason",
+            "<TEXT>",
+            "--token",
         ],
         "{doctor}"
     );
@@ -273,9 +276,12 @@ fn a_whole_machine_restore_goes_from_blocked_to_healthy_with_the_lost_spends_cou
         "{plain}"
     );
 
-    // The preview doctor named: what it carries, and what it relies on.
-    let args: Vec<&str> = next.iter().skip(1).map(String::as_str).collect();
+    // The preview of the adoption doctor named: what it carries, and what
+    // it relies on.
+    let mut args: Vec<&str> = next[1..7].iter().map(String::as_str).collect();
+    args.push("--preview");
     let (rc, preview) = case.json(&args);
+    assert_eq!(preview["token"], next[10], "{preview}");
     assert_eq!(rc, 0, "{preview}");
     assert_eq!(preview["case"], "checkpoint-behind", "{preview}");
     assert_eq!(preview["present"]["calls"], 2, "{preview}");

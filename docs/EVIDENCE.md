@@ -4,15 +4,21 @@
 > run `hallpass help`. It is for people who work on hallpass itself or
 > build on its library.
 
-Before any recovery below, run `hallpass doctor --pass PASS`. It reads only (its one write is a temporary
-file it creates and removes at once, to learn whether a spend can write). It
+Before any recovery below, run `hallpass doctor --pass PASS`. It changes nothing in the pass, the ledger or the
+witness (it may note in the state file which pass revisions it read, and it
+creates and removes one temporary file to learn whether a spend can write). It
 says whether anything blocks a spend, names the one next command (for
-example `hallpass ledger repair --pass PASS --drop-torn-tail --preview`,
-`hallpass ledger backups --pass PASS LEDGER` or `hallpass ledger adopt --pass PASS --preview`)
+example `hallpass ledger repair --pass PASS --drop-torn-tail --token TOKEN`,
+`mv -n LEDGER LEDGER.damaged` or `hallpass ledger adopt --pass PASS --reason <TEXT> --token TOKEN`)
 with the real paths, and lists other findings. In JSON, read `result`,
 `problem`, `next` (an argv array) and `findings`. It never names `ledger adopt`
-while the ledger may be intact elsewhere. Run the named command, then
-doctor again, until `result` is `healthy`. When `ledger backups` finds no
+while the ledger may be intact elsewhere. Run the `next` command, then
+doctor again, until `result` is `healthy`. Each `next` changes something,
+so none comes back: a repair or an adoption carries the token doctor
+computed, and you replace `<TEXT>` with your reason. When `next` is null
+and `result` is not `healthy`, `next_step` says what only you can decide,
+such as whether a backup copy exists or a copy is still spent elsewhere,
+and names the command for each answer. When `ledger backups` finds no
 copy that holds the line the witness recorded, a spend fails with
 `ledger-changed` or `ledger-corrupt`, every other candidate was read and no
 other ledger for the pass id is in sight, its `advice` has an entry of type
@@ -21,7 +27,7 @@ other ledger for the pass id is in sight, its `advice` has an entry of type
 the ledger verifies as a chain, so the command is `hallpass ledger adopt --pass PASS
 --preview`: the adoption keeps its verified entries as receipts. For
 `ledger-corrupt` it moves the ledger aside (`mv -n LEDGER
-LEDGER.damaged`), and doctor then names the adoption preview: the receipts
+LEDGER.damaged`), and doctor then names the adoption, with its token: the receipts
 in the moved ledger are not in the new chain.
 
 These commands read local files under shared ledger locks. They produce historical evidence. Sending a unit of work still requires the caller's normal authorization and accounting decision. The audits release the lock before they verify signatures, so a spend never waits for `ssh-keygen`.

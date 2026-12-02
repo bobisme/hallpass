@@ -160,9 +160,9 @@ fn a_blank_line_after_the_witnessed_tail_is_removed_and_the_pass_spends_again() 
 
     let doctor = case.run(&["doctor", "--pass", "p.toml"]);
     assert!(
-        doctor
-            .text
-            .contains("Next: hallpass ledger repair --pass p.toml --drop-blank-tail --preview"),
+        doctor.text.contains(
+            "Next: hallpass ledger repair --pass p.toml --drop-blank-tail --token blank1:sha256:"
+        ),
         "{}",
         doctor.text
     );
@@ -413,7 +413,7 @@ fn compare_backups_does_not_count_the_damaged_live_ledger_as_a_failed_backup() {
 }
 
 #[test]
-fn doctor_after_moving_the_damaged_ledger_aside_goes_on_to_the_adoption_preview() {
+fn doctor_after_moving_the_damaged_ledger_aside_goes_on_to_the_adoption() {
     let case = Case::new();
     case.spend(2);
     let text = fs::read_to_string(case.ledger()).expect("ledger");
@@ -440,9 +440,9 @@ fn doctor_after_moving_the_damaged_ledger_aside_goes_on_to_the_adoption_preview(
         after.text
     );
     assert!(
-        after
-            .text
-            .contains("Next: hallpass ledger adopt --pass p.toml --preview"),
+        after.text.contains(
+            "Next: hallpass ledger adopt --pass p.toml --reason <TEXT> --token v1:sha256:"
+        ),
         "{}",
         after.text
     );

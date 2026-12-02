@@ -274,12 +274,12 @@ fn doctor_puts_the_headline_then_next_then_the_details() {
         "{shown}"
     );
     assert!(lines[0].len() < 100, "{shown}");
-    assert_eq!(
-        lines[1],
-        "Next: hallpass ledger backups --pass p.toml p.toml.ledger"
+    assert_eq!(lines[1], "Next: mv -n p.toml.ledger p.toml.ledger.damaged");
+    assert!(lines[2].starts_with("  Only if no backup copy"), "{shown}");
+    assert!(
+        lines[3].starts_with("    - If you have a backup copy"),
+        "{shown}"
     );
-    assert!(lines[2].starts_with("  Add each backup copy"), "{shown}");
-    assert!(lines[3].starts_with("    - Restore that copy"), "{shown}");
     let details = lines
         .iter()
         .position(|l| *l == "Details:")

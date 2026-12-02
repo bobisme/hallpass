@@ -396,7 +396,14 @@ fn follow(case: &Case, doctor: &Value) -> Value {
         .collect();
     assert_eq!(words[0], "hallpass", "{doctor}");
     let mut args = vec!["--format", "json"];
-    args.extend(words[1..].iter().map(String::as_str));
+    // The reason placeholder is the one word the caller fills in.
+    args.extend(words[1..].iter().map(|w| {
+        if w == "<TEXT>" {
+            "witness damaged"
+        } else {
+            w.as_str()
+        }
+    }));
     let out = case.run(&args, None);
     assert_eq!(
         out.status.code(),
@@ -435,20 +442,9 @@ fn recovering_a_damaged_witness_keeps_the_revocation() {
     let (rc, doctor) = case.json(&["doctor", "--pass", "p.toml"]);
     assert_eq!(rc, 2, "{doctor}");
     assert_eq!(doctor["problem"], "witness-unavailable", "{doctor}");
-    let preview = follow(&case, &doctor);
-    assert_eq!(preview["case"], "no-witness", "{preview}");
-    let token = preview["token"].as_str().expect("token");
-    let (rc, v) = case.json(&[
-        "ledger",
-        "adopt",
-        "--pass",
-        "p.toml",
-        "--reason",
-        "witness damaged",
-        "--token",
-        token,
-    ]);
-    assert_eq!(rc, 0, "{v}");
+    // Doctor names the adoption itself, with its token.
+    let adopted = follow(&case, &doctor);
+    assert_eq!(adopted["case"], "no-witness", "{adopted}");
     let state = case.state_json();
     assert!(state["revoked"].is_object(), "{state}");
     assert!(state.get("witness_damage").is_none(), "{state}");

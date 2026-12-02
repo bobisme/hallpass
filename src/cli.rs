@@ -206,12 +206,13 @@ enum Command {
         )]
         batch: Option<String>,
     },
-    /// Diagnose a pass, its ledger and its witness, and name the one next step. Reads only.
+    /// Diagnose a pass, its ledger and its witness, and name the one next step. Records nothing.
     ///
     /// Runs the checks the other commands run and prints a verdict
-    /// (healthy, needs action or blocked), exactly one next command with
-    /// the real paths, or nothing to do, and other findings. It never
-    /// writes or creates anything.
+    /// (healthy, needs action or blocked), at most one next command with
+    /// the real paths (or, when only you can decide, none and what to
+    /// decide), and other findings. It changes nothing in the pass, the
+    /// ledger or the witness.
     Doctor {
         #[command(flatten)]
         pass: PassArg,
