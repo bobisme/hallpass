@@ -42,6 +42,11 @@
   that depends on hallpass alone). README and tldr state the full JSON
   caller rule, and `evidence::ReceiptLookup` documents `found`, `absent`
   and `ambiguous` (bn-vh9y, bn-pnu0, bn-175v).
+- A test parses every `hallpass` command in README.md, docs/ (except
+  spec.md), this unreleased section, the docs/*.toml comments and the
+  callers' messages against the real CLI, and fails with file:line on a
+  removed command, an unknown flag or a positional pass; an intentional
+  non-command carries a counted `not-a-command` marker (bn-2i3u).
 - The ledger event names are pinned by a test. The reconciliation event
   stays `ledger references`, as 0.2.0 writes it; the CLI reshape had renamed
   it from `reconcile-references` by accident.
