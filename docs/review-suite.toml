@@ -1,4 +1,4 @@
-# Run with: hallpass --format json test-pass docs/review-approval.toml docs/review-suite.toml
+# Run with: hallpass --json pass test --pass docs/review-approval.toml docs/review-suite.toml
 version = 1
 
 [[case]]

@@ -82,8 +82,8 @@ requests = 500
 
   Right-to-left text itself (Arabic, Hebrew) is accepted: only the
   controls are refused. These refusals are new
-  after 0.2.0; a pass written earlier that holds such a character must be
-  re-approved without it. `hallpass pass id` applies the same rules to
+  in 0.2.0; a pass written for an earlier build that holds such a character
+  must be re-approved without it. `hallpass pass id` applies the same rules to
   `--owner` and `--reference`, so it never prints an id that no pass can
   carry. Text output escapes these characters as `\u{...}` wherever it
   shows caller- or pass-supplied text; JSON carries the exact text.
@@ -99,7 +99,7 @@ requests = 500
 
   A character inside a string value is reported once, by its field's own
   rule. The first 16 characters are reported one by one, and one more
-  problem counts the rest. This is new after 0.2.0: a pass that holds such
+  problem counts the rest. This is new in 0.2.0: a pass that holds such
   a character outside its text fields, such as in a comment or as a byte
   order mark, no longer loads. Delete the character, then have the owner
   approve the edited file.
@@ -113,7 +113,7 @@ requests = 500
   `\"` and `\\` are accepted; a single-quoted string has no escapes.
 - **The file** must be UTF-8, at most 1 MiB, a regular file (not a symbolic
   link), owned by the effective user or root, and not writable by group or others (mode 0600 or 0644; `init`
-  writes 0600). The directory that holds it should not be writable by group or others unless it has the sticky bit. If others can write it, `spend`, `adopt` and `ledger references` are refused (`chmod o-w DIR`); if only the group can, commands warn. Its last line must end with a newline: a last line without
+  writes 0600). The directory that holds it should not be writable by group or others unless it has the sticky bit. If others can write it, `spend`, `ledger adopt` and `ledger references` are refused; if only the group can, commands warn. `chmod go-w DIR` fixes both, and the messages name it. Its last line must end with a newline: a last line without
   one may be a save cut short. `init` writes the newline. A file modified in
   the last quarter second is read twice; see [Changing a
   pass](#changing-a-pass).
@@ -182,7 +182,7 @@ A targetless debit returns `target-required` after digest and window checks.
 | `reference` | yes | where the written approval is, for example "email of 2026-11-18" (text, at most 200) |
 | `operator` | yes | who runs the test (text, at most 200) |
 | `valid_from` | yes | the first instant the pass is valid (inclusive) |
-| `valid_until` | yes | the first instant it is no longer valid (exclusive); must be later than `valid_from`. `check`, `status` and `lint` warn (exit codes unchanged) about a window longer than 90 days, one that has ended, or one that opens more than 30 days ahead |
+| `valid_until` | yes | the first instant it is no longer valid (exclusive); must be later than `valid_from`. `check`, `status` and `pass lint` warn (exit codes unchanged) about a window longer than 90 days, one that has ended, or one that opens more than 30 days ahead |
 | `revoked` | yes | `true` or `false`. Write `false` explicitly |
 | `revoked_reason` | no | text, at most 500; only with `revoked = true` |
 
@@ -204,7 +204,7 @@ spend of every running tool that asks.
 |---|---|---|
 | `label` | yes | unique within the pass, ignoring ASCII letter case (`web` and `WEB` are refused together: people read, type and match labels); same characters as `id`. Every decision names it |
 | `address` | one of the two | one literal IP address |
-| `network` | one of the two | one CIDR network (`192.0.2.0/28`, `2001:db8::/120`) |
+| `network` | one of the two | one CIDR network (`192.0.2.0/28`, `2001:db8::/120`). Without a `/`, as in `network = "192.0.2.7"`, it is one address, the same as `address = "192.0.2.7"` |
 | `protocol` | yes | `"tcp"` or `"udp"` |
 | `ports` | yes | `443`, `[80, 443]`, `"8000-8100"`, or a list mixing ports and range strings: `[5060, "10000-10100"]` |
 | `hostname` | no | what the owner calls this destination. It must be a DNS host name: at most 253 characters of ASCII letters, digits, `.`, `-` and `_`, whose last dot-separated part is not a number (`10`, `0x7f`). It is not an IP address (put that in `address`). Free text such as `"ExampleCo CDN edge"` is refused. **Informational only: it grants nothing**, and hallpass never resolves it |
@@ -267,12 +267,12 @@ overlap_acknowledged = ["subnet"]
 One entry names exactly one overlap (`app` with `subnet`); an acknowledgement
 does not cover another pair. It never changes a decision: `subnet` still
 allows the unnamed request. `status` then prints one `Note:` line instead of
-a warning on every call. `check`, `lint` and `diff` still list the overlap in
+a warning on every call. `check`, `pass lint` and `pass diff` still list the overlap in
 full and mark it acknowledged, so a reviewer sees it. If the two destinations
-do not overlap (a port or address was edited), `check`, `status` and `lint`
+do not overlap (a port or address was edited), `check`, `status` and `pass lint`
 warn that the acknowledgement covers nothing, so it can be removed. Because
 the key is part of the approved bytes, adding it is a pass change that
-`diff` shows as `destination[app].overlap_acknowledged` with review
+`pass diff` shows as `destination[app].overlap_acknowledged` with review
 required.
 
 ### Address spelling
@@ -431,9 +431,9 @@ the save is caught in progress.
 
 The state directory remembers a revocation. Every command that reads a pass
 and knows its state directory notes the revision it read: `spend`, `permits`,
-`capacity`, `status`, `doctor`, `check`, `lint`, `pass test`,
-`pass coverage`, `digest`, `ledger`, `rehearse`, `archive` and
-`checkpoint`. The `revisions` note of the pass's state file,
+`status`, `doctor`, `check`, `pass capacity`, `pass lint`, `pass test`,
+`pass coverage`, `pass digest`, `pass rehearse`, `pass archive`,
+`ledger show` and `ledger checkpoint`. The `revisions` note of the pass's state file,
 `<pass id>.state`, keeps the digests and the declared-field digests of the
 revisions read (the latest 256). When one of them reads a pass with
 `revoked = true`, hallpass writes a `revoked` note in the same file
@@ -553,7 +553,7 @@ edit it. It is JSON Lines:
   before (or null). hallpass 0.1 does not know this line and fails closed
   on a ledger that has one.
 - A **reference reconciliation** is a line of its own too, written by
-  `hallpass ledger references FILE --adoption SEQ --references REFERENCES.json
+  `hallpass ledger references --pass FILE --adoption SEQ --references REFERENCES.json
   --reason TEXT` after an adoption that may have lost lines:
 
   ```text
@@ -564,13 +564,14 @@ edit it. It is JSON Lines:
   `references` are the caller references the operator listed as possibly
   in those lines. It counts nothing. A hallpass from before it does not
   know this line and fails closed (`ledger-corrupt`) on a ledger that has
-  one. See "`ledger references`" in [the specification](spec.md).
+  one. See
+  [the specification](spec.md#reconcile-referencespass-adoption-references-reason-now).
 - A line written under the test clock (`HALLPASS_UNSAFE_TEST_CLOCK`, which
   only debug builds honour) carries `"test_clock":true` just before `prev`,
   in the hash chain. A line without it was written at the real time. A
   ledger holds one kind of line: hallpass refuses to add a test-clock line
   to a ledger with real-clock lines, and the reverse (`ledger-clock-mix`).
-  `spend --dry-run`, `permits` and `capacity` refuse it the same way;
+  `spend --dry-run`, `permits` and `pass capacity` refuse it the same way;
   `status` warns and names `hallpass doctor`.
   Audits report each test-clock line as `test-clock-entry`, so they never
   call such a ledger `complete`. A hallpass from before the marker fails

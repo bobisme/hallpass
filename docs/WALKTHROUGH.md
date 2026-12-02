@@ -17,7 +17,7 @@
 > 2. In both pass files (steps 2 and 5), set `valid_from` before now and
 >    `valid_until` after now. In the amended pass, keep `valid_until` earlier
 >    than in the first pass, as the page narrows it.
-> 3. Leave out `--rehearsal` from the three `caller.py run` commands.
+> 3. Leave out `--rehearsal` from every `caller.py run` command.
 > 4. The digests change with the window. In the `archive get` command, use the
 >    digest that `pin` printed for the first pass. The output blocks on this
 >    page then no longer match: they show the rehearsal dates and digests.
@@ -156,8 +156,9 @@ pinned web-2026-11 sha256:87d2830137b2c9dc893dfeda671aaff3bd71e3999c07cd33fc80a6
 `pin` runs `hallpass pass archive`, checks that the file did not change while it
 was archived, and appends a `pin` record to the journal `shift.jsonl`. Every
 later unit sends this digest with `--digest`. If the pass changes, hallpass
-refuses the unit. The archive keeps the reviewed text for later audits:
-[Retaining and checking history](../README.md#retaining-and-checking-history).
+refuses the unit. The archive keeps the reviewed text for later audits
+(`hallpass help archive`, and
+[Replay historical endpoint decisions](EVIDENCE.md#replay-historical-endpoint-decisions)).
 
 ## 4. Preview, then spend once
 
@@ -391,7 +392,7 @@ exit 2
 Both recorded targets match the revisions they were spent under, but the
 audit is `incomplete`, not `complete`, for two reasons. First, the debug
 build wrote every line under the test clock, so each line carries
-`"test_clock":true` in the hash chain, `receipt` marks it `TEST CLOCK`, and
+`"test_clock":true` in the hash chain, `ledger receipt` marks it `TEST CLOCK`, and
 the audit reports it as `test-clock-entry`. A rehearsal ledger is never
 `complete`. Second, this rehearsal archived each revision
 with `pin`, which runs `hallpass pass archive`, and the owner's emails carry no
@@ -456,8 +457,9 @@ Hand over the journal, the outbox, the pass with its ledger, the archive and
 the handoff output, but not as a copy: to another account the files must
 move and be adopted. [Step 9](#9-hand-the-pass-to-another-account) shows
 how. For a copy of the ledger state that a second account can verify, add a
-checkpoint:
-[Retaining and checking history](../README.md#retaining-and-checking-history).
+checkpoint (`hallpass help checkpoint`, and
+[Export and verify a checkpoint](EVIDENCE.md#export-and-verify-a-checkpoint),
+with [After a restore](EVIDENCE.md#after-a-restore)).
 
 ## 9. Hand the pass to another account
 
@@ -523,7 +525,7 @@ moved. An
 adoption on the old account would start a new ledger there that carries only
 bytes 48 and requests 2. That ledger would not see anything the colleague
 spends, so it would be a second budget again. After a move, the old account
-does not run `adopt` and does not spend on this pass.
+does not run `ledger adopt` and does not spend on this pass.
 
 On the new account, every spend is refused until the ledger is adopted. The
 caller's first check (`hallpass permits`) stops with `ledger-unwitnessed`,

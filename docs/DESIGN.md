@@ -110,7 +110,7 @@ six commands. hallpass closes that gap with the ledger.
   address. Before bn-1s36 one such listing made the address a host for
   every destination, so adding SSH on `.15` opened the /28's SNMP to its
   broadcast address. At an edge only those destinations count, so a names
-  list on the host holds there too. `lint` names each such host
+  list on the host holds there too. `pass lint` names each such host
   (`host-on-network-edge`). The rule is in
   `Pass::permits`, not in the pass: hallpass cannot tell from a pass alone
   how large the owner's real network is. `Network::is_network_or_broadcast`
@@ -220,13 +220,13 @@ tool that pinned the old digest, which is the point.
   entry and `fdatasync` it, release the lock. A refusal writes nothing. The
   write is confirmed to the caller only after the sync.
 - **Locking** uses `std::fs::File::lock` / `lock_shared` (stable since Rust
-  1.89; `flock(2)` on Linux). No crate is needed. `status` and `ledger`
+  1.89; `flock(2)` on Linux). No crate is needed. `status` and `ledger show`
   take a shared lock so they never read half a spend.
 - **Notes are operator text** and end up on terminals. A note is one line
-  without control characters; since 0.2 a new note may also not contain
+  without control characters; since 0.2.0 a new note may also not contain
   the Unicode line and paragraph separators or bidirectional controls
   (which can make text display as something else, as in "Trojan Source"),
-  and after 0.2.0 no other Unicode format character either (zero-width and
+  nor any other Unicode format character (zero-width and
   tag characters, the soft hyphen, the byte order mark: invisible, so two
   texts that differ look the same). Nor may it contain another
   default-ignorable character (the combining grapheme joiner, the
@@ -316,7 +316,7 @@ witness catches them.
   lags), else `ledger-missing`. The first is the common
   case of an amended approval saved as a new file: the message names the
   live ledger and its pass file, says to replace that file with the
-  revision by `mv`, and `adopt` refuses, since adopting would fork the
+  revision by `mv`, and `ledger adopt` refuses, since adopting would fork the
   history. A ledger that cannot be verified there falls back to
   `ledger-missing`, so the path in the witness never decides a count.
 - **Order of writes**: ledger first (appended and synced), witness second
@@ -328,7 +328,7 @@ witness catches them.
   `witness-not-updated` (do not proceed; the spend counts). To make that
   rare, the state directory is checked for writability (a probe file)
   before anything is appended.
-- **Locks**: writers (`spend`, `adopt`) take an exclusive lock on
+- **Locks**: writers (`spend`, `ledger adopt`) take an exclusive lock on
   `<id>.lock` in the state directory, then on the ledger. Every writer uses
   that order, so they cannot deadlock. The witness lock serializes writers
   of the same id across different ledgers (copies), which the ledger lock
@@ -345,13 +345,13 @@ witness catches them.
   and reports; a file swapped out and back meanwhile changes nothing.
 - **A ledger without a witness** (a pass brought from another machine or
   user, or a ledger from 0.1) that has entries is refused as
-  `ledger-unwitnessed` by every spend, `permits` and `capacity`, until
+  `ledger-unwitnessed` by every spend, `permits` and `pass capacity`, until
   `hallpass ledger adopt` records its arrival in the ledger. Until 0.2 a plain
   spend recorded a witness with only a warning; that let one unguarded
   spend on an old copy lift the reference guard, so the copy became a
   second budget with no trace of its arrival (bn-2t02). A legitimate move
-  costs one `adopt --preview` and one `adopt`, and the adoption line shows
-  it in `ledger`, `receipt` and the audits. A ledger with no entries yet
+  costs one `ledger adopt --preview` and one `ledger adopt`, and the adoption
+  line shows it in `ledger show`, `ledger receipt` and the audits. A ledger with no entries yet
   has nothing to lose, so its first spend still starts the witness.
 - **A lost state file** is an arrival. Until the state file, a copy of the
   witness (`<id>.recorded`) told a witness lost from a partly cleaned
@@ -385,12 +385,12 @@ witness catches them.
   apart, so telling them apart needed no new field. The reconciliation
   is a new kind of line, which an older hallpass refuses as damage rather
   than skipping.
-- **State directory failures**: `spend` and `adopt` fail closed
+- **State directory failures**: `spend` and `ledger adopt` fail closed
   (`witness-unavailable`) when there is no state directory (neither
   `XDG_STATE_HOME` nor `HOME` is an absolute path), it cannot be created,
   it is not a private (0700-like, no group or other bits) directory, it is
   not writable, or the witness is damaged or not private. The read-only
-  commands (`status`, `permits`, `ledger`) answer with a warning and
+  commands (`status`, `permits`, `ledger show`) answer with a warning and
   `"witness": "not-checked"`: they record nothing, so they cannot make the
   count wrong, and an operator with a broken home directory can still see
   the state of the pass. They still fail closed on everything they can
@@ -443,8 +443,8 @@ witness catches them.
   so an unpinned spend would run under an older, wider approval. The same
   user can unlink the pass and ledger or take the lock file. So a directory
   that any user can write, without the sticky bit, fails closed: `spend`,
-  `adopt` and `ledger references` are refused (`shared-directory`, fix
-  `chmod o-w DIR` or `chmod +t DIR`) and the read-only commands warn. This
+  `ledger adopt` and `ledger references` are refused (`shared-directory`, fix
+  `chmod go-w DIR` or `chmod +t DIR`) and the read-only commands warn. This
   is a compatibility change. A directory only the group can write is a
   warning, not a refusal: team directories under umask 002 are common, and
   the group is usually the team. Group write is warned about whatever the
@@ -480,8 +480,8 @@ directions, for spends, debit batches, adoptions and reference
 reconciliations alike, since each records a time. Refusing the reverse
 direction matters as much: a release build that went on spending in a
 rehearsal ledger would make its count, and its audit, a blend of rehearsal
-and live work. A release build still reads a marked ledger, so `ledger`,
-`receipt` and the audits can show what it is. Audits report each marked line
+and live work. A release build still reads a marked ledger, so `ledger show`,
+`ledger receipt` and the audits can show what it is. Audits report each marked line
 as the gap `test-clock-entry`, and any line dated more than 5 minutes after the
 audit's own clock as `entry-in-future`. Rejected: marking only the header line, which would need a
 new header shape and would leave each line's own record silent. To run the integration tests against a release build use
@@ -527,7 +527,7 @@ No locking crate: the standard library has file locks.
   since the snapshot are lost, and the pass can be spent past its ceiling
   across the two histories. This is an ordinary accident, not a cheat, but
   hallpass cannot see it from the files on this machine. Keep a periodic
-  `checkpoint` outside the machine's backup and snapshot set, and run
+  `ledger checkpoint` outside the machine's backup and snapshot set, and run
   `ledger verify` after any restore (see "After a restore" in
   EVIDENCE.md). A checkpoint inside the same snapshot rolls back with the
   rest and proves nothing.
@@ -648,7 +648,7 @@ threads together.
 | receipts | 10,000 | 4.9 MB | 2.7 | 10.2 → 5.8 | 9.9 → 5.9 | 12.1 → 7.4 | 92 → 159 |
 | receipts | 100,000 | 49 MB | 30.0 | 100 → 60 | 102 → 63 | 102 → 63 | 10 → 16 |
 
-`permits`, `status` and `receipt` cost the same. Before bn-2n0, a plain call
+`permits`, `status` and `ledger receipt` cost the same. Before bn-2n0, a plain call
 at 100,000 lines took about 150 ms (tmpfs).
 
 **On a real disk.** A spend appends one line and then syncs it (fsync), and
@@ -720,7 +720,7 @@ queued, so under heavy contention a bounded wait is not fair, and one waiter
 can lose many races in a row. Before bn-mti the CLI always polled, even with
 no limit, because it always set the notice callback.
 
-A read (`permits`, `status`, `ledger`, an audit) takes a shared lock on the
+A read (`permits`, `status`, `ledger show`, an audit) takes a shared lock on the
 ledger in the same way: blocking without `--lock-timeout-ms`, polling with
 it, and with the same notice after about 2 seconds. Readers do not wait for
 one another, only for a writer. The library's reads have no request to

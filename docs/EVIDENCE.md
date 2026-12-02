@@ -10,7 +10,7 @@ says whether anything blocks a spend, names the one next command (for
 example `hallpass ledger repair --pass PASS --drop-torn-tail --preview`,
 `hallpass ledger backups --pass PASS LEDGER` or `hallpass ledger adopt --pass PASS --preview`)
 with the real paths, and lists other findings. In JSON, read `result`,
-`problem`, `next` (an argv array) and `findings`. It never names `adopt`
+`problem`, `next` (an argv array) and `findings`. It never names `ledger adopt`
 while the ledger may be intact elsewhere. Run the named command, then
 doctor again, until `result` is `healthy`. When `ledger backups` finds no
 copy that holds the line the witness recorded, a spend fails with
@@ -63,11 +63,11 @@ hallpass --format json spend --pass engagement.toml \
   --digest "$digest" --caller-ref batch-42 --require-new-ref
 ```
 
-After a lost reply, use `receipt` and reconcile the debit with the saved unit
+After a lost reply, use `ledger receipt` and reconcile the debit with the saved unit
 and your execution record. If another worker submits the same guarded
 reference, the repeat exits 2 with `refusal.code=duplicate-reference` and
 `seq: null`. Read `reference_evidence.sequences` for up to 64 historical
-matches and use `receipt` to compare the recorded charges and targets. The
+matches and use `ledger receipt` to compare the recorded charges and targets. The
 repeat provides no permission to send. A history with events but no local witness is refused before the guard,
 as `ledger-unwitnessed` (an error, exit 1), for every reference. An absent
 reference returns `reference-inconclusive` after an adoption that may have
@@ -97,7 +97,7 @@ back under the lock: the ledger is cut back to its length before the write.
 The reply is then `error.code = "ledger-append-failed"` with
 `error.recording = "not-recorded"`: nothing was debited or permitted, and the
 same unit can be spent again once the cause is fixed. With
-`ledger-append-uncertain`, stop and reconcile as above; `receipt` shows
+`ledger-append-uncertain`, stop and reconcile as above; `ledger receipt` shows
 whether the debit is in the ledger.
 
 If the rollback failed too, or an older hallpass wrote the ledger, the
@@ -106,9 +106,14 @@ ledger can end with a line cut short, and every command then fails
 ledger by hand. Preview the repair, review it, and apply it with its token:
 
 ```sh
-hallpass --json ledger repair --pass engagement.toml --drop-torn-tail --preview
+hallpass ledger repair --pass engagement.toml --drop-torn-tail --preview
+token=$(hallpass --json ledger repair --pass engagement.toml --drop-torn-tail --preview | jq -er .token)
 hallpass --json ledger repair --pass engagement.toml --drop-torn-tail --token "$token"
 ```
+
+A preview changes nothing. Its JSON reply gives the token in `token`, and
+each `--token "$token"` below takes it from its own preview in the same way.
+The step runs only if nothing changed since that preview.
 
 The repair removes only a last line with no line end, and only when the
 witness recorded one of the complete lines before it, so the witness
@@ -247,7 +252,7 @@ key. So an audit that only reads the records reports each one as
 `incomplete`. A gate keyed on exit 0 or on `complete` alone therefore fails
 when the flag is missing, instead of accepting records that anyone could have
 written. The reply's `signatures.reverified` says which mode ran. An
-engagement whose revisions were stored by `archive` alone is never `complete`
+engagement whose revisions were stored by `pass archive` alone is never `complete`
 either: it is `incomplete` with an `approval-unverified` gap, because the
 archive holds no signature for those bytes.
 
@@ -331,11 +336,11 @@ write the archive can archive one, so it is not a gap), and one whose
 signature does not verify again. Ask the owner whether the pass is revoked.
 
 Revisions are ordered by when their bytes first entered the archive. Both
-`archive` and `pass verify --archive` write `DIGEST.entry` beside the
+`pass archive` and `pass verify --archive` write `DIGEST.entry` beside the
 bytes, once: one JSON line with `version` (1), `digest`, `archived_at`, an
 RFC 3339 UTC time to the nanosecond, and `seq`, the entry's place in the
 archive's order of entry. `seq` comes from `archive.seq` in the archive
-directory, a counter that `archive` and `pass verify --archive` take
+directory, a counter that `pass archive` and `pass verify --archive` take
 under a lock, so two entries in one instant still have an order. An archive
 that an older hallpass wrote has `archived_at` to the second and no `seq`.
 Revisions with a `seq` are ordered by it, unless it contradicts their times by
@@ -365,7 +370,7 @@ compared with the line's second: a line recorded in the same second as such a
 revocation counts as after it. A revision with a signature record whose bytes first entered the
 archive after the revocation is the owner's approval again, and lines under
 it are not this gap. Recording a signature late does not make older bytes
-new: bytes archived with `archive` before the revocation, and given a
+new: bytes archived with `pass archive` before the revocation, and given a
 signature record after it, still entered before it. A revision without a
 record of its own (`unsigned` or `missing`) is never taken as a later
 approval.
@@ -542,7 +547,7 @@ every directory on `PATH` is yours.
 
 ### Revisions and their provenance
 
-`archive` stores the exact pass bytes and `DIGEST.entry`, when they first
+`pass archive` stores the exact pass bytes and `DIGEST.entry`, when they first
 entered the archive (see
 [Revocations in the archive](#revocations-in-the-archive)).
 `pass verify --archive` stores them only after `ssh-keygen -Y verify`
@@ -565,7 +570,7 @@ archive file is created once and never replaced. Each digest has one provenance:
 | `provenance` | Meaning |
 | --- | --- |
 | `signature-recorded` | The archive holds a signature record and the signature it names, as `pass verify --archive` writes them after the signature verified. Reading the record does not verify the signature again, and anyone who can write the archive can write a record. |
-| `unsigned` | The bytes are archived without a signature record: `archive` stored them, or an older version wrote the archive. |
+| `unsigned` | The bytes are archived without a signature record: `pass archive` stored them, or an older version wrote the archive. |
 | `missing` | The archive does not hold these bytes. |
 
 The audits report the same words, except for a revision with a record when
@@ -573,8 +578,8 @@ they run with `--allowed-signers`: it is `signature-verified` when
 `ssh-keygen` accepted its signature again, and `signature-rejected` when it
 did not. Only an audit with `--allowed-signers` reports `signature-verified`.
 
-`archive` never upgrades a digest. Archiving bytes that already have a record
-keeps the record, and `archive` then reports `signature-recorded` with the
+`pass archive` never upgrades a digest. Archiving bytes that already have a record
+keeps the record, and `pass archive` then reports `signature-recorded` with the
 record as `approval`. Only `pass verify --archive` adds a record, so
 running it later over the bytes of an `unsigned` digest upgrades that digest.
 A record is never replaced: a second, different verified signature over the
@@ -724,7 +729,7 @@ directory); the message then gives that ledger's current totals. If the file
 there is a link, not private, or not readable, hallpass does not read it,
 and it refuses to adopt until you fix it (the message gives the `chmod` to
 run). If it read the file and found it damaged or for another pass,
-`adopt --preview` names it in `warnings`: the witness may be behind it, so
+`ledger adopt --preview` names it in `warnings`: the witness may be behind it, so
 check it before you adopt.
 
 When the ledger beside the pass is itself an older copy of that intact
@@ -836,7 +841,7 @@ hallpass --json ledger verify --pass engagement.toml --checkpoint checkpoint.jso
 refuses an existing file or a link; give each export a new name, such as one
 with the date. A `>` redirect uses the umask instead, and under `umask 002`
 the file is 0664. `ledger verify`, `doctor --checkpoint` and
-`adopt --checkpoint` apply the `--allowed-signers` rule to the checkpoint
+`ledger adopt --checkpoint` apply the `--allowed-signers` rule to the checkpoint
 file: it must be owned by you or root, and not writable by group or others,
 or the command refuses it (`insecure-permissions`, exit 1) and says to run
 `chmod 600`. They refuse rather than warn because the checkpoint is the
@@ -845,7 +850,7 @@ so that the check says `exact`. A symbolic link is allowed (a mount from
 another host, say); hallpass checks the file it reaches and each directory
 above it.
 
-`checkpoint` commits to the last verified line of the ledger. Its
+`ledger checkpoint` commits to the last verified line of the ledger. Its
 `checkpoint` object holds `version`, `pass_id`, `seq`, `hash`, `totals`
 (per counter, what the ledger counted through that line, carried amounts
 included), `latest` (the latest time on any line through it) and `anchors`
@@ -858,7 +863,7 @@ counts through the checkpointed line, the latest time through it, and the
 hash of each anchor line. Any one that differs is a contradiction. The
 result is `totals-mismatch`, `anchors-mismatch` or `latest-mismatch` (exit 2,
 relation `mismatch`), and the JSON reply's `contradiction` names the part.
-`doctor --checkpoint` blocks on it and `adopt --checkpoint` refuses it. A
+`doctor --checkpoint` blocks on it and `ledger adopt --checkpoint` refuses it. A
 checkpoint without one of these parts is checked only for the parts it has.
 `latest` and `anchors` let a later shorter ledger
 be placed against the checkpointed history (see
@@ -883,12 +888,12 @@ line. It is observed under the same lock as the export.
 corroborates the history only up to `witnessed_seq`.
 
 Before anything has been recorded there is no ledger and no witnessed
-spend, so there is no line to commit to. `checkpoint` then exits 2 with
+spend, so there is no line to commit to. `ledger checkpoint` then exits 2 with
 `result = "empty"`, `checkpoint = null`, `witness.relation = "absent"` and
 both sequences null. In text mode stdout is empty. In JSON mode the object
-holds no checkpoint. Either way a redirect such as the one above leaves no
-valid checkpoint, and `ledger verify` rejects the file with exit 1.
-Check the exit code before you retain the output. A
+holds no checkpoint. With `--output`, as above, no file is written. A `>`
+redirect leaves a file with no checkpoint in it, and `ledger verify` rejects
+that file with exit 1. Check the exit code before you retain the output. A
 missing ledger after a witnessed spend is an error (exit 1), not an empty
 result.
 
@@ -918,16 +923,17 @@ and proves nothing. After any restore, before the next spend:
    after the checkpoint may be lost.
    `hallpass doctor --pass engagement.toml --checkpoint checkpoint.json` makes the
    same comparison, read only, and names the next step.
-3. On `mismatch`, do not spend. If a newer copy of the ledger exists
-   (`ledger verify` says `exact` or `extended` for it), put it back: it
-   keeps the receipts. Otherwise follow what doctor names, as below.
+3. On `mismatch`, do not spend. If a newer copy of the ledger exists, check
+   it with `hallpass ledger verify --pass engagement.toml --checkpoint
+   checkpoint.json --ledger COPY`. If it says `exact` or `extended`, put it
+   back: it keeps the receipts. Otherwise follow what doctor names, as below.
 
 What doctor does with each relation:
 
 | `ledger verify` relation | `doctor --checkpoint` | Next step |
 | --- | --- | --- |
 | `exact`, `extended` | finding `checkpoint-holds` | Nothing: the ledger holds the line. |
-| `shorter` or `mismatch` | **blocked** `checkpoint-behind` | `adopt --checkpoint --preview`, below. |
+| `shorter` or `mismatch` | **blocked** `checkpoint-behind` | `ledger adopt --checkpoint --preview`, below. |
 | `shorter` or `mismatch`, checkpoint without `totals` | **blocked** `checkpoint-behind` | Put back a copy that holds the line, or have the owner decide. |
 | `shorter` or `mismatch`, the lines the checkpoint proves its own count more than it records | **blocked** `checkpoint-fork` | Put back a copy that holds the line, or stop and have the owner decide: hallpass does not merge two histories. |
 | `exact`, `extended`, but `totals`, `anchors` or `latest` contradict the ledger (`totals-mismatch` and so on) | **blocked** `checkpoint-contradicted` | Give the checkpoint exported from this ledger; hallpass does not carry from it. |
@@ -969,7 +975,7 @@ no line is shared, and every ledger line counts so: the count may be too
 high, never too low. Export checkpoints with this hallpass. Times never prove a line shared,
 because a restored clock may run behind; a later time proves a line new
 whatever any clock did. The adoption line records the checkpoint, so
-doctor then says `checkpoint-adopted`, and a second `adopt --checkpoint`
+doctor then says `checkpoint-adopted`, and a second `ledger adopt --checkpoint`
 with it is refused. `ledger verify` still says `mismatch`: the lost
 lines are not back.
 
