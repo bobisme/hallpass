@@ -970,6 +970,7 @@ is still reported in that candidate's row.
 | the spend was recorded but the witness could not be updated afterwards (the spend counts; do not proceed) | `witness-not-updated` |
 | `init` target already exists (also a dangling link) | `exists` |
 | an archived entry's bytes do not match its digest, or a signature record or its `.sig` file is damaged (the archive was changed or is broken) | `archive-corrupt` |
+| `ledger verify`, `doctor --checkpoint` or `adopt --checkpoint`: the checkpoint file holds no checkpoint (it is empty or `null`, or is the reply of a `ledger checkpoint` that found nothing recorded) | `checkpoint-empty` |
 | bad arguments: malformed `--to`, `--digest`, `--n 0`, a bad note or reason, nothing to adopt, a bad reference list or nothing to reconcile, a malformed test clock | `usage` |
 
 A missing ledger is not an error when no witness records lines for the
@@ -1943,7 +1944,13 @@ in the same directory.
   `{sequence, field, expected, recorded}`, where `expected` and `recorded`
   are numbers for `charge.<counter>` and `targets.count`, strings for the
   other fields, and null when that side has none; `reconciled_at` as in
-  `receipt`).
+  `receipt`). **audit receipts**, **audit charges** and **audit manifest**
+  also have `audited_at`, `hallpass_version`, `tip` (`{version, pass_id,
+  seq, hash}` of the ledger's last line, or null) and `adoptions`
+  (`{count, details, truncated}`, each detail `{seq, time, reason, digest,
+  carried, carried_from, checkpoint_seq, witnessed_seq,
+  witnessed_line_held, test_clock}`). **audit charges** also has `totals`
+  (one `{counter, spent, ceiling}` per counter) and `ceilings_from`.
 - **ledger checkpoint**: `checkpoint` (`{version, pass_id, seq, hash, totals,
   latest, anchors}`, or null when `result` is `empty`; `totals` is an
   object of counter name to amount, `latest` an RFC 3339 time (absent when

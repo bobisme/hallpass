@@ -55,6 +55,7 @@ pub(super) fn recording(command: &str, file: Option<&Path>, error: &Error) -> Op
         | Error::AppendRolledBack { .. }
         | Error::Usage(_)
         | Error::ArchiveCorrupt(_)
+        | Error::CheckpointEmpty { .. }
         | Error::SharedDirectory { .. }
         | Error::LedgerClockMix { .. }
         | Error::LedgerUnwitnessed { .. } => Some("not-recorded"),

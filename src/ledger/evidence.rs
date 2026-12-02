@@ -1,8 +1,11 @@
 //! Local, read-only reconciliation, receipt auditing and backup comparison,
 //! and the private archive of exact pass bytes and signature records that
 //! the audits replay against.
+pub use super::evidence_adoptions::{
+    ADOPTION_CARRY, ADOPTION_UNWITNESSED, AdoptionGroup, AuditAdoption, AuditStamp,
+};
 pub use super::evidence_charges::{
-    ChargeAudit, ChargeMismatch, ChargeMismatches, audit_charges, audit_charges_with,
+    ChargeAudit, ChargeMismatch, ChargeMismatches, CounterTotal, audit_charges, audit_charges_with,
 };
 pub use super::evidence_manifest::{
     MAX_MANIFEST_BYTES, MAX_MANIFEST_ROWS, ReconcileDifference, ReconcileRow, Reconciliation,
@@ -14,6 +17,7 @@ pub use crate::archive::{
     retrieve_pass,
 };
 
+use super::evidence_adoptions::Adoptions;
 use crate::error::shell_path;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
@@ -590,12 +594,17 @@ pub struct Reverify<'a> {
 #[derive(Debug, Serialize)]
 pub struct ReceiptAudit {
     pub pass_id: String,
+    /// When the audit ran, by which hallpass, and the ledger tip it read.
+    #[serde(flatten)]
+    pub stamp: AuditStamp,
     pub result: &'static str,
     pub corroborated: EndpointGroup,
     pub mismatches: EndpointGroup,
     pub gaps: BTreeMap<&'static str, EvidenceGap>,
     pub revisions: RevisionGroup,
     pub signatures: SignatureCheck,
+    /// Every adoption in the ledger.
+    pub adoptions: AdoptionGroup,
     pub witness: &'static str,
     pub warnings: Vec<String>,
 }
@@ -1302,6 +1311,7 @@ pub fn audit_receipts(
 ///
 /// # Errors
 /// As [`audit_receipts`], and any error of `reverify.check`.
+#[allow(clippy::too_many_lines)] // One pass over the ledger keeps each line's replay together.
 pub fn audit_receipts_with(
     loaded: &LoadedPass,
     state: &StateDir,
@@ -1314,6 +1324,7 @@ pub fn audit_receipts_with(
     let mut gaps = BTreeMap::new();
     let mut revisions = RevisionTracker::new(directory, &loaded.pass.id, reverify)?;
     let mut last = LastRevision::default();
+    let mut adoptions = Adoptions::default();
     let now = OffsetDateTime::now_utc();
     let view = visit_view(loaded, state, false, &mut |event| {
         record_clock_gaps(&mut gaps, event, now);
@@ -1323,10 +1334,8 @@ pub fn audit_receipts_with(
                 revisions.note(s.digest, s.seq, s.time)?;
                 record_gap(&mut gaps, "targets-unrecorded", s.seq);
             }
-            VerifiedEvent::Adopt(a) if !a.carried.is_empty() => {
-                record_gap(&mut gaps, "adoption-carry", a.seq);
-            }
-            VerifiedEvent::Adopt(_) | VerifiedEvent::Reconcile(_) => (),
+            VerifiedEvent::Adopt(a) => adoptions.note(a, Some(&mut gaps)),
+            VerifiedEvent::Reconcile(_) => (),
             VerifiedEvent::Debit(d) => {
                 revisions.note(d.digest, d.seq, d.time)?;
                 let Some(receipt) = d.receipt.as_ref().filter(|r| !r.targets.is_empty()) else {
@@ -1378,6 +1387,12 @@ pub fn audit_receipts_with(
     })?;
     // The ledger lock is released: verify the signatures now.
     let mut warnings = view.warnings;
+    let (adoptions, _) = adoptions.finish(
+        &view.path,
+        view.tip.as_ref(),
+        Some(&mut gaps),
+        &mut warnings,
+    )?;
     let revisions = revisions.finish(&mut gaps, &mut warnings)?;
     for row in corroborated
         .details
@@ -1398,12 +1413,14 @@ pub fn audit_receipts_with(
     };
     Ok(ReceiptAudit {
         pass_id: loaded.pass.id.clone(),
+        stamp: AuditStamp::new(now, view.tip),
         result,
         corroborated,
         mismatches,
         gaps,
         revisions,
         signatures,
+        adoptions,
         witness: view.witness.as_str(),
         warnings,
     })

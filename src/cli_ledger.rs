@@ -195,6 +195,27 @@ pub(super) fn debit_rows_text(e: &crate::LedgerDebit, counter: Option<&str>) -> 
     lines.join("\n")
 }
 
+/// An adoption as one row of `ledger` text. The carry is labelled by the
+/// line's own fields: a checkpoint it records, else the witness it records,
+/// else none.
+fn adoption_row_text(a: &crate::Adoption) -> String {
+    let label = match (&a.checkpoint, &a.previous) {
+        (Some(cp), _) => format!(
+            "ADOPTED, carried from the checkpoint of sequence {}",
+            cp.seq
+        ),
+        (None, Some(_)) => "ADOPTED, carried from the witness".to_owned(),
+        (None, None) => "ADOPTED with no witness, carried".to_owned(),
+    };
+    format!(
+        "  {:>5}  {:<20}  {label}: {}; reason: {}",
+        a.seq,
+        stamp(a.time),
+        crate::totals_text(&a.carried),
+        safe(&a.reason)
+    )
+}
+
 pub(super) fn ledger_text(
     loaded: &LoadedPass,
     view: &crate::LedgerView,
@@ -240,18 +261,7 @@ pub(super) fn ledger_text(
             })
             .collect();
         rows.extend(debits.iter().map(|e| (e.seq, debit_rows_text(e, counter))));
-        rows.extend(adoptions.iter().map(|a| {
-            (
-                a.seq,
-                format!(
-                    "  {:>5}  {:<20}  ADOPTED, carried from the witness: {}; reason: {}",
-                    a.seq,
-                    stamp(a.time),
-                    crate::totals_text(&a.carried),
-                    safe(&a.reason)
-                ),
-            )
-        }));
+        rows.extend(adoptions.iter().map(|a| (a.seq, adoption_row_text(a))));
         rows.extend(
             selected
                 .reconciliations

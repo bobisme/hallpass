@@ -98,6 +98,28 @@ fn outcomes(journal: &[Value], reference: &str) -> Vec<String> {
 
 /// Runs the `sh` blocks in one shell, compares the output each block shows,
 /// and returns the temporary directory with the walkthrough's work directory.
+/// Whether a printed line matches a shown one, where each `…` in the shown
+/// line stands for any text (the walkthrough uses it only for the real time
+/// at which an audit ran).
+fn line_matches(shown: &str, real: &str) -> bool {
+    let mut parts = shown.split('…');
+    let first = parts.next().unwrap_or_default();
+    let Some(mut rest) = real.strip_prefix(first) else {
+        return false;
+    };
+    let parts: Vec<&str> = parts.collect();
+    let Some((last, middle)) = parts.split_last() else {
+        return rest.is_empty();
+    };
+    for part in middle {
+        let Some(at) = rest.find(part) else {
+            return false;
+        };
+        rest = &rest[at + part.len()..];
+    }
+    rest.len() >= last.len() && rest.ends_with(last)
+}
+
 fn run_walkthrough() -> (tempfile::TempDir, PathBuf) {
     let steps = steps();
     assert!(steps.len() >= 10, "the walkthrough lost its commands");
@@ -147,7 +169,15 @@ fn run_walkthrough() -> (tempfile::TempDir, PathBuf) {
     }
     for ((body, shown), printed) in steps.iter().zip(&printed) {
         if let Some(shown) = shown {
-            assert_eq!(printed, shown, "the output of:\n{body}");
+            let same = printed.lines().count() == shown.lines().count()
+                && printed
+                    .lines()
+                    .zip(shown.lines())
+                    .all(|(real, line)| line_matches(line, real));
+            assert!(
+                same,
+                "the output of:\n{body}\n  printed: {printed:?}\n  shown: {shown:?}"
+            );
         }
     }
 

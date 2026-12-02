@@ -458,6 +458,7 @@ pub fn for_code(code: &str) -> Option<&'static str> {
         | "witness-not-updated" => "witness",
         "archive-corrupt" => "archive",
         "checkpoint-behind"
+        | "checkpoint-empty"
         | "checkpoint-fork"
         | "checkpoint-contradicted"
         | "checkpoint-foreign" => "checkpoint",

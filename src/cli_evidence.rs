@@ -183,6 +183,9 @@ const SIGNED: &str = "signature-verified";
 fn gap_meaning(reason: &str) -> &'static str {
     match reason {
         "adoption-carry" => "an adoption carried totals, which are not original debits",
+        "adoption-unwitnessed" => {
+            "an adoption accepted ledger lines that this state directory's witness did not record: no witness was recorded, or it recorded a line the ledger before the adoption does not hold. Nothing shows that those lines are the whole history: a copy of the ledger may have been spent elsewhere, a second budget for one approval. Nothing clears it in this ledger; ask whoever held the ledger before whether another copy was spent, and compare the copies with hallpass ledger backups --ancestry"
+        }
         "approval-unverified" => {
             "decided under a revision that no verified signature approved in this archive; if the owner signed it, record the signature with pass verify --archive"
         }
@@ -419,6 +422,64 @@ fn revisions_text(
     }
 }
 
+/// The line under an audit's headline that ties the report to one ledger
+/// state: the pass and file, the ledger's last line, and when and by which
+/// hallpass the audit ran.
+fn stamp_text(file: &Path, pass_id: &str, stamp: &evidence::AuditStamp) -> String {
+    let tip = stamp.tip.as_ref().map_or_else(
+        || "no ledger".to_owned(),
+        |tip| format!("ledger tip sequence {} hash {}", tip.seq, safe(&tip.hash)),
+    );
+    format!(
+        "Pass {} ({}); {tip}; audited at {} by hallpass {}.\n",
+        safe(&crate::error::short_id(pass_id)),
+        crate::error::shell_word(&file.display().to_string()),
+        stamp.audited_at,
+        stamp.hallpass_version
+    )
+}
+
+/// Every adoption the audit read, one line each, when there is one.
+fn adoptions_text(text: &mut String, adoptions: &evidence::AdoptionGroup) {
+    if adoptions.count == 0 {
+        return;
+    }
+    let _ = writeln!(text, "Adoptions {}", adoptions.count);
+    for row in &adoptions.details {
+        let carried = match (row.carried_from, row.checkpoint_seq) {
+            (None, _) => "carried nothing".to_owned(),
+            (Some("checkpoint"), Some(seq)) => format!(
+                "carried {} from the checkpoint of sequence {seq}",
+                crate::totals_text(&row.carried)
+            ),
+            (Some(from), _) => format!(
+                "carried {} from the {from}",
+                crate::totals_text(&row.carried)
+            ),
+        };
+        let witness = match (row.witnessed_seq, row.witnessed_line_held) {
+            (None, _) => "no witness was recorded before it, so the ledger arrived from another state directory".to_owned(),
+            (Some(seq), true) => {
+                format!("the witness had recorded sequence {seq}, which the ledger before it holds")
+            }
+            (Some(seq), false) => format!(
+                "the witness had recorded sequence {seq}, which the ledger before it does not hold"
+            ),
+        };
+        let rehearsal = if row.test_clock { " TEST CLOCK." } else { "" };
+        let _ = writeln!(
+            text,
+            "  #{} at {}: {carried}; {witness}. Reason {}.{rehearsal}",
+            row.seq,
+            text_time(&row.time),
+            quoted(&row.reason)
+        );
+    }
+    if adoptions.truncated {
+        text.push_str("  Additional adoptions omitted.\n");
+    }
+}
+
 fn tip_text(tip: &crate::Checkpoint) -> String {
     format!(
         "sequence {} hash {} (pass {})",
@@ -441,6 +502,7 @@ pub fn audit(file: &Path, directory: &Path, signatures: &SignatureArgs) -> Outpu
         "Receipt audit {}. Witness {}.\n",
         report.result, report.witness
     );
+    text.push_str(&stamp_text(file, &report.pass_id, &report.stamp));
     for (name, group) in [
         ("corroborated", &report.corroborated),
         ("mismatches", &report.mismatches),
@@ -471,6 +533,7 @@ pub fn audit(file: &Path, directory: &Path, signatures: &SignatureArgs) -> Outpu
         }
     }
     gaps_text(&mut text, &report.gaps);
+    adoptions_text(&mut text, &report.adoptions);
     revisions_text(&mut text, &report.revisions, &report.signatures);
     output(
         "audit receipts",
@@ -687,9 +750,12 @@ pub fn audit_charges(file: &Path, directory: &Path, signatures: &SignatureArgs) 
         Err(e) => return error_output("audit charges", Some(file), &e),
     };
     let mut text = format!(
-        "Charge audit {}. Witness {}. Checked debits {}.\nMismatches {}\n",
-        report.result, report.witness, report.checked_debits, report.mismatches.count
+        "Charge audit {}. Witness {}. Checked debits {}.\n",
+        report.result, report.witness, report.checked_debits
     );
+    text.push_str(&stamp_text(file, &report.pass_id, &report.stamp));
+    text.push_str(&totals_line(&report));
+    let _ = writeln!(text, "Mismatches {}", report.mismatches.count);
     for row in &report.mismatches.details {
         let _ = writeln!(
             text,
@@ -706,6 +772,7 @@ pub fn audit_charges(file: &Path, directory: &Path, signatures: &SignatureArgs) 
         text.push_str("Gaps none\n");
     }
     gaps_text(&mut text, &report.gaps);
+    adoptions_text(&mut text, &report.adoptions);
     revisions_text(&mut text, &report.revisions, &report.signatures);
     for warning in &report.warnings {
         let _ = writeln!(text, "Warning: {}", super::safe_message(warning));
@@ -720,6 +787,46 @@ pub fn audit_charges(file: &Path, directory: &Path, signatures: &SignatureArgs) 
         },
         json!(report),
         text,
+    )
+}
+
+/// Each counter's total (carried amounts included) against the ceiling of
+/// the last revision the audit replayed.
+fn totals_line(report: &evidence::ChargeAudit) -> String {
+    if report.totals.is_empty() {
+        return "Totals: nothing counted.\n".to_owned();
+    }
+    let counts = report
+        .totals
+        .iter()
+        .map(|t| match t.ceiling {
+            Some(ceiling) if t.spent > ceiling => format!(
+                "{} {} of {ceiling} (over by {})",
+                safe(&t.counter),
+                t.spent,
+                t.spent - ceiling
+            ),
+            Some(ceiling) => format!("{} {} of {ceiling}", safe(&t.counter), t.spent),
+            None if report.ceilings_from.is_none() => format!("{} {}", safe(&t.counter), t.spent),
+            None => format!(
+                "{} {} (that revision has no ceiling for it)",
+                safe(&t.counter),
+                t.spent
+            ),
+        })
+        .collect::<Vec<_>>()
+        .join(", ");
+    report.ceilings_from.as_ref().map_or_else(
+        || {
+            format!(
+                "Totals, carried amounts included: {counts}. No archived revision was replayed, so no ceiling is shown.\n"
+            )
+        },
+        |digest| {
+            format!(
+                "Totals, carried amounts included, against the ceilings of revision {digest}: {counts}.\n"
+            )
+        },
     )
 }
 
@@ -790,6 +897,7 @@ pub fn reconcile(file: &Path, manifest: &Path, complete: bool) -> Output {
         "Reconciliation {}. Witness {}.",
         report.result, report.witness
     );
+    text.push_str(&stamp_text(file, &report.pass_id, &report.stamp));
     let mut counts: std::collections::BTreeMap<&str, u64> = std::collections::BTreeMap::new();
     for row in &report.rows {
         *counts.entry(row.result).or_insert(0) += 1;
@@ -876,6 +984,7 @@ pub fn reconcile(file: &Path, manifest: &Path, complete: bool) -> Output {
         }
     }
     let _ = writeln!(text, "{}", uncovered_line(&report));
+    adoptions_text(&mut text, &report.adoptions);
     for warning in &report.warnings {
         let _ = writeln!(text, "Warning: {}", super::safe_message(warning));
     }

@@ -276,6 +276,17 @@ pub enum Error {
     /// its `.sig` file is damaged. The archive was changed or is broken.
     #[error("{0}")]
     ArchiveCorrupt(String),
+    /// A checkpoint file that holds no checkpoint: `ledger checkpoint` ran
+    /// before anything was spent (its JSON says `"checkpoint": null`), or
+    /// the file is empty, as its text output then leaves it.
+    #[error(
+        "{}: the checkpoint is empty: it commits to no ledger line, so there is nothing to compare. `hallpass ledger checkpoint` writes no checkpoint when nothing has been spent on the pass yet; export one after the first spend, and keep the file only when that command exits 0",
+        shell_path(path)
+    )]
+    CheckpointEmpty {
+        /// The checkpoint file.
+        path: PathBuf,
+    },
 }
 
 /// The stop condition of a missing ledger: it may have been moved to
@@ -681,6 +692,10 @@ impl Error {
                 "the archive cannot number a new entry, because its counter is at the largest number".into(),
                 Some("restore archive.seq from a copy, or remove it so the count is rebuilt from the entry records, then archive again".into()),
             ),
+            Self::CheckpointEmpty { .. } => (
+                "the checkpoint is empty: it commits to no ledger line".into(),
+                Some("export a checkpoint after the first spend with `hallpass ledger checkpoint`, and keep it only when that exits 0".into()),
+            ),
             Self::ArchiveCorrupt(_) => (
                 "an archive entry does not match its digest".into(),
                 Some("restore that entry from its backup (never edit it), then run the audit again".into()),
@@ -717,6 +732,7 @@ impl Error {
             Self::Usage(_) => "usage",
             Self::TornLineCounted(_) => "torn-line-counted",
             Self::ArchiveCorrupt(_) => "archive-corrupt",
+            Self::CheckpointEmpty { .. } => "checkpoint-empty",
         }
     }
 
@@ -1489,6 +1505,7 @@ mod tests {
             });
             messages.push(Error::Usage(detail.clone()));
             messages.push(Error::TornLineCounted(detail));
+            messages.push(Error::CheckpointEmpty { path: path.clone() });
         }
         messages.extend([
             Error::Symlink { path: path.clone() },

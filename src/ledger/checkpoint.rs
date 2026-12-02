@@ -135,9 +135,11 @@ fn latest(checkpoint: &Checkpoint) -> Option<OffsetDateTime> {
 /// write is refused.
 ///
 /// # Errors
-/// [`Error::Usage`] for a file that cannot be read, is too large, or is not
-/// a valid checkpoint; as [`crate::open_trusted_checkpoint`] for one that
-/// cannot be opened or is not trusted.
+/// [`Error::CheckpointEmpty`] for a file that holds no checkpoint (empty,
+/// `null`, or the reply of a `ledger checkpoint` that found nothing
+/// recorded); [`Error::Usage`] for a file that cannot be read, is too large,
+/// or is not a valid checkpoint; as [`crate::open_trusted_checkpoint`] for
+/// one that cannot be opened or is not trusted.
 pub fn read_checkpoint(path: &Path) -> Result<Checkpoint, Error> {
     let file = crate::files::open_trusted_checkpoint(path)?;
     let mut bytes = Vec::new();
@@ -147,9 +149,20 @@ pub fn read_checkpoint(path: &Path) -> Result<Checkpoint, Error> {
     if bytes.len() > MAX_CHECKPOINT_BYTES {
         return Err(Error::Usage("checkpoint too large".to_owned()));
     }
+    // `ledger checkpoint` before anything was spent leaves an empty file
+    // (text) or `"checkpoint": null` (JSON): say so, not how it fails to parse.
+    let empty = || Error::CheckpointEmpty {
+        path: path.to_path_buf(),
+    };
+    if bytes.iter().all(u8::is_ascii_whitespace) {
+        return Err(empty());
+    }
     let value: serde_json::Value = serde_json::from_slice(&bytes)
         .map_err(|e| Error::Usage(format!("invalid checkpoint JSON: {e}")))?;
     let value = value.get("checkpoint").cloned().unwrap_or(value);
+    if value.is_null() {
+        return Err(empty());
+    }
     let checkpoint: Checkpoint = serde_json::from_value(value)
         .map_err(|e| Error::Usage(format!("invalid checkpoint: {e}")))?;
     check(&checkpoint)?;

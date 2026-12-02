@@ -376,6 +376,7 @@ hallpass audit receipts --pass engagement.pass.toml --archive approval-archive |
 Receipt found for "shift-1/unit-3". 1 match. Witness matches. Adoptions 0.
       2  2026-11-20T09:00:00Z  sha256:27c3a869c61aab46b652d0b378fb969c1834c23e6d4798947ec1941ef64a3bdb  requests 1, bytes 24  to 192.0.2.10:443/tcp as "app.example.org" (label "web")  TEST CLOCK
 Receipt audit incomplete. Witness matches.
+Pass web-2026-11 (engagement.pass.toml); ledger tip sequence 2 hash sha256:ba0c2f209fd1cd8640bbc518886729ef52dda1ad9e93a82991bd32d9696aa099; audited at … by hallpass 0.2.0.
 corroborated 2
   2 corroborated entries; add --verbose to list each one.
 mismatches 0

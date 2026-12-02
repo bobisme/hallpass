@@ -1,5 +1,6 @@
 //! Bounded, local manifests reconciled against a single verified history scan.
 use super::evidence::DETAIL_LIMIT;
+use super::evidence_adoptions::{AdoptionGroup, Adoptions, AuditStamp, untied_warning};
 use super::{VerifiedEvent, debit, display_quoted, visit_view};
 use crate::{Digest, Error, HostName, LoadedPass, StateDir, Target};
 use serde::{Deserialize, Serialize};
@@ -148,6 +149,9 @@ fn differences(
 #[derive(Serialize)]
 pub struct Reconciliation {
     pub pass_id: String,
+    /// When the audit ran, by which hallpass, and the ledger tip it read.
+    #[serde(flatten)]
+    pub stamp: AuditStamp,
     pub result: &'static str,
     pub rows: Vec<ReconcileRow>,
     /// How many recorded debits the manifest does not cover: debits whose
@@ -162,6 +166,8 @@ pub struct Reconciliation {
     pub uncovered_truncated: bool,
     pub witness: &'static str,
     pub adoption_count: u64,
+    /// Every adoption in the ledger.
+    pub adoptions: AdoptionGroup,
     pub warnings: Vec<String>,
 }
 
@@ -395,7 +401,12 @@ pub fn reconcile(
     let mut reconciled_rows = 0_usize;
     let mut uncovered = 0_u64;
     let mut uncovered_sequences = Vec::new();
+    let mut adoptions = Adoptions::default();
+    let now = time::OffsetDateTime::now_utc();
     let view = visit_view(loaded, state, false, &mut |event| {
+        if let VerifiedEvent::Adopt(a) = event {
+            adoptions.note(a, None);
+        }
         if let VerifiedEvent::Reconcile(r) = event {
             for listed in &r.references {
                 if let Some(row) = index.get(listed.as_str()).map(|i| &mut rows[*i]) {
@@ -471,9 +482,12 @@ pub fn reconcile(
         "discrepancy"
     };
     let mut warnings = view.warnings;
+    let (adoptions, untied) =
+        adoptions.finish(&view.path, view.tip.as_ref(), None, &mut warnings)?;
     if view.adoption_count > 0 {
-        warnings.push("The available history includes adoption. Carried totals can survive even when individual receipts are missing.".into());
+        warnings.push("The available history includes adoption (see adoptions). Carried totals can survive even when individual receipts are missing.".into());
     }
+    warnings.extend(untied_warning(&untied));
     if reconciled_rows > 0 {
         warnings.push(format!(
             "{reconciled_rows} row(s) name a reference that a reference reconciliation lists (see reconciled_at): the operator recorded that its debit may be in lines lost before an adoption, so an absent row may still have been debited."
@@ -481,6 +495,7 @@ pub fn reconcile(
     }
     Ok(Reconciliation {
         pass_id: loaded.pass.id.clone(),
+        stamp: AuditStamp::new(now, view.tip),
         result,
         rows,
         uncovered,
@@ -488,6 +503,7 @@ pub fn reconcile(
         uncovered_sequences,
         witness: view.witness.as_str(),
         adoption_count: view.adoption_count,
+        adoptions,
         warnings,
     })
 }

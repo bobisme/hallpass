@@ -50,6 +50,7 @@ mod checkpoint;
 mod clock;
 mod debit;
 pub mod evidence;
+mod evidence_adoptions;
 mod evidence_charges;
 mod evidence_manifest;
 mod export;

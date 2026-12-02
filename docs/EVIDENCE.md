@@ -272,7 +272,8 @@ The `gaps` object groups affected lines by reason. Counts include every endpoint
 | `revoked-revision-archived` | A spend or debit line recorded at or after the time a signed revision of the same pass with `revoked = true` first entered the archive, decided under a revision that the archive does not show the owner signed after it: its bytes entered the archive before it, or after it with no signature record, or are not in the archive. Recording the signature of older bytes after the revocation does not change that. See [Revocations in the archive](#revocations-in-the-archive). | Stop work under that pass. If the owner approves again, have the owner sign a new revision and record it with `pass verify --archive`. |
 | `superseded-revision-archived` | A spend or debit line recorded after the time another signed revision of the same pass first entered the archive (and its `valid_from` had come), decided under a revision whose bytes entered the archive before it. The owner signed newer bytes, and work went on under the older ones. A revision that is not in the archive has no place in its order, so its lines are `archive-missing`, never this gap. See [Revocations in the archive](#revocations-in-the-archive). | Install the newest revision before you archive it, or archive it when you install it, as `caller.py pin` does. |
 | `revision-order-ambiguous` | A spend or debit line recorded after another signed revision of the same pass first entered the archive, where the archive cannot say which of that revision and the one the line used entered first: both entered in the same second, and an older hallpass wrote their entry records without a `seq`, or their `seq` numbers contradict their times. Both revisions are in the archive. | Ask the owner which revision was meant. Archive each revision when you install it, with a current hallpass. |
-| `adoption-carry` | An adoption that carried totals. Carried totals are not original debits. | Nothing: restore the original ledger if you have it. |
+| `adoption-carry` | An adoption that carried totals, from the witness or from a checkpoint. Carried totals are not original debits. | Nothing: restore the original ledger if you have it. |
+| `adoption-unwitnessed` | An adoption that accepted ledger lines this state directory's witness did not record: no witness was recorded before it (the ledger arrived from another state directory), or the witness recorded a line that the ledger before the adoption does not hold (the ledger was missing, replaced or rolled back). The audit cannot show that the lines before it are the whole history. A copy of the ledger may have been spent elsewhere: a copy adopted on a second state directory is a second budget for one approval. | Nothing clears it: the adoption stays in the ledger. Adopt a ledger only when no other copy of it is spent. Ask whoever held the ledger whether another copy was spent, and compare the copies with `ledger backups --ancestry`. |
 | `test-clock-entry` | Any line written under the test clock (`HALLPASS_UNSAFE_TEST_CLOCK` in a debug build): it carries `"test_clock":true`. It is a rehearsal, and its time is not the real time. | Record live work with a release build, in a ledger of its own. |
 | `entry-in-future` | Any line whose time is more than 5 minutes later than the audit's own clock (the real time where the audit runs); smaller skew between hosts is allowed. The clock that recorded it was set ahead, or the audit's clock is behind. | Check both clocks. Do not take the recorded time as when the work happened. |
 
@@ -316,6 +317,42 @@ archive. Text output prints the digests under the gap, with the reason and
 what it means, the principal, the problems, the later revision, the
 revocation or the newer revision. For the
 other reasons `digests` is empty.
+
+`adoption-unwitnessed` keeps the audit from `complete` because an adoption
+is where a second budget starts: copy the pass and its ledger, use them
+with another state directory, and adopt there. Each copy then spends up to
+the ceiling, and each ledger alone looks whole. An adoption is tied to the
+ledger before it only when that ledger holds, at its sequence and with its
+hash, the line the witness recorded before the adoption. The header does
+not count, because every ledger of the pass starts with the same one. The
+audit reads the line hashes again after the scan, and only from a ledger
+that still ends with the line the scan ended with. So the gap is about the
+ledger's own lines, not about what the adoption line says. Creating a
+witness first (a spend on a new ledger in the second state directory)
+and then putting the copy in its place does not clear it: that witness
+recorded a line the copy does not hold. A state directory whose state file
+was copied or written by hand needs no adoption at all, and no audit of
+one ledger can see that; compare the copies with `ledger backups`, and keep
+checkpoints where the operator cannot reach them.
+
+Both audits list every adoption in `adoptions`: `count`, the first 64 in
+`details` and `truncated`. Each has `seq`, `time`, `reason`, `digest`,
+`carried` (per counter, empty when nothing), `carried_from` (`witness`,
+`checkpoint`, or null when it carried nothing), `checkpoint_seq` (for an
+adoption that acted on a checkpoint), `witnessed_seq` (the sequence the
+witness had recorded, or null when there was no witness),
+`witnessed_line_held` (false for an `adoption-unwitnessed` gap) and
+`test_clock`. Text output prints one line for each after the gaps.
+
+Each audit report also says which ledger state it describes: `audited_at`
+(when the audit ran, by the system clock, to the second),
+`hallpass_version`, and `tip`, the ledger's last line as the audit read it
+(`seq` and `hash`, with `version` and `pass_id`; null when there is no
+ledger). Text output gives them, with the pass ID and file, on the line
+after the result. `tip` has the shape of a checkpoint, so to show later
+that a ledger still holds the line the audit read, save it to a file of
+mode 0600 (`jq .tip audit.json`) and give it to
+`hallpass ledger verify --checkpoint`.
 
 ### Revocations in the archive
 
@@ -597,8 +634,10 @@ a `key`, a version 3 record without `archived_at`, or a version 1 or 2
 record with a field of a later version. An older hallpass reads a version 3
 record as damaged.
 
-Both audits list the digests the ledger's spend and debit lines used, in
-`revisions`, in order of first use. Each entry has `digest`, `first_seq` and
+Both audits list the digests the ledger's spend and debit lines used in
+`revisions`, an object with `count`, `details`, `truncated` and
+`unverified`. `revisions.details` holds one entry per digest, in order of
+first use. Each entry has `digest`, `first_seq` and
 `last_seq`, `first_time` (the time of its first line), `lines` (how many
 lines used it), `provenance`, `approval` (the record, or null), `reason` (for
 `signature-rejected`, else null), `verify_time` (the instant its signature
@@ -606,9 +645,10 @@ was verified as of, or null when this audit did not verify it) and
 `verified_for` (the principal it verified for, for `signature-verified`,
 else null), `signer_key` (the key that made the signature, from this audit's
 verification, for `signature-verified`, else null) and `principal_match`
-(`named`, `pattern` or `certificate`, for `signature-verified`, else null). `count` is the number of distinct digests and `unverified` how
-many are not `signature-verified`. The first 64 are listed and `truncated`
-marks more. Text output prints them after the gaps. Its first line counts
+(`named`, `pattern` or `certificate`, for `signature-verified`, else null).
+`count` is the number of distinct digests and `unverified` how many are not
+`signature-verified`. `details` lists the first 64 and `truncated` marks
+more. Text output prints them after the gaps. Its first line counts
 the revisions without a verified signature. Without `--principal` but with
 `--allowed-signers`, it also counts the revisions not verified for a
 principal named with `--principal`, which is all of them. To list only the
@@ -616,7 +656,7 @@ revisions:
 
 ```sh
 hallpass --json audit charges --pass engagement.toml --archive approval-archive \
-  --allowed-signers trusted_signers --principal owner@example.org | jq '.revisions'
+  --allowed-signers trusted_signers --principal owner@example.org | jq '.revisions.details'
 ```
 
 Both audits also report `signatures`: `reverified` (true when the audit ran
@@ -765,6 +805,14 @@ again a signature over every revision used, for a principal you named. `empty` m
 means evidence is missing, approval evidence included. The witness is reported
 separately. This numerical audit does not establish endpoints or external work.
 
+`totals` lists, per counter, `spent` (what the ledger counts through its
+last line, carried amounts included) and `ceiling`, from the archived
+revision that `ceilings_from` names: the last one the audit replayed. A
+counter that revision does not name has a null `ceiling`, and so does every
+counter when no revision was replayed (`ceilings_from` null). Text output
+prints them on the third line, as `requests 7 of 10`. A ledger can be within
+its ceiling while another copy of it spent more: see `adoption-unwitnessed`.
+
 ### Reconcile a run manifest
 
 Create a JSON manifest with the pass ID and the reviewed digest returned by
@@ -814,6 +862,12 @@ Each row has `reconciled_at`, the first 64 sequences of the reference
 reconciliations that name its reference: its debit may be in lines an
 adoption lost, so an `absent` row may still have been debited, and a warning
 counts such rows.
+The report has `adoptions`, `audited_at`, `hallpass_version` and `tip`, as
+the other audits do (see
+[Replay historical endpoint decisions](#replay-historical-endpoint-decisions)),
+and the text lists each adoption. A manifest has no gaps, so an adoption
+the witness did not tie to the ledger before it (an `adoption-unwitnessed`
+adoption there) does not change `result`; a warning names it.
 A different digest, charge, target or name is a mismatch. Each row has a
 `differences` list. Each entry has `sequence` (the candidate debit it
 describes), `field`, `expected` (manifest) and `recorded` (ledger). A null

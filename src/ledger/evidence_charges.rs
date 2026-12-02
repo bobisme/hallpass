@@ -1,8 +1,9 @@
 //! Replay numerical and mandatory charge terms against archived revisions.
 use super::evidence::{
     DETAIL_LIMIT, EvidenceGap, LastRevision, Reverify, RevisionGroup, RevisionTracker,
-    SignatureCheck, record_clock_gaps, record_gap,
+    SignatureCheck, record_clock_gaps,
 };
+use super::evidence_adoptions::{AdoptionGroup, Adoptions, AuditStamp};
 use super::{VerifiedEvent, add, check_required_charges, decide_ceiling, visit_view};
 use crate::{Error, LoadedPass, StateDir};
 use serde::Serialize;
@@ -21,15 +22,37 @@ pub struct ChargeMismatches {
     pub details: Vec<ChargeMismatch>,
     pub truncated: bool,
 }
+/// One counter's total through the ledger's last line, against a ceiling.
+#[derive(Debug, Serialize)]
+pub struct CounterTotal {
+    pub counter: String,
+    /// What the ledger counts, carried amounts included.
+    pub spent: u64,
+    /// The ceiling of the revision named by `ceilings_from`, or null when
+    /// that revision has none for this counter or no revision was replayed.
+    pub ceiling: Option<u64>,
+}
 #[derive(Debug, Serialize)]
 pub struct ChargeAudit {
     pub pass_id: String,
+    /// When the audit ran, by which hallpass, and the ledger tip it read.
+    #[serde(flatten)]
+    pub stamp: AuditStamp,
     pub result: &'static str,
     pub checked_debits: u64,
     pub mismatches: ChargeMismatches,
     pub gaps: BTreeMap<&'static str, EvidenceGap>,
     pub revisions: RevisionGroup,
     pub signatures: SignatureCheck,
+    /// Every adoption in the ledger.
+    pub adoptions: AdoptionGroup,
+    /// Per counter, the ledger's total and the ceiling it is held against,
+    /// in counter order: every counter the ledger counts or that revision
+    /// names.
+    pub totals: Vec<CounterTotal>,
+    /// The archived revision whose ceilings `totals` gives: the last one
+    /// the audit replayed, or null when it replayed none.
+    pub ceilings_from: Option<String>,
     pub witness: &'static str,
     pub warnings: Vec<String>,
 }
@@ -84,14 +107,14 @@ pub fn audit_charges_with(
     let mut revisions = RevisionTracker::new(directory, &loaded.pass.id, reverify)?;
     let mut checked = 0;
     let mut debits = 0;
+    let mut adoptions = Adoptions::default();
+    let mut ceilings: Option<(crate::Digest, BTreeMap<String, u64>)> = None;
     let now = time::OffsetDateTime::now_utc();
     let view = visit_view(loaded, state, false, &mut |event| {
         record_clock_gaps(&mut gaps, event, now);
         let (seq, time, digest, charges): (_, _, _, Vec<(&str, u64)>) = match event {
             VerifiedEvent::Adopt(a) => {
-                if !a.carried.is_empty() {
-                    record_gap(&mut gaps, "adoption-carry", a.seq);
-                }
+                adoptions.note(a, Some(&mut gaps));
                 for (counter, amount) in &a.carried {
                     let _ = add(&mut totals, counter, *amount);
                 }
@@ -114,6 +137,9 @@ pub fn audit_charges_with(
         revisions.note(digest, seq, time)?;
         if let Some(pass) = last.replay(directory, &loaded.pass.id, digest, seq, &mut gaps)? {
             checked += 1;
+            if ceilings.as_ref().is_none_or(|(from, _)| *from != digest) {
+                ceilings = Some((digest, pass.ceilings.clone()));
+            }
             if check_required_charges(pass, |name| charges.iter().any(|(c, _)| *c == name)).is_err()
             {
                 for name in &pass.required_counters {
@@ -136,6 +162,12 @@ pub fn audit_charges_with(
     })?;
     // The ledger lock is released: verify the signatures now.
     let mut warnings = view.warnings;
+    let (adoptions, _) = adoptions.finish(
+        &view.path,
+        view.tip.as_ref(),
+        Some(&mut gaps),
+        &mut warnings,
+    )?;
     let (revisions, signatures) = revisions.finish(&mut gaps, &mut warnings)?.report();
     // `complete` needs a signature this audit verified over every revision used.
     let result = if mismatches.count > 0 {
@@ -147,15 +179,42 @@ pub fn audit_charges_with(
     } else {
         "complete"
     };
+    let (totals, ceilings_from) = counter_totals(&totals, ceilings);
     Ok(ChargeAudit {
         pass_id: loaded.pass.id.clone(),
+        stamp: AuditStamp::new(now, view.tip),
         result,
         checked_debits: checked,
         mismatches,
         gaps,
         revisions,
         signatures,
+        adoptions,
+        totals,
+        ceilings_from,
         witness: view.witness.as_str(),
         warnings,
     })
+}
+
+/// Each counter's total, against the ceilings of the last revision replayed
+/// (`ceilings`), and that revision's digest.
+fn counter_totals(
+    totals: &BTreeMap<String, u64>,
+    ceilings: Option<(crate::Digest, BTreeMap<String, u64>)>,
+) -> (Vec<CounterTotal>, Option<String>) {
+    let (from, ceilings) = ceilings.map_or((None, BTreeMap::new()), |(from, c)| {
+        (Some(from.to_string()), c)
+    });
+    let counters: std::collections::BTreeSet<&String> =
+        totals.keys().chain(ceilings.keys()).collect();
+    let rows = counters
+        .into_iter()
+        .map(|counter| CounterTotal {
+            counter: counter.clone(),
+            spent: totals.get(counter).copied().unwrap_or(0),
+            ceiling: ceilings.get(counter).copied(),
+        })
+        .collect();
+    (rows, from)
 }
