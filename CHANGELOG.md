@@ -46,7 +46,7 @@
   spec.md), this unreleased section, the docs/*.toml comments and the
   callers' messages against the real CLI, and fails with file:line on a
   removed command, an unknown flag or a positional pass; an intentional
-  non-command carries a counted `not-a-command` marker (bn-2i3u).
+  non-command carries a counted opt-out marker (bn-2i3u).
 - The ledger event names are pinned by a test. The reconciliation event
   stays `ledger references`, as 0.2.0 writes it; the CLI reshape had renamed
   it from `reconcile-references` by accident.

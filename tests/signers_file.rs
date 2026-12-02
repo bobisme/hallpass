@@ -263,8 +263,10 @@ fn hallpass_ssh_keygen_pins_the_verifier_past_path() {
     // It reads the approval first, as ssh-keygen does. One that exits
     // without reading it is refused: hallpass's write meets a closed pipe
     // (when the fake exits first, which a loaded machine makes likely), and
-    // a verifier that accepts bytes it never read verified nothing.
-    fs::write(&fake, "#!/bin/sh\ncat >/dev/null\nexit 0\n").expect("fake");
+    // a verifier that accepts bytes it never read verified nothing. The
+    // fake runs with PATH set to `bin` alone, so it names cat by its path:
+    // a bare `cat` is not found, and the fake exits without reading.
+    fs::write(&fake, "#!/bin/sh\n/bin/cat >/dev/null\nexit 0\n").expect("fake");
     fs::set_permissions(&fake, fs::Permissions::from_mode(0o700)).expect("executable");
 
     // A fake ssh-keygen first on PATH: hallpass runs what PATH names.
